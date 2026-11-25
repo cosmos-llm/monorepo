@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/embedding_vectors'
 require 'cosmos/llm/providers/openrouter_routing'
 
 module Cosmos
@@ -278,10 +279,11 @@ module Cosmos
 
         # Embedding response wrapper for OpenRouter API embedding responses.
         class OpenRouterEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           def initialize(data)
-            @embedding = data.dig('data', 0, 'embedding')
+            @embeddings = EmbeddingVectors.from_data(data)
+            @embedding = @embeddings.first
           end
 
           def to_a

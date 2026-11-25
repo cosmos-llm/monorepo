@@ -4,6 +4,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
   module Llm
@@ -241,13 +242,14 @@ module Cosmos
 
         # Response class for Together API embeddings.
         class TogetherEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           # Initializes the embedding response.
           #
           # @param data [Hash] The raw embedding data
           def initialize(data)
-            @embedding = data.dig('data', 0, 'embedding')
+            @embeddings = EmbeddingVectors.from_data(data)
+            @embedding = @embeddings.first
           end
 
           # Returns the embedding as an array.

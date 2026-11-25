@@ -406,10 +406,11 @@ module Cosmos
         #
         # Wraps embedding data and provides array access to the vector representation.
         class GoogleEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           def initialize(data)
             @embedding = data.dig('embedding', 'values')
+            @embeddings = [@embedding].compact
           end
 
           def to_a

@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
   module Llm
@@ -168,10 +169,11 @@ module Cosmos
 
         # Embedding response class for OpenCode API
         class OpencodeEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           def initialize(data)
-            @embedding = data.dig('data', 0, 'embedding')
+            @embeddings = EmbeddingVectors.from_data(data)
+            @embedding = @embeddings.first
           end
 
           def to_a

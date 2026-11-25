@@ -141,10 +141,11 @@ module Cosmos
         #
         # Wraps embedding data and provides array access to the vector representation.
         class CohereEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           def initialize(data)
-            @embedding = data.dig('embeddings', 'float', 0)
+            @embeddings = data.dig('embeddings', 'float') || []
+            @embedding = @embeddings.first
           end
 
           def to_a

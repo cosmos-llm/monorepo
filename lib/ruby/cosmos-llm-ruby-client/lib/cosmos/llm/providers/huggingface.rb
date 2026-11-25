@@ -124,10 +124,11 @@ module Cosmos
 
         # Response wrapper for Hugging Face embedding API responses.
         class HuggingfaceEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           def initialize(data)
             @embedding = data
+            @embeddings = data.is_a?(Array) && data.first.is_a?(Array) ? data : [data]
           end
 
           def to_a

@@ -10,6 +10,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
   module Llm
@@ -244,13 +245,14 @@ module Cosmos
 
         # Represents an embedding response from xAI's API.
         class XaiEmbeddingResponse
-          attr_reader :embedding
+          attr_reader :embedding, :embeddings
 
           # Initializes the embedding response with the embedding data.
           #
           # @param data [Hash] The parsed JSON response containing embeddings
           def initialize(data)
-            @embedding = data.dig('data', 0, 'embedding')
+            @embeddings = EmbeddingVectors.from_data(data)
+            @embedding = @embeddings.first
           end
 
           # Returns the embedding as an array.

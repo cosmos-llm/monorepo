@@ -54,6 +54,22 @@ class TestProviderOpenAI < Minitest::Test
     assert_equal [0.1, 0.2, 0.3], response.embedding.map(&:to_f)
   end
 
+  def test_embedding_batch_returns_every_vector_in_input_order
+    stub_request(:post, 'https://api.openai.com/v1/embeddings')
+      .to_return(status: 200, body: {
+        data: [
+          { index: 2, embedding: [0.3] },
+          { index: 0, embedding: [0.1] },
+          { index: 1, embedding: [0.2] }
+        ]
+      }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    response = @provider.embedding(model: 'text-embedding-3-small', input: %w[a b c])
+
+    assert_equal [[0.1], [0.2], [0.3]], response.embeddings
+    assert_equal [0.1], response.embedding
+  end
+
   def test_models
     stub_request(:get, 'https://api.openai.com/v1/models')
       .to_return(status: 200, body: {
