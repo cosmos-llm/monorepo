@@ -11,7 +11,7 @@ Unified client for 15+ LLM providers: OpenAI, Anthropic, Google, Cohere, Mistral
 - Chat completions and streaming
 - Embeddings
 - Provider fallback chains
-- CLI tool (`exe/cosmos-llm`)
+- CLI tool (`exe/cllm`)
 
 ```ruby
 require 'cosmos/llm'

@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'cosmos/llm'
+require 'cosmos/llm/cli'
+require 'cosmos/llm/providers'
+
+Cosmos::Llm::Providers.load_all
+Cosmos::Llm.configuration.load_from_datasette
+
+Cosmos::Llm::CLI.start(ARGV)
