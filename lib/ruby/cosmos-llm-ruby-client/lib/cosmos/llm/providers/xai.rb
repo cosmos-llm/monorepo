@@ -10,6 +10,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -153,6 +154,8 @@ module Cosmos
 
         # Represents a response from xAI's chat completion API.
         class XaiResponse
+          include ChatCompletionsResponse
+
           attr_reader :raw_response
 
           # Initializes the response with raw API data.

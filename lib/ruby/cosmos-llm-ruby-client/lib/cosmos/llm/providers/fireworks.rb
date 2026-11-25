@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -146,6 +147,8 @@ module Cosmos
         # Wraps the raw response and provides a consistent interface for accessing
         # message content and metadata.
         class FireworksResponse
+          include ChatCompletionsResponse
+
           attr_reader :raw_response
 
           def initialize(response)

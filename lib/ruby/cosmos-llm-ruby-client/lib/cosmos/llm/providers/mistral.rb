@@ -7,6 +7,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -193,6 +194,8 @@ module Cosmos
         #
         # Wraps the raw API response and provides convenient access to choices and data.
         class MistralResponse
+          include ChatCompletionsResponse
+
           # @!attribute [r] raw_response
           #   @return [Hash] The raw response data from Mistral AI API
           attr_reader :raw_response

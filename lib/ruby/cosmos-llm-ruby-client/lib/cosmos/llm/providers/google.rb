@@ -300,6 +300,12 @@ module Cosmos
             parts.any? { |p| p.is_a?(Hash) && p['functionCall'] }
           end
 
+          # @return [Hash, nil] Gemini's +usageMetadata+ (+promptTokenCount+,
+          #   +candidatesTokenCount+, +totalTokenCount+)
+          def usage
+            @raw_response['usageMetadata']
+          end
+
           # Provider-neutral assistant text: concatenation of all text parts.
           def text
             parts.filter_map { |p| p['text'] if p.is_a?(Hash) }.join

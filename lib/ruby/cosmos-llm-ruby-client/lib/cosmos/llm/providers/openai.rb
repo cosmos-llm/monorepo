@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -211,6 +212,8 @@ module Cosmos
         # and provides a consistent interface for accessing choices, usage data, and
         # other response components.
         class OpenAIResponse
+          include ChatCompletionsResponse
+
           attr_reader :raw_response
 
           def initialize(response)
@@ -227,30 +230,6 @@ module Cosmos
 
           def embedding
             @raw_response['embedding']
-          end
-
-          def tool_use?
-            @raw_response.dig('choices', 0, 'finish_reason') == 'tool_calls'
-          end
-
-          # Provider-neutral assistant text.
-          def text
-            @raw_response.dig('choices', 0, 'message', 'content') || ''
-          end
-
-          # Provider-neutral tool calls: array of { 'id', 'name', 'input' } with
-          # input PARSED from OpenAI's JSON-string arguments.
-          def tool_calls
-            (@raw_response.dig('choices', 0, 'message', 'tool_calls') || []).map do |tc|
-              fn = tc['function'] || {}
-              args = fn['arguments']
-              parsed = args.is_a?(String) ? (JSON.parse(args) rescue {}) : (args || {})
-              {
-                'id'    => tc['id'],
-                'name'  => fn['name'],
-                'input' => parsed
-              }
-            end
           end
 
           def to_s

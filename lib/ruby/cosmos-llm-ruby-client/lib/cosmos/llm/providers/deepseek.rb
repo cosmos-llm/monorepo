@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -96,6 +97,8 @@ module Cosmos
 
         # Response wrapper for DeepSeek API responses
         class DeepSeekResponse
+          include ChatCompletionsResponse
+
           attr_reader :raw_response
 
           def initialize(response)
