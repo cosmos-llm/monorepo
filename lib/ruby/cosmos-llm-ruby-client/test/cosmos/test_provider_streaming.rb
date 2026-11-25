@@ -246,6 +246,7 @@ module Cosmos
             OpenAI, Anthropic, Groq,
             Cosmos::Llm::Providers::Mistral,
             Cosmos::Llm::Providers::DeepSeek,
+            Cosmos::Llm::Providers::Isoquant,
             Cosmos::Llm::Providers::Fireworks
           ]
 

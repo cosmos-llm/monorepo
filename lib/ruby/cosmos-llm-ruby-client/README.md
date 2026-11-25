@@ -117,6 +117,7 @@ Cosmos-LLM supports the following LLM providers:
 - **Fireworks AI** - High-performance model serving
 - **Together AI** - Open-source model hosting
 - **DeepSeek** - DeepSeek models
+- **Isoquant** - GLM and DeepSeek models via an OpenAI-compatible API
 - **OpenRouter** - Access to multiple models via single API
 - **Perplexity** - Perplexity models
 - **xAI** - Grok models

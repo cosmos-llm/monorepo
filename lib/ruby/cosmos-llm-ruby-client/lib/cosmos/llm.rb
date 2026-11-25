@@ -55,6 +55,7 @@
 # - Fireworks AI
 # - Together AI
 # - DeepSeek
+# - Isoquant
 # - OpenRouter
 # - Perplexity
 # - xAI

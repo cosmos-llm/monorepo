@@ -76,5 +76,6 @@ class TestProviders < Minitest::Test
     assert_equal Cosmos::Llm::Providers::OpenRouter, Cosmos::Llm::Providers.provider_class_for(:openrouter)
     assert_equal Cosmos::Llm::Providers::AzureOpenai, Cosmos::Llm::Providers.provider_class_for(:azureopenai)
     assert_equal Cosmos::Llm::Providers::Opencode, Cosmos::Llm::Providers.provider_class_for(:opencode)
+    assert_equal Cosmos::Llm::Providers::Isoquant, Cosmos::Llm::Providers.provider_class_for(:isoquant)
   end
 end
