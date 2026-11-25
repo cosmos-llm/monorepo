@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'cosmos/llm'
+%w[openai groq anthropic google].each { |p| require "cosmos/llm/providers/#{p}" }
 
 module Cosmos
   module Llm
@@ -140,12 +142,14 @@ module Cosmos
           assert_match(/Tool error: boom/, tool_result_block['content'])
         end
 
-        def test_sends_system_prompt_when_given
+        def test_sends_system_prompt_as_leading_message
           client = FakeClient.new { |_params, _n| FakeResponse.new('ok', false, []) }
 
           Loop.run(client: client, tools: [@echo_tool], user: 'hi', system: 'be nice', max_steps: 5)
 
-          assert_equal 'be nice', client.requests.first[:system]
+          assert_equal [{ role: 'system', content: 'be nice' }, { role: 'user', content: 'hi' }],
+                       client.requests.first[:messages]
+          refute client.requests.first.key?(:system)
         end
 
         def test_omits_system_key_when_not_given
@@ -154,6 +158,79 @@ module Cosmos
           Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
 
           refute client.requests.first.key?(:system)
+        end
+
+        # --- history format ----------------------------------------------------
+
+        class ProviderClient < FakeClient
+          attr_reader :provider
+
+          def initialize(provider, &responder)
+            super(&responder)
+            @provider = provider
+          end
+        end
+
+        def two_step_responder
+          lambda do |_params, n|
+            if n == 1
+              FakeResponse.new('thinking', true, [{ 'id' => 'call_1', 'name' => 'echo', 'input' => { 'value' => 'x' } }])
+            else
+              FakeResponse.new('done', false, [])
+            end
+          end
+        end
+
+        def test_openai_compatible_providers_get_chat_completions_history
+          provider = Cosmos::Llm::Providers::Groq.new(api_key: 'k')
+          client = ProviderClient.new(provider, &two_step_responder)
+
+          Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+
+          assistant, tool = client.requests.last[:messages].last(2)
+          assert_equal 'assistant', assistant[:role]
+          assert_equal 'thinking', assistant[:content]
+          assert_equal [{ 'id' => 'call_1', 'type' => 'function',
+                          'function' => { 'name' => 'echo', 'arguments' => '{"value":"x"}' } }],
+                       assistant[:tool_calls]
+          assert_equal({ role: 'tool', tool_call_id: 'call_1', content: 'echoed:x' }, tool)
+          assert_equal 'function', client.requests.first[:tools].first[:type]
+        end
+
+        def test_openai_history_sends_null_content_when_the_model_said_nothing
+          provider = Cosmos::Llm::Providers::OpenAI.new(api_key: 'k')
+          responder = lambda do |_params, n|
+            calls = [{ 'id' => 'c', 'name' => 'echo', 'input' => { 'value' => 'x' } }]
+            n == 1 ? FakeResponse.new('', true, calls) : FakeResponse.new('done', false, [])
+          end
+          client = ProviderClient.new(provider, &responder)
+
+          Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+
+          assert_nil client.requests.last[:messages][1][:content]
+        end
+
+        def test_anthropic_and_google_get_content_block_history
+          [Cosmos::Llm::Providers::Anthropic.new(api_key: 'k'),
+           Cosmos::Llm::Providers::Google.new(api_key: 'k')].each do |provider|
+            client = ProviderClient.new(provider, &two_step_responder)
+
+            Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+
+            assistant, results = client.requests.last[:messages].last(2)
+            assert_equal 'tool_use', assistant[:content].last['type']
+            assert_equal({ 'type' => 'tool_result', 'tool_use_id' => 'call_1', 'content' => 'echoed:x' },
+                         results[:content].first)
+          end
+        end
+
+        def test_explicit_format_overrides_detection
+          provider = Cosmos::Llm::Providers::Anthropic.new(api_key: 'k')
+          client = ProviderClient.new(provider, &two_step_responder)
+
+          Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5, format: :openai)
+
+          assert_equal 'tool', client.requests.last[:messages].last[:role]
         end
 
         # --- stop reasons ----------------------------------------------------
@@ -275,6 +352,27 @@ module Cosmos
         end
 
         # --- events ----------------------------------------------------------
+
+        def test_usage_reads_anthropic_keys
+          usage = { 'input_tokens' => 12, 'output_tokens' => 4 }
+          client = FakeClient.new { |_params, _n| UsageResponse.new('done', false, [], usage) }
+
+          result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+
+          assert_equal 12, result[:usage][:prompt_tokens]
+          assert_equal 4, result[:usage][:completion_tokens]
+          assert_equal 16, result[:usage][:total_tokens]
+        end
+
+        def test_usage_reads_gemini_keys
+          usage = { 'promptTokenCount' => 3, 'candidatesTokenCount' => 2, 'totalTokenCount' => 6 }
+          client = FakeClient.new { |_params, _n| UsageResponse.new('done', false, [], usage) }
+
+          result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+
+          assert_equal 3, result[:usage][:prompt_tokens]
+          assert_equal 6, result[:usage][:total_tokens]
+        end
 
         def test_on_event_reports_tool_calls_and_final_text
           call = { 'id' => 'call_1', 'name' => 'echo', 'input' => { 'value' => 'hello' } }

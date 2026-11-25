@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'json'
+
 module Cosmos
   module Llm
     module Tool
@@ -20,10 +22,23 @@ module Cosmos
       #
       # It speaks the cosmos-llm provider-neutral response shape
       # (+response.tool_use?+, +response.tool_calls+ ->
-      # +[{ 'id', 'name', 'input' }]+, +response.text+) and builds messages in
-      # Anthropic content-block format, which the Anthropic provider forwards
-      # verbatim. Non-Anthropic providers that don't understand content-block
-      # messages or +tool_use?+/+tool_calls+/+text+ are not supported yet.
+      # +[{ 'id', 'name', 'input' }]+, +response.text+, +response.usage+).
+      #
+      # ## History format
+      #
+      # Tool turns are written back into the history in the format the
+      # provider expects, chosen by +format:+:
+      #
+      #   +:anthropic+  assistant +tool_use+ blocks, then a user turn of
+      #                 +tool_result+ blocks (Anthropic; Google translates these)
+      #   +:openai+     assistant +tool_calls+, then one +role: 'tool'+ message
+      #                 per result (OpenAI and every chat-completions provider)
+      #
+      # When +format:+ is omitted it is picked from +client.provider+:
+      # Anthropic and Google get +:anthropic+, everything else +:openai+. A
+      # client without a +provider+ gets +:anthropic+. The system prompt is
+      # sent as a leading +role: 'system'+ message, which every provider
+      # accepts (Anthropic hoists it to its top-level +system+ field).
       #
       # ## Why a run ends
       #
@@ -64,15 +79,19 @@ module Cosmos
         # @param system [String, nil] system prompt
         # @param user [String] initial user message
         # @param max_steps [Integer] hard cap on model turns
-        # @param schema [Symbol] which tool schema to send to the provider
-        #   (+:anthropic+ or +:openai+)
+        # @param schema [Symbol, nil] which tool schema to send to the provider
+        #   (+:anthropic+ or +:openai+). Defaults to match +format+.
+        # @param format [Symbol, nil] how tool turns are written into the
+        #   history (+:anthropic+ or +:openai+). Defaults from +client.provider+;
+        #   see "History format" above.
         # @param session [Session, nil] per-run state shared with the tools. When
         #   given, the loop stops as soon as +session.finished?+ is true, which is
         #   how a +done+ tool ends a run before +max_steps+.
         # @param budget [Proc, nil] called after each turn with the usage totals
         #   accumulated so far (+{ prompt_tokens:, completion_tokens:, total_tokens:,
-        #   steps: }+). Returning false stops the run with +:budget+. Tokens are
-        #   zero for providers that report no usage.
+        #   steps: }+). Returning false stops the run with +:budget+. OpenAI,
+        #   Anthropic and Gemini usage keys are all understood; tokens are zero
+        #   for providers that report no usage.
         # @param on_event [Proc, nil] called with +(kind, payload)+ as the run
         #   proceeds: +:text+ with the assistant's text, +:tool+ with
         #   +{ name:, input:, result: }+ per dispatched call.
@@ -96,13 +115,16 @@ module Cosmos
         # @example Stop on a token ceiling
         #   Loop.run(client: client, tools: registry, user: msg,
         #            budget: ->(u) { u[:total_tokens] < 100_000 })
-        def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: :anthropic,
+        def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, &dispatch)
+          format ||= history_format(client)
           registry = as_registry(tools)
-          tool_schemas = registry.all.map { |tool| tool_schema(tool, schema) }
+          tool_schemas = registry.all.map { |tool| tool_schema(tool, schema || format) }
           dispatch ||= ->(call) { registry_dispatch(registry, call) }
 
-          messages = [{ role: 'user', content: user }]
+          messages = []
+          messages << { role: 'system', content: system } if system
+          messages << { role: 'user', content: user }
           last_text = ''
           steps_taken = 0
           usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, steps: 0 }
@@ -110,9 +132,7 @@ module Cosmos
 
           max_steps.times do |i|
             steps_taken = i + 1
-            response = client.completion(
-              **{ messages: messages, tools: tool_schemas }.tap { |p| p[:system] = system if system }
-            )
+            response = client.completion(messages: messages, tools: tool_schemas)
             last_text = response.text.to_s unless response.text.to_s.empty?
             accumulate_usage(usage, response, steps_taken)
 
@@ -123,8 +143,8 @@ module Cosmos
               break
             end
 
-            messages << assistant_message(response, calls)
-            messages << tool_results_message(calls, on_event, &dispatch)
+            results = run_calls(calls, on_event, &dispatch)
+            messages.concat(tool_turn(format, response.text.to_s, calls, results))
 
             # A tool that called `finish!` ends the run here rather than at the
             # next model turn, so a `done` call does not cost an extra request.
@@ -153,6 +173,23 @@ module Cosmos
           registry
         end
         private_class_method :as_registry
+
+        # Providers whose request translation understands Anthropic content
+        # blocks. Every other provider speaks OpenAI chat-completions.
+        ANTHROPIC_FORMAT_PROVIDERS = %w[
+          Cosmos::Llm::Providers::Anthropic
+          Cosmos::Llm::Providers::Google
+        ].freeze
+        private_constant :ANTHROPIC_FORMAT_PROVIDERS
+
+        # @api private
+        def self.history_format(client)
+          return :anthropic unless client.respond_to?(:provider) && client.provider
+
+          names = client.provider.class.ancestors.map(&:name)
+          names.intersect?(ANTHROPIC_FORMAT_PROVIDERS) ? :anthropic : :openai
+        end
+        private_class_method :history_format
 
         # @api private
         def self.tool_schema(tool, schema)
@@ -187,26 +224,46 @@ module Cosmos
         end
         private_class_method :normalize_tool_calls
 
-        # Reconstruct the assistant turn as Anthropic content blocks: any text
-        # the model produced, followed by one tool_use block per call. The
-        # provider forwards this content verbatim, so it must round-trip the
-        # tool_use ids.
+        # The messages that record one tool round: the assistant's calls and
+        # the results, in the provider's history format. Tool-use ids are
+        # round-tripped so each result pairs with its call.
         # @api private
-        def self.assistant_message(response, calls)
+        def self.tool_turn(format, text, calls, results)
+          if format == :openai
+            openai_tool_turn(text, calls, results)
+          else
+            anthropic_tool_turn(text, calls, results)
+          end
+        end
+        private_class_method :tool_turn
+
+        # @api private
+        def self.anthropic_tool_turn(text, calls, results)
           blocks = []
-          text = response.text.to_s
           blocks << { 'type' => 'text', 'text' => text } unless text.empty?
           calls.each do |call|
-            blocks << {
-              'type' => 'tool_use',
-              'id' => call.id,
-              'name' => call.name.to_s,
-              'input' => call.input
-            }
+            blocks << { 'type' => 'tool_use', 'id' => call.id, 'name' => call.name.to_s, 'input' => call.input }
           end
-          { role: 'assistant', content: blocks }
+          result_blocks = calls.zip(results).map do |call, result|
+            { 'type' => 'tool_result', 'tool_use_id' => call.id, 'content' => result }
+          end
+          [{ role: 'assistant', content: blocks }, { role: 'user', content: result_blocks }]
         end
-        private_class_method :assistant_message
+        private_class_method :anthropic_tool_turn
+
+        # @api private
+        def self.openai_tool_turn(text, calls, results)
+          tool_calls = calls.map do |call|
+            { 'id' => call.id, 'type' => 'function',
+              'function' => { 'name' => call.name.to_s, 'arguments' => JSON.generate(call.input) } }
+          end
+          assistant = { role: 'assistant', content: text.empty? ? nil : text, tool_calls: tool_calls }
+          tool_messages = calls.zip(results).map do |call, result|
+            { role: 'tool', tool_call_id: call.id, content: result }
+          end
+          [assistant, *tool_messages]
+        end
+        private_class_method :openai_tool_turn
 
         # Adds a response's token usage to the running totals.
         #
@@ -219,23 +276,53 @@ module Cosmos
           usage[:steps] = steps
           return unless response.respond_to?(:usage)
 
-          reported = response.usage
-          return if reported.nil?
+          reported = usage_hash(response.usage)
+          return if reported.empty?
 
-          %i[prompt_tokens completion_tokens total_tokens].each do |field|
-            value = if reported.respond_to?(field)
-                      reported.public_send(field)
-                    elsif reported.respond_to?(:[])
-                      reported[field] || reported[field.to_s]
-                    end
-            usage[field] += value.to_i
-          end
+          prompt = usage_field(reported, USAGE_KEYS[:prompt_tokens])
+          completion = usage_field(reported, USAGE_KEYS[:completion_tokens])
+          total = usage_field(reported, USAGE_KEYS[:total_tokens])
+          total ||= prompt.to_i + completion.to_i if prompt || completion
+
+          usage[:prompt_tokens] += prompt.to_i
+          usage[:completion_tokens] += completion.to_i
+          usage[:total_tokens] += total.to_i
         end
         private_class_method :accumulate_usage
 
+        # Usage keys per field, in lookup order: OpenAI chat-completions,
+        # Anthropic, then Gemini.
+        USAGE_KEYS = {
+          prompt_tokens: %w[prompt_tokens input_tokens promptTokenCount],
+          completion_tokens: %w[completion_tokens output_tokens candidatesTokenCount],
+          total_tokens: %w[total_tokens totalTokenCount]
+        }.freeze
+        private_constant :USAGE_KEYS
+
         # @api private
-        def self.tool_results_message(calls, on_event = nil, &dispatch)
-          blocks = calls.map do |call|
+        def self.usage_hash(reported)
+          return reported if reported.is_a?(Hash)
+          return reported.to_h if reported.respond_to?(:to_h)
+
+          {}
+        end
+        private_class_method :usage_hash
+
+        # @api private
+        def self.usage_field(reported, names)
+          names.each do |name|
+            value = reported[name] || reported[name.to_sym]
+            return value unless value.nil?
+          end
+          nil
+        end
+        private_class_method :usage_field
+
+        # Runs each call and returns the result strings, in call order. A
+        # failing tool becomes a "Tool error" result the model can read.
+        # @api private
+        def self.run_calls(calls, on_event = nil, &dispatch)
+          calls.map do |call|
             result = begin
               dispatch.call(call)
             rescue ToolNotFoundError
@@ -244,15 +331,10 @@ module Cosmos
               "Tool error: #{e.message}"
             end
             on_event&.call(:tool, { name: call.name, input: call.input, result: result })
-            {
-              'type' => 'tool_result',
-              'tool_use_id' => call.id,
-              'content' => result.to_s
-            }
+            result.to_s
           end
-          { role: 'user', content: blocks }
         end
-        private_class_method :tool_results_message
+        private_class_method :run_calls
       end
     end
   end
