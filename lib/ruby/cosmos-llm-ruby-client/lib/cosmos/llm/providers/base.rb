@@ -251,7 +251,7 @@ module Cosmos
           return unless @api_key.nil? || @api_key.to_s.strip.empty?
 
           provider_name = self.class.name.split('::').last
-          env_var = "DLLM__#{provider_name.upcase}__API_KEY"
+          env_var = "CLLM__#{provider_name.upcase}__API_KEY"
 
           raise Cosmos::Llm::AuthenticationError,
                 "API key required for #{provider_name}.\n\n" \

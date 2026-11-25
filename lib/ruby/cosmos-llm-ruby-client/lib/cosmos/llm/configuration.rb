@@ -10,7 +10,7 @@ module Cosmos
     #
     # This class provides a centralized configuration management system for the Durable LLM gem.
     # It supports dynamic provider configuration through method_missing, automatic loading from
-    # environment variables using the `DLLM__` prefix pattern, and optional integration with
+    # environment variables using the `CLLM__` prefix pattern, and optional integration with
     # Datasette LLM configuration files.
     #
     # ## Basic Usage
@@ -56,6 +56,15 @@ module Cosmos
     # @see Cosmos::Llm::Client
     # @see Cosmos::Llm::Providers
     class Configuration
+      # Prefix for environment variables read by {#load_from_env}.
+      ENV_PREFIX = 'CLLM__'
+
+      # Former prefix, still accepted with a deprecation warning.
+      LEGACY_ENV_PREFIX = 'DLLM__'
+
+      ENV_PREFIXES = [ENV_PREFIX, LEGACY_ENV_PREFIX].freeze
+      private_constant :ENV_PREFIXES
+
       # @return [String] The default provider name to use when none is specified
       attr_accessor :default_provider
 
@@ -141,17 +150,20 @@ module Cosmos
       #   ENV['CLLM__ANTHROPIC__MODEL'] = 'claude-3'
       #   config = Cosmos::Llm::Configuration.new # Automatically loads these values
       def load_from_env
+        legacy = []
         ENV.each do |key, value|
-          next unless key.start_with?('CLLM__')
+          provider, setting = parse_env_key(key, value)
+          next unless provider
 
-          parts = key.split('__')
-          next unless parts.length >= 3 # Must have CLLM__PROVIDER__SETTING
+          if key.start_with?(LEGACY_ENV_PREFIX)
+            legacy << key
+            # The current prefix wins when both are set.
+            next if ENV.key?(ENV_PREFIX + key.delete_prefix(LEGACY_ENV_PREFIX))
+          end
 
-          provider = parts[1].downcase.to_sym
-          setting = parts[2].downcase.to_sym
-          @providers[provider] ||= OpenStruct.new
-          @providers[provider][setting] = value
+          (@providers[provider] ||= OpenStruct.new)[setting] = value
         end
+        warn_legacy_env(legacy) unless legacy.empty?
       end
 
       # Provides dynamic access to provider configurations.
@@ -209,6 +221,32 @@ module Cosmos
       # @return [Boolean] Always returns true
       def respond_to_missing?(_method_name, _include_private = false)
         true
+      end
+
+      private
+
+      # Returns +[provider, setting]+ for a +CLLM__PROVIDER__SETTING+ variable,
+      # or nil when the key is not ours, is malformed, or the value is blank.
+      def parse_env_key(key, value)
+        return unless key.start_with?(*ENV_PREFIXES)
+        return if value.nil? || value.strip.empty?
+
+        parts = key.split('__')
+        return if parts.length < 3
+
+        [parts[1].downcase.to_sym, parts[2].downcase.to_sym]
+      end
+
+      def warn_legacy_env(keys)
+        return if self.class.legacy_env_warned
+
+        self.class.legacy_env_warned = true
+        warn "Cosmos::Llm: the #{LEGACY_ENV_PREFIX} environment prefix is deprecated; " \
+             "rename #{keys.sort.join(', ')} to use #{ENV_PREFIX}."
+      end
+
+      class << self
+        attr_accessor :legacy_env_warned
       end
     end
   end

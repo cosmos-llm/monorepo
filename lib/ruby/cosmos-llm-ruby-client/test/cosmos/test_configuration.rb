@@ -70,6 +70,50 @@ class TestConfiguration < Minitest::Test
     old_env.each { |key, value| ENV[key] = value }
   end
 
+  def with_env(vars)
+    old = vars.keys.to_h { |k| [k, ENV[k]] }
+    vars.each { |k, v| ENV[k] = v }
+    yield
+  ensure
+    old.each { |k, v| ENV[k] = v }
+  end
+
+  def test_load_from_env_ignores_blank_values
+    with_env('CLLM__OPENAI__API_KEY' => '  ') do
+      assert_nil Cosmos::Llm::Configuration.new.openai.api_key
+    end
+  end
+
+  def test_load_from_env_accepts_legacy_prefix_with_warning
+    Cosmos::Llm::Configuration.legacy_env_warned = false
+    with_env('DLLM__OPENAI__API_KEY' => 'legacy_key', 'DLLM__OPENAI__MODEL' => 'gpt-x') do
+      config = nil
+      _, err = capture_io { config = Cosmos::Llm::Configuration.new }
+
+      assert_equal 'legacy_key', config.openai.api_key
+      assert_equal 'gpt-x', config.openai.model
+      assert_match(/DLLM__ environment prefix is deprecated/, err)
+    end
+  end
+
+  def test_legacy_prefix_warns_only_once
+    Cosmos::Llm::Configuration.legacy_env_warned = false
+    with_env('DLLM__OPENAI__API_KEY' => 'legacy_key') do
+      _, first = capture_io { Cosmos::Llm::Configuration.new }
+      _, second = capture_io { Cosmos::Llm::Configuration.new }
+
+      refute_empty first
+      assert_empty second
+    end
+  end
+
+  def test_current_prefix_wins_over_legacy_prefix
+    Cosmos::Llm::Configuration.legacy_env_warned = true
+    with_env('CLLM__OPENAI__API_KEY' => 'current', 'DLLM__OPENAI__API_KEY' => 'legacy') do
+      assert_equal 'current', Cosmos::Llm::Configuration.new.openai.api_key
+    end
+  end
+
   def test_load_from_env_handles_malformed_variables
     old_env = ENV['CLLM__MALFORMED']
     ENV['CLLM__MALFORMED'] = 'should_be_ignored'

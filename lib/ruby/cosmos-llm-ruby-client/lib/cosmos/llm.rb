@@ -27,11 +27,11 @@
 #
 # ## Configuration
 #
-# Configuration can be done via environment variables using the `DLLM__` prefix:
+# Configuration can be done via environment variables using the `CLLM__` prefix:
 #
 # ```bash
-# export DLLM__OPENAI__API_KEY=your-key-here
-# export DLLM__ANTHROPIC__API_KEY=your-anthropic-key
+# export CLLM__OPENAI__API_KEY=your-key-here
+# export CLLM__ANTHROPIC__API_KEY=your-anthropic-key
 # ```
 #
 # Or programmatically:
@@ -147,7 +147,7 @@ module Cosmos
     #   end
     # @example Configure from environment
     #   # Environment variables are automatically loaded
-    #   ENV['DLLM__OPENAI__API_KEY'] = 'sk-...'
+    #   ENV['CLLM__OPENAI__API_KEY'] = 'sk-...'
     #   Cosmos::Llm.configure do |config|
     #     # Additional programmatic configuration
     #   end

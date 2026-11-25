@@ -124,7 +124,7 @@ module Cosmos
           warn "Authentication failed: #{e.message}"
           warn "\nPlease check your API key configuration."
           warn "You can set it using environment variables:"
-          warn "  export DLLM__#{provider_name.to_s.upcase}__API_KEY=your-key-here"
+          warn "  export CLLM__#{provider_name.to_s.upcase}__API_KEY=your-key-here"
           warn "\nOr configure programmatically in your code."
           exit 1
         rescue Cosmos::Llm::RateLimitError => e
@@ -236,7 +236,7 @@ module Cosmos
           rescue Cosmos::Llm::AuthenticationError => e
             cli.say("Authentication failed: #{e.message}")
             cli.say("\nPlease check your API key configuration.")
-            cli.say("Set it with: export DLLM__#{provider_name.to_s.upcase}__API_KEY=your-key")
+            cli.say("Set it with: export CLLM__#{provider_name.to_s.upcase}__API_KEY=your-key")
             next
           rescue Cosmos::Llm::RateLimitError => e
             cli.say("Rate limit exceeded: #{e.message}")
@@ -289,7 +289,7 @@ module Cosmos
           rescue Cosmos::Llm::AuthenticationError => e
             print "\r#{' ' * 50}\r" # Clear progress line
             cli.say("#{provider_sym.to_s.capitalize}: Authentication required")
-            cli.say("  Set API key: export DLLM__#{provider_sym.to_s.upcase}__API_KEY=your-key")
+            cli.say("  Set API key: export CLLM__#{provider_sym.to_s.upcase}__API_KEY=your-key")
           rescue StandardError => e
             print "\r#{' ' * 50}\r" # Clear progress line
             cli.say("#{provider_sym.to_s.capitalize}: Unable to load models (#{e.class.name})")
