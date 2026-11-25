@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn can_stream_reports_provider_support() {
-        for name in ["openai", "anthropic", "openrouter"] {
+        for name in ["openai", "anthropic", "openrouter", "isoquant"] {
             assert!(Client::new(name, "key").unwrap().can_stream(), "{name}");
         }
     }

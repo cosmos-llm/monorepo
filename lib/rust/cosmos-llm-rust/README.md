@@ -9,6 +9,7 @@ A unified Rust client for multiple LLM providers. Part of the [Cosmos-LLM](https
 | `openai` | ✓ | ✓ | ✓ | ✓ |
 | `anthropic` | ✓ | ✓ | ✓ | ✓ (static list) |
 | `openrouter` | ✓ | ✓ | ✓ | ✓ |
+| `isoquant` | ✓ | ✓ | ✓ | ✓ |
 
 `Client::can_stream()` reports whether the active provider implements
 streaming.
@@ -217,11 +218,12 @@ let client = Client::from_config(config, "anthropic")?;
 export CLLM__OPENAI__API_KEY=sk-...
 export CLLM__ANTHROPIC__API_KEY=sk-ant-...
 export CLLM__OPENROUTER__API_KEY=sk-or-...
+export CLLM__ISOQUANT__API_KEY=...
 export CLLM__OPENAI__MODEL=gpt-4o
 ```
 
 Each provider also accepts its conventional variable — `OPENAI_API_KEY`,
-`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`.
+`ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `ISOQUANT_API_KEY`.
 
 ### Custom endpoints
 

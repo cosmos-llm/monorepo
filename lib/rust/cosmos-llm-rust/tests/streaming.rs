@@ -392,6 +392,42 @@ async fn openrouter_streams_with_attribution_headers() {
     assert_eq!(acc.finish_reason(), Some("stop"));
 }
 
+// ── Isoquant ──────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn isoquant_streams_text_and_usage() {
+    let mut server = mockito::Server::new_async().await;
+
+    let body = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"there\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\n",
+        "data: [DONE]\n\n",
+    );
+
+    let mock = server
+        .mock("POST", "/chat/completions")
+        .match_header("authorization", "Bearer iq-test")
+        .match_body(mockito::Matcher::PartialJsonString(
+            r#"{"model":"deepseek-v4.1-flash-1017-fast","stream":true}"#.to_owned(),
+        ))
+        .with_status(200)
+        .with_header("content-type", "text/event-stream")
+        .with_body(body)
+        .create_async()
+        .await;
+
+    let client = Client::new_with_base_url("isoquant", "iq-test", server.url())
+        .unwrap()
+        .with_model("deepseek-v4.1-flash-1017-fast");
+
+    let acc = drain(client.stream("hi").await.unwrap()).await.unwrap();
+
+    mock.assert_async().await;
+    assert_eq!(acc.text(), "Hello there");
+    assert_eq!(acc.finish_reason(), Some("stop"));
+}
+
 // ── Non-streaming, via the same override ──────────────────────────────────────
 
 #[tokio::test]

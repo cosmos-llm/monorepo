@@ -128,6 +128,13 @@ fn resolve_openrouter() {
 }
 
 #[test]
+fn resolve_isoquant() {
+    let p = cosmos_llm::providers::resolve("isoquant", Some("iq-test")).unwrap();
+    assert_eq!(p.name(), "isoquant");
+    assert!(p.supports_streaming());
+}
+
+#[test]
 fn resolve_is_case_insensitive() {
     assert!(cosmos_llm::providers::resolve("OpenRouter", Some("sk-or-test")).is_ok());
 }

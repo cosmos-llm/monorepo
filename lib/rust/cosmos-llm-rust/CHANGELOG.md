@@ -28,6 +28,12 @@
 
 ### Added
 
+- Isoquant provider (`isoquant`): OpenAI-compatible chat completions, tool
+  calling, streaming, and model listing against `https://api.isoquant.ai/v1`.
+  `reasoning_effort` is rounded to the levels each model accepts (`low`/`high`/`max`
+  for GLM, `low`/`high` otherwise);
+  `with_zero_data_retention` sends `Isoquant-ZDR: required`.
+
 - Content blocks: `ContentBlock` (`Text`, `Image`, `Thinking`,
   `RedactedThinking`, `ToolUse`, `ToolResult`), `ImageSource`, `Role`,
   `Message::user_blocks` / `assistant_blocks` / `tool_result_blocks` /

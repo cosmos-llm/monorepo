@@ -1,4 +1,5 @@
 pub mod anthropic;
+pub mod isoquant;
 #[cfg(feature = "mock")]
 pub mod mock;
 pub mod openai;
@@ -195,7 +196,7 @@ pub fn transport_error(provider: &str, source: reqwest::Error) -> CosmosError {
 
 /// Maps an OpenAI-shaped error response onto a [`CosmosError`].
 ///
-/// Shared by the OpenAI and OpenRouter providers, which use the same
+/// Shared by the OpenAI, OpenRouter and Isoquant providers, which use the same
 /// `{"error": {"message", "type", "code", "param"}}` envelope.
 ///
 /// The status code alone is not enough. OpenAI reports an exhausted quota as
@@ -552,6 +553,13 @@ pub fn resolve_with_base_url(
         }
         "openrouter" => {
             let mut p = openrouter::OpenRouterProvider::new(key);
+            if let Some(url) = base_url {
+                p = p.with_base_url(url);
+            }
+            Ok(Box::new(p))
+        }
+        "isoquant" => {
+            let mut p = isoquant::IsoquantProvider::new(key);
             if let Some(url) = base_url {
                 p = p.with_base_url(url);
             }

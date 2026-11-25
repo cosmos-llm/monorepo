@@ -65,6 +65,7 @@
 //! | `OPENAI_API_KEY` or `CLLM__OPENAI__API_KEY` | OpenAI |
 //! | `ANTHROPIC_API_KEY` or `CLLM__ANTHROPIC__API_KEY` | Anthropic |
 //! | `OPENROUTER_API_KEY` or `CLLM__OPENROUTER__API_KEY` | OpenRouter |
+//! | `ISOQUANT_API_KEY` or `CLLM__ISOQUANT__API_KEY` | Isoquant |
 //!
 //! Each provider also accepts a `*_BASE_URL` variable
 //! (`OPENAI_BASE_URL` / `CLLM__OPENAI__BASE_URL`, and so on) to override its
@@ -96,6 +97,7 @@
 //! | `openai` | ✓ | ✓ | ✓ | ✓ |
 //! | `anthropic` | ✓ | ✓ | ✓ | ✓ (static list) |
 //! | `openrouter` | ✓ | ✓ | ✓ | ✓ |
+//! | `isoquant` | ✓ | ✓ | ✓ | ✓ |
 //!
 //! [`Client::can_stream`] reports whether the active provider implements
 //! streaming.
