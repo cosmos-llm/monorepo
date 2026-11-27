@@ -8,4 +8,7 @@ require 'cosmos/llm'
 
 Cosmos::Llm.configuration.clear
 
+# Retries back off through this; tests never wait for real.
+Cosmos::Llm::Transport.sleeper = ->(_seconds) {}
+
 require 'minitest/autorun'

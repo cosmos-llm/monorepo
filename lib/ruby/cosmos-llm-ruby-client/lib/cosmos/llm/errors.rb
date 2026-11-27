@@ -221,6 +221,19 @@ module Cosmos
     #   end
     class NetworkError < Error; end
 
+    # Error raised when the provider could not be reached: the connection was
+    # refused or reset, DNS failed, or TLS failed. Raised by the transport
+    # once its retries are spent; the instance answers +attempts+ and
+    # +stopped_because+ (see {Transport::AttemptHistory}).
+    #
+    # @example
+    #   begin
+    #     client.complete("Hello")
+    #   rescue Cosmos::Llm::ConnectionError => e
+    #     puts "Unreachable after #{e.attempts.size} attempt(s)"
+    #   end
+    class ConnectionError < NetworkError; end
+
     # Error raised when there is a problem with streaming responses.
     #
     # This occurs during streaming operations when the connection is interrupted,
