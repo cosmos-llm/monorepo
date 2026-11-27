@@ -1,119 +1,116 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/tool'
+require_relative 'workspace'
 
 module Cosmos
   module Llm
     module Tool
       module Preset
-        # Read file contents preset tool (virtual filesystem)
+        # Read file contents preset tool
         #
-        # Provides functionality to read file contents from a virtual filesystem
-        # with options for reading specific lines or portions of files.
+        # Returns a page of a file as line-numbered text: +limit+ lines from
+        # the 0-based line +offset+, and no more than the workspace's
+        # +page_chars+ characters. When more lines remain the result has
+        # +truncated: true+ and the +next_offset+ to ask for. Reading a file
+        # records its digest, which +write+ and +edit+ check before they
+        # change it. Spilled results (+results/...+) are paged without the
+        # character limit.
         #
         # @example Using the read tool
         #   tool = Cosmos::Llm::Tool::Preset.read(filesystem)
-        #   result = tool.call(file_path: 'src/main.rb')
+        #   result = tool.call(file_path: 'src/main.rb', offset: 100, limit: 50)
         #
-        # @param filesystem [Cosmos::Llm::VirtualFilesystem::Filesystem] The virtual filesystem to operate on
+        # @param filesystem [Workspace, VirtualFilesystem::Store, VirtualFilesystem::Filesystem]
+        #   what to read, coerced with {Workspace.for}
         # @return [Cosmos::Llm::Tool::Definition] A read file tool
         def self.read(filesystem)
+          workspace = Workspace.for(filesystem)
           Cosmos::Llm::Tool.define(:read, register: false) do
-            description 'Read file contents from the virtual filesystem with options for specific lines and portions'
+            description 'Read file contents from the virtual filesystem with options for specific lines and ' \
+                        'portions. Output lines are prefixed with their line number and a tab; the prefix is ' \
+                        'not part of the file. Read a file before writing or editing it.'
+            effect :read_only
 
-            parameter :file_path,
-                      type: :string,
-                      required: true,
-                      description: 'The path to the file to read (relative to virtual filesystem root)'
+            parameter :file_path, type: :string, required: true,
+                                  description: 'The path to the file to read (relative to virtual filesystem root)'
+            parameter :offset, type: :number, required: false,
+                               description: 'The line number to start reading from (0-based)'
+            parameter :limit, type: :number, required: false,
+                              description: 'The number of lines to read (default: 2000)'
 
-            parameter :offset,
-                      type: :number,
-                      required: false,
-                      description: 'The line number to start reading from (0-based)'
+            execute { |params| Preset::Read.run(workspace, params) }
+          end
+        end
 
-            parameter :limit,
-                      type: :number,
-                      required: false,
-                      description: 'The number of lines to read (default: 2000)'
+        # The read tool's implementation.
+        # @api private
+        module Read
+          DEFAULT_LIMIT = 2000
 
-            execute do |params|
-              file_path = params[:file_path]
-              offset = params.fetch(:offset, 0).to_i
-              limit = params.fetch(:limit, 2000).to_i
+          module_function
 
-              # Find file in virtual filesystem
-              virtual_file = filesystem.find_file(file_path)
+          # @param workspace [Workspace]
+          # @param params [Hash] +file_path+, +offset+, +limit+
+          # @return [Hash]
+          def run(workspace, params)
+            file_path = params[:file_path]
+            file = workspace.find(file_path)
+            return { success: false, error: 'File not found in virtual filesystem', file_path: file_path } unless file
 
-              unless virtual_file
-                next {
-                  success: false,
-                  error: 'File not found in virtual filesystem',
-                  file_path: file_path
-                }
-              end
+            content = file.content
+            return { success: false, error: 'File content is nil', file_path: file_path } if content.nil?
 
-              begin
-                content = virtual_file.content
-                if content.nil?
-                  next {
-                    success: false,
-                    error: 'File content is nil',
-                    file_path: file_path
-                  }
-                end
+            page = page(content, params, workspace.spill_path?(file_path) ? nil : workspace.page_chars)
+            workspace.record_read(file_path, content)
+            { success: true, file_path: file_path, **page, size: content.bytesize, attributes: file.attributes }
+          rescue StandardError => e
+            { success: false, error: e.message, file_path: file_path }
+          end
 
-                # Check if content appears to be binary
-                is_binary = content.include?("\x00")
+          # Binary content (holding a NUL byte) is returned raw, counted as one line.
+          # @api private
+          def page(content, params, max_chars)
+            return binary_page(content) if content.include?("\x00")
 
-                if is_binary
-                  # For binary files, return raw content without line formatting,
-                  # counted as a single unit so read_lines never exceeds total_lines
-                  formatted_content = content
-                  total_lines = 1
-                  read_lines = 1
-                  start_line = 1
-                  end_line = 1
-                else
-                  lines = content.lines
-                  total_lines = lines.size
+            lines = content.lines
+            start = [params[:offset].to_i, 0].max
+            selected = fit(numbered(lines, start, (params[:limit] || DEFAULT_LIMIT).to_i), max_chars)
+            text_page(selected, start, lines.size)
+          end
 
-                  # Apply offset and limit
-                  start_line = [offset, 0].max
-                  end_line = start_line + limit - 1
-                  selected_lines = lines[start_line..end_line] || []
-                  read_lines = selected_lines.size
+          # @api private
+          def text_page(selected, start, total)
+            stop = start + selected.size
+            result = { content: selected.join, total_lines: total, read_lines: selected.size,
+                       start_line: start + 1, end_line: stop }
+            stop < total && !selected.empty? ? result.merge(truncated: true, next_offset: stop) : result
+          end
 
-                  # Format lines with line numbers (1-based)
-                  # Calculate width for line numbers based on total lines
-                  line_number_width = [total_lines.to_s.length, 1].max
-                  formatted_content = selected_lines.map.with_index(start_line + 1) do |line, line_num|
-                    spaces = ' ' * (line_number_width - line_num.to_s.length)
-                    "#{spaces}#{line_num}\t#{line}"
-                  end.join
+          # @api private
+          def binary_page(content)
+            { content: content, total_lines: 1, read_lines: 1, start_line: 1, end_line: 1 }
+          end
 
-                  start_line += 1 # Convert to 1-based
-                  end_line = read_lines.positive? ? start_line + read_lines - 1 : start_line - 1
-                end
-
-                {
-                  success: true,
-                  file_path: file_path,
-                  content: formatted_content,
-                  total_lines: total_lines,
-                  read_lines: read_lines,
-                  start_line: start_line,
-                  end_line: end_line,
-                  size: content.bytesize,
-                  attributes: virtual_file.attributes
-                }
-              rescue StandardError => e
-                {
-                  success: false,
-                  error: e.message,
-                  file_path: file_path
-                }
-              end
+          # The +limit+ lines from +start+, each prefixed with its 1-based
+          # number (padded to the widest number in the file) and a tab.
+          # @api private
+          def numbered(lines, start, limit)
+            width = [lines.size.to_s.length, 1].max
+            (lines[start, [limit, 0].max] || []).each_with_index.map do |line, index|
+              "#{(start + index + 1).to_s.rjust(width)}\t#{line}"
             end
+          end
+
+          # As many lines as fit in +max_chars+, and always the first (cut to
+          # +max_chars+ when it alone is longer).
+          # @api private
+          def fit(lines, max_chars)
+            return lines if max_chars.nil?
+
+            total = 0
+            kept = lines.take_while { |line| (total += line.length) <= max_chars }
+            kept.empty? && !lines.empty? ? ["#{lines.first[0, max_chars]}\n"] : kept
           end
         end
       end
