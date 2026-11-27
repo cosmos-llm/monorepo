@@ -19,7 +19,23 @@ module Cosmos
     #   rescue Cosmos::Llm::Error => e
     #     puts "LLM operation failed: #{e.message}"
     #   end
-    class Error < StandardError; end
+    class Error < StandardError
+      # The failure category this error's class stands for; see
+      # {Failure.classify_error} for one that also reads the message.
+      #
+      # @return [Symbol] one of {Failure::CATEGORIES}
+      def failure_category
+        Failure.error_category(self)
+      end
+
+      # The matching Rust +CosmosError+ variant name (+"rate_limit"+), for
+      # logs and stored verdicts that should not depend on the message.
+      #
+      # @return [String]
+      def variant_name
+        Failure.variant_name(self)
+      end
+    end
 
     # Error raised when an API request fails with an unexpected error.
     #
@@ -237,5 +253,7 @@ module Cosmos
     class StreamingError < Error; end
   end
 end
+
+require 'cosmos/llm/failure'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.
