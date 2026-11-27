@@ -107,6 +107,10 @@
   the provider options (`api_key:`, `base_url:`) on the same provider, and takes
   `provider:` to switch provider while keeping the egress policy and transport settings.
   Added `Client#provider_slug`.
+- Changed: Anthropic and Gemini lower a user message that directly follows tool results
+  into the same user turn, after the results, so turns keep alternating (the tool loop's
+  loop-guard reminder takes this shape). Chat completions still sends it as a separate
+  user message after the `tool` messages.
 
 ## [0.1.4] - 2024-10-13
 

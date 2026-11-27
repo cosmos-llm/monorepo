@@ -13,7 +13,8 @@ module Cosmos
       #
       # - System messages are hoisted into the top-level +system+ field.
       # - Tool-role messages become +user+ turns of +tool_result+ blocks, and
-      #   consecutive results fold into one turn.
+      #   consecutive results fold into one turn. A user message right after
+      #   the results joins that turn, after them.
       # - Thinking is sent only with its signature, and only to the model that
       #   wrote it ({Protocol.replayable?}).
       # - Cache hints become +cache_control+; a message's hint goes on its last
@@ -176,22 +177,33 @@ module Cosmos
             end
 
             blocks = with_message_cache(msg.content.filter_map { |b| block(b) }, msg.cache)
+            prev = wire.last
             if msg.tool_result?
               # Parallel results arrive as one turn. Fold only into a turn
               # that is itself results: Anthropic wants them first.
-              prev = wire.last
-              if prev && prev['role'] == 'user' && prev['content'].is_a?(Array) &&
-                 prev['content'].all? { |b| b['type'] == 'tool_result' }
+              if result_turn?(prev) && prev['content'].all? { |b| b['type'] == 'tool_result' }
                 prev['content'].concat(blocks)
               else
                 wire << { 'role' => 'user', 'content' => blocks }
               end
+            elsif msg.role == :user && result_turn?(prev)
+              # A user message right after the results (a loop-guard
+              # reminder) joins their turn, after them, so turns alternate.
+              prev['content'].concat(blocks)
             elsif blocks.size == 1 && blocks[0]['type'] == 'text' && !blocks[0].key?('cache_control')
               wire << { 'role' => msg.role.to_s, 'content' => blocks[0]['text'] }
             else
               wire << { 'role' => msg.role.to_s, 'content' => blocks }
             end
           end
+        end
+
+        # Whether +turn+ is a user turn that carries tool results.
+        #
+        # @api private
+        def self.result_turn?(turn)
+          turn && turn['role'] == 'user' && turn['content'].is_a?(Array) &&
+            turn['content'].any? { |b| b['type'] == 'tool_result' }
         end
 
         # @api private

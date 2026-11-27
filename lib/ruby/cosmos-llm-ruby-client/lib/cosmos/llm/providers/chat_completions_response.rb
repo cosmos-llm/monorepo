@@ -10,7 +10,7 @@ module Cosmos
       # Included by every provider whose API returns the chat-completions shape
       # (+choices[0].message+ with optional +tool_calls+, plus +usage+). The
       # including class must set +@raw_response+ to the parsed response body.
-      # These are the readers Tool::Loop relies on: +text+, +tool_use?+,
+      # The legacy readers: +text+, +tool_use?+,
       # +tool_calls+ and +usage+.
       module ChatCompletionsResponse
         # @return [String] the assistant's text, or an empty string

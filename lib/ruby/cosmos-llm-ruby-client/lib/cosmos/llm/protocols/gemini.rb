@@ -14,14 +14,15 @@ module Cosmos
       # - System messages become +systemInstruction+.
       # - +assistant+ is +model+; tool results go in a +user+ turn as
       #   +functionResponse+ parts, named after the function that was called
-      #   (looked up from the matching tool call).
+      #   (looked up from the matching tool call). A user message right after
+      #   the responses joins their turn.
       # - Images, documents and audio become +inlineData+ (base64) or
       #   +fileData+ (URL or uploaded file).
       # - Thinking is dropped. Replaying Gemini thought signatures is not
       #   handled yet (-1060).
       #
-      # Legacy hash messages are translated too: string content, and the
-      # Anthropic +tool_use+ / +tool_result+ blocks +Tool::Loop+ writes.
+      # Legacy hash messages are translated too: string content, and
+      # Anthropic +tool_use+ / +tool_result+ blocks.
       # Tools become +functionDeclarations+ with the schema trimmed to the
       # keys Gemini accepts; sampling options go in +generationConfig+. Other
       # options are not sent, and +stop+ and +tool_choice+, which the
@@ -181,16 +182,27 @@ module Cosmos
             parts = msg.content.filter_map { |b| part(b, names, msg.name) }
             next if parts.empty?
 
-            role = msg.role == :assistant ? 'model' : 'user'
-            prev = wire.last
-            # Parallel function responses belong in one turn.
-            if msg.tool_result? && prev && prev['role'] == 'user' &&
-               prev['parts'].all? { |p| p.key?('functionResponse') }
-              prev['parts'].concat(parts)
+            if joins_responses?(wire.last, msg)
+              wire.last['parts'].concat(parts)
             else
-              wire << { 'role' => role, 'parts' => parts }
+              wire << { 'role' => msg.role == :assistant ? 'model' : 'user', 'parts' => parts }
             end
           end
+        end
+
+        # Whether +msg+ goes into +prev+, a user turn of function responses.
+        # Parallel responses belong in one turn. A user message right after
+        # them (a loop-guard reminder) joins that turn too, after the
+        # responses, since Gemini wants turns to alternate.
+        #
+        # @api private
+        def self.joins_responses?(prev, msg)
+          return false unless prev && prev['role'] == 'user' && msg.role != :assistant
+
+          responses = prev['parts'].map { |p| p.key?('functionResponse') }
+          return false unless responses.any?
+
+          msg.tool_result? ? responses.all? : true
         end
 
         # @api private

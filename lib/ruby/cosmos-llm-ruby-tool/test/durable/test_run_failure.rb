@@ -2,6 +2,7 @@
 
 require 'test_helper'
 require 'cosmos/llm'
+require 'cosmos/llm/test_helper'
 
 module Cosmos
   module Llm
@@ -62,20 +63,9 @@ module Cosmos
 
       # The events Loop.run records feed classify_run.
       class TestLoopEvents < Minitest::Test
-        Response = Struct.new(:text, :tool_calls) do
-          def tool_use?
-            !tool_calls.empty?
-          end
-        end
+        include Cosmos::Llm::TestHelper
 
-        Client = Struct.new(:script) do
-          def completion(**)
-            step = script.shift
-            raise step if step.is_a?(Exception)
-
-            step
-          end
-        end
+        def client = Cosmos::Llm.new(:openai, model: 'gpt-4o')
 
         def read_tool
           Definition.new(:read) do
@@ -86,12 +76,12 @@ module Cosmos
         end
 
         def read_call
-          Response.new('Reading it.', [{ 'id' => 'call_1', 'name' => 'read', 'input' => { 'path' => 'src/lib.rs' } }])
+          reply('Reading it.', tool_call(:read, path: 'src/lib.rs'))
         end
 
         def test_a_timeout_after_a_tool_result_is_post_tool_resume
           events = []
-          client = Client.new([read_call, TimeoutError.new('request timed out')])
+          stub_replies read_call, error(TimeoutError, 'request timed out')
           error = assert_raises(TimeoutError) do
             Loop.run(client: client, tools: [read_tool], user: 'look', events: events)
           end
@@ -110,9 +100,9 @@ module Cosmos
             parameter :command, type: :string, required: true
             execute { |_params| raise 'tests failed' }
           end
-          call = Response.new('', [{ 'id' => 'c', 'name' => 'run', 'input' => { 'command' => 'cargo test' } }])
+          stub_replies(*Array.new(8) { tool_call(:run, command: 'cargo test') })
           events = []
-          result = Loop.run(client: Client.new([call] * 8), tools: [failing], user: 'fix', max_steps: 20,
+          result = Loop.run(client: client, tools: [failing], user: 'fix', max_steps: 20,
                             loop_guard: :halt, events: events)
 
           assert_equal :loop_detected, result[:reason]
@@ -124,8 +114,8 @@ module Cosmos
 
         def test_events_parse_as_the_rust_agent_event_shape
           events = []
-          Loop.run(client: Client.new([read_call, Response.new('done', [])]), tools: [read_tool], user: 'look',
-                   events: events)
+          stub_replies read_call, 'done'
+          Loop.run(client: client, tools: [read_tool], user: 'look', events: events)
           finished = events.find { |e| e['type'] == 'tool_finished' }
           assert_equal({ 'content' => [{ 'type' => 'text', 'text' => 'fn main() {}' }], 'is_error' => false },
                        finished['result'])
