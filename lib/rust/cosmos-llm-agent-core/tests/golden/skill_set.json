@@ -1,0 +1,46 @@
+[
+  {
+    "skills": [
+      {
+        "id": "api",
+        "description": "Call the API",
+        "body": "Check `references/api.md` first.\n",
+        "origin": "project",
+        "root": "/repo/.cosmos/skills/api",
+        "side_files": [
+          "references/api.md",
+          "scripts/check.sh"
+        ],
+        "preflight": [
+          "references/api.md"
+        ]
+      },
+      {
+        "id": "deck",
+        "description": "Slide decks",
+        "body": "Use 16:9.\n",
+        "origin": "builtin",
+        "root": "/opt/app/skills/deck",
+        "aliases": [
+          "slides"
+        ],
+        "allowed_tools": [
+          "read",
+          "write"
+        ]
+      }
+    ],
+    "aliases": {
+      "slides": "deck"
+    },
+    "shadowed": [
+      {
+        "id": "api",
+        "path": "/opt/app/skills/api",
+        "origin": "builtin",
+        "by": "project"
+      }
+    ],
+    "workspace": "/repo"
+  }
+]

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Skills (1105): `SkillRegistry { roots, aliases }` (ordered `SkillRoot`s
+  with a `SkillOrigin` of project, user or builtin) loads `<root>/<id>/SKILL.md`
+  folders into a `SkillSet`. The first root with an id wins and later ones are
+  listed in `shadowed`; a skill marked `hidden: true` is skipped before it
+  claims its id, so hiding never deletes a later root's skill.
+  `SkillSet::resolve` follows one alias hop (registry aliases, or a skill's
+  own `aliases:`) and returns a `Deprecation`. `SkillSpec.side_files` is
+  listed at load time; a skill with side files is lowered with a preamble
+  naming its folder (workspace-relative, absolute fallback) and the files.
+  `preflight` comes from frontmatter when set, else from the side files the
+  body names, and renders as one "Pre-flight" line at the top.
+  `SkillSet::lower` gives the prompt index (through `Catalog`), and
+  `load_skill_tool` takes the same set, reading only listed side files.
+  `CoreBuilder::skills`, and `CoreBuilder::extensions` loads the project and
+  user `skills/` directories. Golden files `skill_registry`, `skill_set`.
+
 - Fix: `Event::ShutdownComplete` is now emitted only after the session log is
   flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
   the lock went with the writer thread once the core was dropped, so resuming

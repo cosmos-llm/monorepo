@@ -28,6 +28,7 @@ pub mod error;
 pub mod instructions;
 pub mod plan;
 pub mod renderers;
+pub mod rule_pack;
 pub mod signal;
 #[cfg(feature = "trongo")]
 pub mod trongo;
@@ -53,6 +54,10 @@ pub use plan::{
     RunProfile, SectionKind, Stability,
 };
 pub use renderers::RenderFormat;
+pub use rule_pack::{
+    is_valid_slug, CheckRef, ResolvedRules, RuleError, RuleMode, RulePack, RuleRequest, RuleSet,
+    DEFAULT_RULE_PRECEDENCE, RULE_PACK_LABEL,
+};
 pub use signal::{
     user_authored_text, Detector, IntentSignal, LatchUpdate, SectionKey, SignalError, SignalLatch,
     Speaker, Utterance,

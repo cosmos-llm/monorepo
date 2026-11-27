@@ -1,4 +1,5 @@
-//! Golden files for the IRs of commands, hooks and subagents (230, 240).
+//! Golden files for the IRs of commands, hooks and subagents (230, 240) and
+//! skills (1105).
 //! Same contract as `golden.rs`: JSON and TrongoScript fixtures that both
 //! deserialize to the samples built here and round-trip.
 //!
@@ -10,7 +11,7 @@ use std::path::PathBuf;
 use cosmos_llm_agent_core::trongo::{from_trongo, to_trongo};
 use cosmos_llm_agent_core::{
     AgentSpec, ApprovalMode, CommandSpec, Event, HookDecision, HookEvent, HookPayload,
-    HookResponse, HookSpec, Layer, PayloadFormat,
+    HookResponse, HookSpec, Layer, PayloadFormat, SkillOrigin, SkillRegistry, SkillSet, SkillSpec,
 };
 use cosmos_llm_tool::AgentEvent;
 use serde::{de::DeserializeOwned, Serialize};
@@ -161,4 +162,40 @@ fn subagent_event() {
             },
         ],
     );
+}
+
+#[test]
+fn skill_registry() {
+    check(
+        "skill_registry",
+        vec![
+            SkillRegistry::new(),
+            SkillRegistry::new()
+                .with_root("/repo/.cosmos/skills", SkillOrigin::Project)
+                .with_root("/home/me/.config/cosmos/skills", SkillOrigin::User)
+                .with_root("/opt/app/skills", SkillOrigin::Builtin)
+                .with_alias("slides", "deck"),
+        ],
+    );
+}
+
+#[test]
+fn skill_set() {
+    let api = SkillSpec::new("api", "Call the API", "Check `references/api.md` first.\n")
+        .with_root("/repo/.cosmos/skills/api", SkillOrigin::Project)
+        .with_side_files(vec!["references/api.md".into(), "scripts/check.sh".into()]);
+    let mut deck = SkillSpec::new("deck", "Slide decks", "Use 16:9.\n")
+        .with_root("/opt/app/skills/deck", SkillOrigin::Builtin);
+    deck.aliases = vec!["slides".into()];
+    deck.allowed_tools = vec!["read".into(), "write".into()];
+    let mut set = SkillSet::new()
+        .with_skill(api)
+        .with_skill(deck)
+        .with_alias("slides", "deck");
+    set.insert(
+        SkillSpec::new("api", "Older API", "x")
+            .with_root("/opt/app/skills/api", SkillOrigin::Builtin),
+    );
+    set.workspace = Some("/repo".into());
+    check("skill_set", vec![set]);
 }

@@ -1,0 +1,13 @@
+[
+  {
+    :roots []
+  }
+  {
+    :aliases {:slides "deck"}
+    :roots [
+      {:origin "project" :path "/repo/.cosmos/skills"}
+      {:origin "user" :path "/home/me/.config/cosmos/skills"}
+      {:origin "builtin" :path "/opt/app/skills"}
+    ]
+  }
+]

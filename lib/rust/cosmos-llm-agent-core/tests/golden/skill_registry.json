@@ -1,0 +1,24 @@
+[
+  {
+    "roots": []
+  },
+  {
+    "roots": [
+      {
+        "path": "/repo/.cosmos/skills",
+        "origin": "project"
+      },
+      {
+        "path": "/home/me/.config/cosmos/skills",
+        "origin": "user"
+      },
+      {
+        "path": "/opt/app/skills",
+        "origin": "builtin"
+      }
+    ],
+    "aliases": {
+      "slides": "deck"
+    }
+  }
+]

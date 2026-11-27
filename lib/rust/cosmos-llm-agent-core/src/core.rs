@@ -261,6 +261,14 @@ impl CoreBuilder {
         self
     }
 
+    /// Sets the skills (1105). The one set feeds both the skill index in the
+    /// system prompt and the `load_skill` tool; an empty set adds neither.
+    #[must_use]
+    pub fn skills(mut self, skills: crate::skill::SkillSet) -> Self {
+        self.ext.skills = Some(skills);
+        self
+    }
+
     /// Sets subagent limits (240). `SubagentOptions::depth(0)` leaves out the
     /// `task` tool.
     #[must_use]
@@ -269,8 +277,8 @@ impl CoreBuilder {
         self
     }
 
-    /// Loads commands, agents and hooks from the user and project config
-    /// directories `opts` names, and queues what went wrong as warnings.
+    /// Loads commands, agents, hooks and skills from the user and project
+    /// config directories `opts` names, and queues what went wrong as warnings.
     /// Untrusted project hooks are left out (see [`LoadedHooks`](crate::LoadedHooks));
     /// pass a [`HookTrust`](crate::HookTrust) to honour earlier approvals.
     #[must_use]
@@ -288,6 +296,9 @@ impl CoreBuilder {
         self.ext.commands = commands;
         self.ext.agents = Some(agents);
         self.ext.hooks = hooks.active;
+        let skills = crate::skill::SkillRegistry::standard(opts).load(Some(&opts.cwd));
+        self.warnings.extend(skills.warnings);
+        self.ext.skills = Some(skills.set);
         self
     }
 
@@ -407,6 +418,14 @@ impl CoreBuilder {
             model: Mutex::new(model.clone()),
             reasoning: Mutex::new(config.reasoning),
         });
+        let skills = builder_ext.skills.filter(|s| !s.is_empty()).map(|mut s| {
+            s.workspace.get_or_insert_with(|| cwd.clone());
+            Arc::new(s)
+        });
+        let mut registry = registry;
+        if let Some(s) = &skills {
+            registry.register(crate::skill::load_skill_tool(Arc::clone(s)));
+        }
         let hook_runner = (!builder_ext.hooks.is_empty()).then(|| {
             Arc::new(HookRunner::new(builder_ext.hooks.clone(), &cwd).with_warnings(note_tx))
         });
@@ -447,7 +466,11 @@ impl CoreBuilder {
         }
 
         // Prompt, loop.
-        let plan = build_system_prompt(&config, &cwd, &model);
+        let mut plan = build_system_prompt(&config, &cwd, &model);
+        if let Some(s) = &skills {
+            plan.sections
+                .extend(s.lower(&cosmos_llm_context::RunProfile::with_tools()));
+        }
         let system = plan.render();
         if let Some(w) = &writer {
             let digest = plan.digest();

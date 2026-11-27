@@ -1,0 +1,14 @@
+{
+  :exempted ["contrast"]
+  :missing ["motion"]
+  :packs [
+    {:body "Use a modular scale." :slug "typography"}
+    {
+      :body "No emoji as icons."
+      :checks [
+        {:id "anti-slop/p0"}
+      ]
+      :slug "anti-slop"
+    }
+  ]
+}
