@@ -1,0 +1,43 @@
+[
+  {
+    :completion {:type "done_authenticated"}
+    :deliverable {:path "out/report.md" :status "valid"}
+  }
+  {
+    :completion {:type "done"}
+    :deliverable {:path "out/report.md" :status "not_succeeded"}
+  }
+  {
+    :completion {:finish_reason "max_tokens" :type "truncated"}
+    :deliverable {:detail "the run wrote no files" :path "out/missing.md" :status "no_artifact"}
+  }
+  {
+    :completion {:type "asked_user"}
+    :deliverable {:detail "the run wrote 1 other file(s), not this one" :path "out/missing.md" :status "entry_missing"}
+  }
+  {
+    :completion {
+      :todos ["update the changelog"]
+      :type "unfinished"
+    }
+    :deliverable {:detail "the file exists, but this run did not write it" :path "out/report.md" :status "entry_not_touched"}
+  }
+  {
+    :completion {
+      :stop {:type "steps"}
+      :type "no_signal"
+    }
+    :deliverable {:detail "the path is a directory" :path "out" :status "entry_unreadable"}
+  }
+  {
+    :completion {:type "done"}
+    :deliverable {:detail "the file is not valid JSON" :path "out/data.json" :status "type_mismatch"}
+  }
+  {
+    :completion {:type "done"}
+    :deliverable {:detail "the path must be relative and stay inside the workspace" :path "../etc/passwd" :status "invalid_path"}
+  }
+  {
+    :completion {:type "done"}
+  }
+]

@@ -1,0 +1,92 @@
+[
+  {
+    "completion": {
+      "type": "done_authenticated"
+    },
+    "deliverable": {
+      "status": "valid",
+      "path": "out/report.md"
+    }
+  },
+  {
+    "completion": {
+      "type": "done"
+    },
+    "deliverable": {
+      "status": "not_succeeded",
+      "path": "out/report.md"
+    }
+  },
+  {
+    "completion": {
+      "type": "truncated",
+      "finish_reason": "max_tokens"
+    },
+    "deliverable": {
+      "status": "no_artifact",
+      "path": "out/missing.md",
+      "detail": "the run wrote no files"
+    }
+  },
+  {
+    "completion": {
+      "type": "asked_user"
+    },
+    "deliverable": {
+      "status": "entry_missing",
+      "path": "out/missing.md",
+      "detail": "the run wrote 1 other file(s), not this one"
+    }
+  },
+  {
+    "completion": {
+      "type": "unfinished",
+      "todos": [
+        "update the changelog"
+      ]
+    },
+    "deliverable": {
+      "status": "entry_not_touched",
+      "path": "out/report.md",
+      "detail": "the file exists, but this run did not write it"
+    }
+  },
+  {
+    "completion": {
+      "type": "no_signal",
+      "stop": {
+        "type": "steps"
+      }
+    },
+    "deliverable": {
+      "status": "entry_unreadable",
+      "path": "out",
+      "detail": "the path is a directory"
+    }
+  },
+  {
+    "completion": {
+      "type": "done"
+    },
+    "deliverable": {
+      "status": "type_mismatch",
+      "path": "out/data.json",
+      "detail": "the file is not valid JSON"
+    }
+  },
+  {
+    "completion": {
+      "type": "done"
+    },
+    "deliverable": {
+      "status": "invalid_path",
+      "path": "../etc/passwd",
+      "detail": "the path must be relative and stay inside the workspace"
+    }
+  },
+  {
+    "completion": {
+      "type": "done"
+    }
+  }
+]

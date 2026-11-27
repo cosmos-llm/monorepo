@@ -1,0 +1,53 @@
+[
+  {
+    "type": "stream_warning",
+    "warning": {
+      "kind": "fabricated_role_marker",
+      "detail": "the model wrote a '## user' line; the text from it on was dropped"
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "output_rejected"
+    }
+  },
+  {
+    "type": "marker",
+    "marker": {
+      "name": "cosmos-done",
+      "attrs": {
+        "status": "ok"
+      },
+      "authenticated": true,
+      "offset": 9
+    }
+  },
+  {
+    "type": "run_verdict",
+    "verdict": {
+      "completion": {
+        "type": "done_authenticated"
+      },
+      "deliverable": {
+        "status": "valid",
+        "path": "out/report.md"
+      }
+    }
+  },
+  {
+    "type": "deadline_reached",
+    "hit": {
+      "kind": "idle",
+      "limit_ms": 60000
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 3,
+    "stop": {
+      "type": "timed_out"
+    }
+  }
+]

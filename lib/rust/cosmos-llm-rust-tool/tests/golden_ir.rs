@@ -37,9 +37,14 @@ fn output_limit_trongo_golden() {
 #[cfg(feature = "agent")]
 mod loop_irs {
     use cosmos_llm::ContentBlock;
+    use cosmos_llm_tool::fs::{ToolFs, VfsFs};
     use cosmos_llm_tool::loop_guard::{LoopAction, LoopDetection, LoopTrigger};
     use cosmos_llm_tool::parameter::ParameterDef;
     use cosmos_llm_tool::run_retry::CONTINUATION_MESSAGE;
+    use cosmos_llm_tool::{
+        run_rounds, Completion, CompletionEvidence, DeadlineHit, DeadlineKind, Deadlines,
+        OutputContract, RoundResult, RoundsOutcome, RunVerdict, RunWrites, StopReason,
+    };
     use cosmos_llm_tool::{
         AgentEvent, ApprovalRequest, ApprovalScope, Decision, LoopGuardMode, LoopPolicy,
         OutputLimit, ParameterType, RetryDecision, RetrySuppression, RunRetryPolicy, SideEffects,
@@ -48,6 +53,7 @@ mod loop_irs {
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
+    use std::path::Path;
     use std::time::Duration;
 
     pub fn tool_spec() -> ToolSpec {
@@ -201,6 +207,148 @@ mod loop_irs {
                     reason: RetrySuppression::UserVisibleOutputSeen,
                 },
             },
+        ]
+    }
+
+    /// What the run-integrity layer adds: a stream warning and the stop it
+    /// causes.
+    pub fn integrity_events() -> Vec<AgentEvent> {
+        vec![
+            AgentEvent::StreamWarning {
+                warning: cosmos_llm::StreamWarning::new(
+                    cosmos_llm::StreamWarningKind::FabricatedRoleMarker,
+                    "the model wrote a '## user' line; the text from it on was dropped",
+                ),
+            },
+            AgentEvent::TurnFinished {
+                turn: 1,
+                stop: TurnStop::OutputRejected,
+            },
+            AgentEvent::Marker {
+                marker: done_marker(),
+            },
+            AgentEvent::RunVerdict {
+                verdict: run_verdicts()[0].clone(),
+            },
+            AgentEvent::DeadlineReached {
+                hit: DeadlineHit::new(DeadlineKind::Idle, 60_000),
+            },
+            AgentEvent::TurnFinished {
+                turn: 3,
+                stop: TurnStop::TimedOut,
+            },
+        ]
+    }
+
+    pub fn deadlines() -> Deadlines {
+        Deadlines::new()
+            .total(Duration::from_secs(600))
+            .per_step(Duration::from_secs(120))
+            .idle(Duration::from_secs(60))
+    }
+
+    /// A critique that hit its total deadline after round 2.
+    pub fn rounds_outcome() -> RoundsOutcome<String> {
+        let d = Deadlines::new().total(Duration::from_millis(2_500));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        rt.block_on(run_rounds(
+            &d,
+            &cosmos_llm::CancellationToken::new(),
+            3,
+            |n, _| async move {
+                let wait = if n == 3 { 10_000 } else { 1_000 };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                RoundResult::scored(f64::from(n) / 4.0, format!("draft {n}"))
+            },
+        ))
+    }
+
+    /// An authenticated done marker, as the extractor reports it.
+    pub fn done_marker() -> cosmos_llm::Marker {
+        let protocol = cosmos_llm::MarkerProtocol::done()
+            .with_nonce("3f9c2a7d10b84e56")
+            .with_attr("status");
+        let mut x = protocol.extractor();
+        x.feed(r#"Fixed it.<cosmos-done key="3f9c2a7d10b84e56" status="ok"/>"#)
+            .markers
+            .remove(0)
+    }
+
+    pub fn output_contract() -> OutputContract {
+        OutputContract::new("out/report.md")
+            .media_type("text/markdown")
+            .written_this_run()
+    }
+
+    pub fn completion_evidence() -> CompletionEvidence {
+        let events = [
+            AgentEvent::TurnStarted { turn: 2 },
+            AgentEvent::TextDelta {
+                text: "Fixed it.".into(),
+            },
+            AgentEvent::Marker {
+                marker: done_marker(),
+            },
+            AgentEvent::TextDelta {
+                text: " One file changed.".into(),
+            },
+        ];
+        let mut e =
+            CompletionEvidence::from_events(&events, StopReason::Finished, Some("stop".into()));
+        e.done_marker = Some("cosmos-done".into());
+        e
+    }
+
+    /// One verdict per completion kind, and each deliverable status.
+    pub fn run_verdicts() -> Vec<RunVerdict> {
+        let fs = VfsFs::empty();
+        fs.write(Path::new("out/report.md"), b"# Q3").unwrap();
+        fs.write(Path::new("out/data.json"), b"{oops").unwrap();
+        let contract = output_contract();
+        let check = |c: &OutputContract, ok: bool, w: &RunWrites| c.check(ok, &fs, w);
+        let written = RunWrites::new(["out/report.md"]);
+        let none = RunWrites::default();
+        let elsewhere = RunWrites::new(["notes.md"]);
+        let missing = OutputContract::new("out/missing.md");
+        let json = OutputContract::new("out/data.json").media_type("application/json");
+        vec![
+            RunVerdict::new(
+                Completion::assess(&completion_evidence()),
+                Some(check(&contract, true, &written)),
+            ),
+            RunVerdict::new(Completion::Done, Some(check(&contract, false, &none))),
+            RunVerdict::new(
+                Completion::Truncated {
+                    finish_reason: "max_tokens".into(),
+                },
+                Some(check(&missing, true, &none)),
+            ),
+            RunVerdict::new(
+                Completion::AskedUser,
+                Some(check(&missing, true, &elsewhere)),
+            ),
+            RunVerdict::new(
+                Completion::Unfinished {
+                    todos: vec!["update the changelog".into()],
+                },
+                Some(check(&contract, true, &none)),
+            ),
+            RunVerdict::new(
+                Completion::NoSignal {
+                    stop: StopReason::Steps,
+                },
+                Some(check(&OutputContract::new("out"), true, &none)),
+            ),
+            RunVerdict::new(Completion::Done, Some(check(&json, true, &none))),
+            RunVerdict::new(
+                Completion::Done,
+                Some(check(&OutputContract::new("../etc/passwd"), true, &none)),
+            ),
+            RunVerdict::new(Completion::Done, None),
         ]
     }
 
@@ -463,6 +611,20 @@ mod loop_golden {
     golden!(decision_golden, "decision", decisions());
     golden!(agent_event_golden, "agent_event", events());
     golden!(backend_event_golden, "backend_event", backend_events());
+    golden!(output_contract_golden, "output_contract", output_contract());
+    golden!(
+        completion_evidence_golden,
+        "completion_evidence",
+        completion_evidence()
+    );
+    golden!(run_verdict_golden, "run_verdict", run_verdicts());
+    golden!(deadlines_golden, "deadlines", deadlines());
+    golden!(rounds_outcome_golden, "rounds_outcome", rounds_outcome());
+    golden!(
+        integrity_event_golden,
+        "integrity_event",
+        integrity_events()
+    );
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
     golden!(loop_policy_golden, "loop_policy", loop_policy());
@@ -525,6 +687,12 @@ mod loop_golden {
         write(dir, "decision", &decisions());
         write(dir, "agent_event", &events());
         write(dir, "backend_event", &backend_events());
+        write(dir, "integrity_event", &integrity_events());
+        write(dir, "output_contract", &output_contract());
+        write(dir, "completion_evidence", &completion_evidence());
+        write(dir, "run_verdict", &run_verdicts());
+        write(dir, "deadlines", &deadlines());
+        write(dir, "rounds_outcome", &rounds_outcome());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
         write(dir, "loop_policy", &loop_policy());

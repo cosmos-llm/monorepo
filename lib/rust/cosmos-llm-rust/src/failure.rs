@@ -113,6 +113,13 @@ pub enum FailureCategory {
     Aborted,
     /// The run hit its step cap or budget.
     LimitReached,
+    /// The model's output broke an integrity rule, such as writing a
+    /// `## user` line that would read as a real turn
+    /// ([`crate::integrity::RoleSpoofGuard`]), and the run was stopped.
+    OutputRejected,
+    /// The run finished but did not deliver the output it declared: the
+    /// file is missing, untouched, unreadable or the wrong type.
+    OutputContract,
     /// A provider error that fits nothing more specific. [`CosmosError::Api`].
     Api,
     /// No evidence says what happened.
@@ -142,6 +149,8 @@ impl FailureCategory {
             Self::Cancelled => "cancelled",
             Self::Aborted => "aborted",
             Self::LimitReached => "limit_reached",
+            Self::OutputRejected => "output_rejected",
+            Self::OutputContract => "output_contract",
             Self::Api => "api",
             Self::Unknown => "unknown",
         }

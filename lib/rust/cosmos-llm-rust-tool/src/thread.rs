@@ -450,7 +450,10 @@ impl Thread {
             steps += outcome.steps_taken;
             let stop = matches!(
                 outcome.reason,
-                StopReason::Interrupted | StopReason::Aborted
+                StopReason::Interrupted
+                    | StopReason::Aborted
+                    | StopReason::OutputRejected
+                    | StopReason::TimedOut
             );
             last = Some(outcome);
             if stop {
@@ -467,6 +470,14 @@ impl Thread {
             ledger: UsageLedger::new(),
             timeline: crate::timeline::RunTimeline::new(),
             messages: self.history.clone(),
+            finish_reason: None,
+            verdict: crate::completion::RunVerdict::new(
+                crate::completion::Completion::NoSignal {
+                    stop: StopReason::Finished,
+                },
+                None,
+            ),
+            deadline: None,
         });
         ledger.close(total);
         outcome.usage = total;

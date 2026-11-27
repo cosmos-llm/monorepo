@@ -4,6 +4,16 @@
 
 ### Added
 
+- `EventRedactor` passes `AgentEvent::DeadlineReached` through: it carries
+  only which limit passed and its length.
+
+- `EventRedactor` arms for `AgentEvent::Marker` (attribute values redacted
+  as text) and `AgentEvent::RunVerdict` (todo items redacted as text, the
+  contract's path and detail masked).
+
+- `EventRedactor` passes `AgentEvent::StreamWarning` through unchanged: its
+  detail is the filter's own wording, and the dropped text is never on it.
+
 - `export`: `TraceEvent` (stable `id`, `run_id`, `seq`, `kind`:
   `task_run | child_agent | model_call | tool`, `observation_id`,
   `event_type`, optional `timestamp_ms`, redacted `body`), and

@@ -18,6 +18,17 @@
   `CoreBuilder::skills`, and `CoreBuilder::extensions` loads the project and
   user `skills/` directories. Golden files `skill_registry`, `skill_set`.
 
+- `exec` reports a run stopped by a deadline as `ExecStop::TimedOut`, exit
+  code `2`, with the best text so far as its result.
+
+- `exec` exits `3` (`ExecStop::Incomplete`) when the model finished but its
+  reply was cut off for length or the output contract failed, and
+  `ExecResult` carries the run's `verdict`. `--allow-incomplete`
+  (`ExecOptions::allow_incomplete`) exits `0` instead.
+
+- `exec` reports a run the role guard stopped (`StopReason::OutputRejected`)
+  as an error with its own message.
+
 - Fix: `Event::ShutdownComplete` is now emitted only after the session log is
   flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
   the lock went with the writer thread once the core was dropped, so resuming

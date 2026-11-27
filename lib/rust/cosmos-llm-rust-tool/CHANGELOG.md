@@ -18,6 +18,60 @@
   twice, with `commit_after_success`, which records a key only when the
   `Result` is `Ok`, so a failure stays retryable. Not feature-gated.
 
+### Deadlines and best so far
+
+- `deadline::Deadlines { total_ms, per_step_ms, idle_ms }`, data.
+  `AgentLoop::with_deadlines` races every model read, approval wait and
+  tool call against them: `per_step` is re-armed at each model turn, and
+  `idle` is reset by every streamed chunk, so it bounds silence, not
+  runtime. A deadline stops the run like an interrupt (streamed text kept,
+  tool tokens cancelled with the grace period, calls left open get
+  `TIMED_OUT_TEXT`, a note for the model) and returns `Ok` with
+  `StopReason::TimedOut`, `TurnStop::TimedOut`, `AgentEvent::DeadlineReached`
+  and `RunOutcome::deadline`. The completion verdict is
+  `no_signal { stop: timed_out }`, and `classify_run` reads it as
+  `limit_reached` (code `stop.timed_out`), so the retry driver leaves it.
+- `run_rounds` races round-by-round candidate producers (best-of-n, refine,
+  critique) against the same deadlines and a cancellation token, and
+  returns `RoundsOutcome { status, best, rounds, deadline }` with
+  `completed`, `timed_out` or `interrupted` instead of raising.
+  `BestSoFar` keeps the highest-scoring `Candidate`, the earlier on a tie.
+
+### Completion verdicts and output contracts
+
+- `completion::Completion` (`done`, `done_authenticated`, `truncated`,
+  `asked_user`, `unfinished`, `no_signal`), assessed by the pure
+  `Completion::assess` from `CompletionEvidence` (stop reason, finish
+  reason, the final turn's text and markers, open todos, the expected done
+  marker). A length stop is `truncated` however complete the text looks; a
+  done marker counts only when authenticated, outside a code fence and
+  followed by text; a closing question is `asked_user`.
+- `contract::OutputContract { path, media_type, must_be_written_this_run }`
+  and `OutputContract::check`, returning a `DeliverableCheck` with
+  `valid`, `not_succeeded`, `no_artifact`, `entry_missing`,
+  `entry_not_touched`, `entry_unreadable`, `type_mismatch` or
+  `invalid_path` (absolute or `..`). `RunWrites` is what a run wrote, built
+  by hand, from events (`RunWrites::from_events`) or by a file tracker. The
+  contract half does not need the `agent` feature.
+- `AgentLoop::with_done_marker(MarkerProtocol)` adds the marker's prompt
+  section to the system prompt, strips markers from the text and sends
+  `AgentEvent::Marker`. `AgentLoop::with_output_contract` checks a contract
+  against the run's successful writes.
+- `RunOutcome` gained `finish_reason` and `verdict: RunVerdict`, also sent
+  as `AgentEvent::RunVerdict` before `Timeline`. `classify_run` reads a
+  failed contract as `output_contract` (`client_product`, not retryable),
+  with code `contract.<status>`. `CallTraits::writes` is public.
+
+### Output integrity
+
+- The loop runs every response's text through `cosmos_llm::RoleSpoofGuard`.
+  A fabricated `## user` / `## assistant` / `## system` line and the text
+  after it never reach the user or the history; `AgentEvent::StreamWarning`
+  reports it. `AgentLoop::with_role_guard` picks `abort` (the default: the
+  run ends with `StopReason::OutputRejected` and `TurnStop::OutputRejected`,
+  and that response's tool calls are not run), `warn` (carry on) or `off`.
+  `classify_run` reads the stop as `output_rejected`, not retryable.
+
 ### Foreign agent backends
 
 - `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool

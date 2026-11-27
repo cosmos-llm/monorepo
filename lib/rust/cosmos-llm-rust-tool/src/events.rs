@@ -5,18 +5,25 @@
 //! every frontend consume these without depending on loop internals. On the
 //! wire each enum is a `type`-tagged, `snake_case` object.
 
-use cosmos_llm::ContentBlock;
+use cosmos_llm::{ContentBlock, Marker, StreamWarning};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
+use crate::completion::RunVerdict;
+use crate::deadline::DeadlineHit;
 use crate::loop_guard::LoopDetection;
 use crate::run_retry::RetryDecision;
 use crate::timeline::RunTimeline;
 
 /// Text shown to the model for a call that was cut short by an interrupt.
 pub const INTERRUPTED_TEXT: &str = "Interrupted by user";
+
+/// Text shown to the model for a call that a run deadline cut short.
+pub const TIMED_OUT_TEXT: &str =
+    "Stopped: the run's time limit passed before this call finished. It may or may not have \
+taken effect.";
 
 /// What a tool call produced.
 ///
@@ -155,6 +162,11 @@ pub enum TurnStop {
     Interrupted,
     /// The loop guard halted a run that was repeating failing calls.
     LoopDetected,
+    /// A stream filter rejected the model's output, such as a fabricated
+    /// `## user` line; see [`AgentEvent::StreamWarning`].
+    OutputRejected,
+    /// A run deadline passed; see [`AgentEvent::DeadlineReached`].
+    TimedOut,
 }
 
 /// One thing that happened during a run, in order.
@@ -304,6 +316,28 @@ pub enum AgentEvent {
         /// What was seen.
         detection: LoopDetection,
     },
+    /// A stream filter found a problem in the model's output and removed
+    /// the offending text before it was shown. With the default
+    /// [`RoleGuard::Abort`](crate::agent::RoleGuard::Abort), a
+    /// `TurnFinished` with [`TurnStop::OutputRejected`] follows.
+    StreamWarning {
+        /// What was found.
+        warning: StreamWarning,
+    },
+    /// A control marker the model wrote, stripped from the text deltas
+    /// ([`AgentLoop::with_done_marker`](crate::AgentLoop::with_done_marker)).
+    /// Sent after the text that preceded it.
+    Marker {
+        /// The marker.
+        marker: Marker,
+    },
+    /// A run deadline passed ([`AgentLoop::with_deadlines`](crate::AgentLoop::with_deadlines)).
+    /// The run stops like an interrupt; a `TurnFinished` with
+    /// [`TurnStop::TimedOut`] follows.
+    DeadlineReached {
+        /// Which deadline.
+        hit: DeadlineHit,
+    },
     /// A turn ended.
     TurnFinished {
         /// The turn number.
@@ -326,6 +360,13 @@ pub enum AgentEvent {
         attempt: u32,
         /// Retry, resume, or stop.
         decision: RetryDecision,
+    },
+    /// Whether the run finished its work and met its output contract. Sent
+    /// once, before `Timeline`, on a run that returned `Ok`. The same value
+    /// is on `RunOutcome::verdict`.
+    RunVerdict {
+        /// The verdict.
+        verdict: RunVerdict,
     },
     /// The run's lifecycle marks and phases, sent once as it ends (after
     /// `Error` on a failed run). The same value is on `RunOutcome::timeline`.

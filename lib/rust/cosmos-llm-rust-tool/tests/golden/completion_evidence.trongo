@@ -1,0 +1,14 @@
+{
+  :done_marker "cosmos-done"
+  :final_text "Fixed it. One file changed."
+  :finish_reason "stop"
+  :markers [
+    {
+      :attrs {:status "ok"}
+      :authenticated true
+      :name "cosmos-done"
+      :offset 9
+    }
+  ]
+  :stop {:type "finished"}
+}

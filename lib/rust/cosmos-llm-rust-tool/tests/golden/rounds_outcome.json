@@ -1,0 +1,13 @@
+{
+  "status": "timed_out",
+  "best": {
+    "round": 2,
+    "score": 0.5,
+    "value": "draft 2"
+  },
+  "rounds": 2,
+  "deadline": {
+    "kind": "total",
+    "limit_ms": 2500
+  }
+}

@@ -1,0 +1,13 @@
+{
+  :delta "All set.\n"
+  :markers [
+    {
+      :attrs {:status "ok"}
+      :authenticated true
+      :name "cosmos-done"
+      :offset 8
+    }
+    {:authenticated false :fenced true :name "cosmos-done" :offset 9}
+  ]
+  :warning {:detail "the model wrote a '\#\# user' line; the text from it on was dropped" :kind "fabricated_role_marker"}
+}

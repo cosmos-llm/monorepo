@@ -297,3 +297,47 @@ async fn a_provider_failure_is_exit_one() {
     assert_eq!(r.result.exit_code(), 1);
     assert!(r.result.error.is_some());
 }
+
+fn cut_off(text: &str) -> CompletionResponse {
+    CompletionResponse {
+        id: None,
+        model: None,
+        choices: vec![Choice {
+            index: 0,
+            message: Message::assistant(text),
+            finish_reason: Some("length".into()),
+            tool_calls: vec![],
+        }],
+        usage: None,
+        route: None,
+    }
+}
+
+#[tokio::test]
+async fn a_reply_cut_off_for_length_exits_three_unless_allowed() {
+    let (cwd, sess) = dirs();
+    let r = exec(
+        MockProvider::new().respond_with(cut_off("All done, everything")),
+        config(cwd.path(), sess.path()),
+        registry(),
+        ExecOptions::new(OutputFormat::Json),
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(r.result.stop_reason, ExecStop::Incomplete, "{:?}", r.result);
+    assert_eq!(r.result.exit_code(), 3);
+    assert!(r.result.error.as_deref().unwrap().contains("cut off"));
+    let v: Value = serde_json::from_str(r.stdout.trim()).unwrap();
+    assert_eq!(v["verdict"]["completion"]["type"], "truncated");
+
+    let (cwd, sess) = dirs();
+    let r = exec(
+        MockProvider::new().respond_with(cut_off("All done, everything")),
+        config(cwd.path(), sess.path()),
+        registry(),
+        ExecOptions::new(OutputFormat::Json).allow_incomplete(true),
+        CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(r.result.exit_code(), 0);
+}

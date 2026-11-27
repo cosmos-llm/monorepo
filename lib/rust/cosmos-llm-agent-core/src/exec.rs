@@ -20,14 +20,16 @@
 //! "final object only" wording in 220; `json` is the final-object form.
 //!
 //! Exit codes ([`ExecResult::exit_code`]): `0` finished, `1` error, `2`
-//! stopped by the turn or cost limit, `130` interrupted.
+//! stopped by the turn or cost limit or a deadline, `3` finished but
+//! incomplete (the reply was cut off for length, or the output contract
+//! failed; see [`ExecOptions::allow_incomplete`]), `130` interrupted.
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::str::FromStr;
 use std::time::Duration;
 
-use cosmos_llm_tool::{AgentEvent, Decision, StopReason, TokenUsage};
+use cosmos_llm_tool::{AgentEvent, Completion, Decision, RunVerdict, StopReason, TokenUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::Receiver;
@@ -87,6 +89,11 @@ pub enum ExecStop {
     Interrupted,
     /// A failure; see [`ExecResult::error`].
     Error,
+    /// The model finished, but its reply was cut off for length or the
+    /// output contract failed; see [`ExecResult::verdict`].
+    Incomplete,
+    /// A run deadline passed; `result` is the best text so far.
+    TimedOut,
 }
 
 /// The final object of a headless run (220): the IR behind `--output json`,
@@ -118,6 +125,9 @@ pub struct ExecResult {
     /// Tool calls that needed approval and were denied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub denied: Vec<String>,
+    /// Whether the work finished and met its output contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<RunVerdict>,
 }
 
 impl ExecResult {
@@ -134,14 +144,17 @@ impl ExecResult {
             stop_reason,
             error: None,
             denied: Vec::new(),
+            verdict: None,
         }
     }
 
-    /// `0` finished, `1` error, `2` turn or cost limit, `130` interrupted.
+    /// `0` finished, `1` error, `2` turn, cost or time limit, `3` incomplete,
+    /// `130` interrupted.
     pub fn exit_code(&self) -> u8 {
         match self.stop_reason {
             ExecStop::Finished => 0,
-            ExecStop::MaxTurns | ExecStop::MaxCost => 2,
+            ExecStop::MaxTurns | ExecStop::MaxCost | ExecStop::TimedOut => 2,
+            ExecStop::Incomplete => 3,
             ExecStop::Interrupted => 130,
             _ => 1,
         }
@@ -168,6 +181,9 @@ pub struct ExecOptions {
     pub max_cost: Option<f64>,
     /// How long to wait for the core to flush and shut down.
     pub shutdown_timeout: Duration,
+    /// Exit `0` even when the reply was cut off for length or the output
+    /// contract failed. Off by default: those exit `3`.
+    pub allow_incomplete: bool,
 }
 
 impl Default for ExecOptions {
@@ -176,6 +192,7 @@ impl Default for ExecOptions {
             output: OutputFormat::Text,
             max_cost: None,
             shutdown_timeout: Duration::from_secs(10),
+            allow_incomplete: false,
         }
     }
 }
@@ -195,10 +212,32 @@ impl ExecOptions {
         self.max_cost = Some(dollars);
         self
     }
+
+    /// Treats a truncated reply or a failed output contract as finished.
+    #[must_use]
+    pub fn allow_incomplete(mut self, yes: bool) -> Self {
+        self.allow_incomplete = yes;
+        self
+    }
 }
 
 /// The reason a denied call gives the model.
 pub const NON_INTERACTIVE_DENIAL: &str = "not permitted in non-interactive mode: this call needs approval and there is no one to ask. Use a different approach, or ask the user to rerun with a more permissive --mode or an allow rule.";
+
+/// Why a finished run counts as incomplete, if it does.
+fn incomplete(verdict: &RunVerdict) -> Option<String> {
+    if let Completion::Truncated { finish_reason } = &verdict.completion {
+        return Some(format!(
+            "the reply was cut off ({finish_reason}) before the model finished"
+        ));
+    }
+    let check = verdict.deliverable.as_ref().filter(|d| d.failed())?;
+    Some(format!(
+        "the output contract failed for {}: {}",
+        check.path,
+        check.detail.as_deref().unwrap_or(&check.status_name())
+    ))
+}
 
 fn io_err(e: std::io::Error) -> CoreError {
     CoreError::io("output", e)
@@ -364,6 +403,7 @@ pub async fn run_exec<W: Write, E: Write>(
                     .await?;
             }
             Event::Agent(AgentEvent::TurnStarted { .. }) => turn_text.clear(),
+            Event::Agent(AgentEvent::RunVerdict { verdict }) => result.verdict = Some(verdict),
             Event::Agent(AgentEvent::TextDelta { text }) => turn_text.push_str(&text),
             Event::Agent(AgentEvent::Usage { total, .. }) => {
                 spent = total.cost;
@@ -408,8 +448,23 @@ pub async fn run_exec<W: Write, E: Write>(
                         });
                         ExecStop::Error
                     }
+                    Some(StopReason::TimedOut) => ExecStop::TimedOut,
+                    Some(StopReason::OutputRejected) => {
+                        result.error.get_or_insert_with(|| {
+                            "the run was stopped: the model wrote a line that would read as \
+another turn"
+                                .into()
+                        });
+                        ExecStop::Error
+                    }
                     _ => ExecStop::Error,
                 };
+                if result.stop_reason == ExecStop::Finished && !opts.allow_incomplete {
+                    if let Some(why) = result.verdict.as_ref().and_then(incomplete) {
+                        result.stop_reason = ExecStop::Incomplete;
+                        result.error = Some(why);
+                    }
+                }
                 if result.stop_reason == ExecStop::Error && result.error.is_none() {
                     result.error = Some("the run failed".into());
                 }

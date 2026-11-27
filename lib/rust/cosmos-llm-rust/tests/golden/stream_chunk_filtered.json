@@ -1,0 +1,8 @@
+{
+  "delta": "All set.\n",
+  "warning": {"kind": "fabricated_role_marker", "detail": "the model wrote a '## user' line; the text from it on was dropped"},
+  "markers": [
+    {"name": "cosmos-done", "attrs": {"status": "ok"}, "authenticated": true, "offset": 8},
+    {"name": "cosmos-done", "authenticated": false, "fenced": true, "offset": 9}
+  ]
+}

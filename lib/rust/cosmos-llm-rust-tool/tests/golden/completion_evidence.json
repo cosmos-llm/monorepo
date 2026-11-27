@@ -1,0 +1,18 @@
+{
+  "stop": {
+    "type": "finished"
+  },
+  "finish_reason": "stop",
+  "final_text": "Fixed it. One file changed.",
+  "markers": [
+    {
+      "name": "cosmos-done",
+      "attrs": {
+        "status": "ok"
+      },
+      "authenticated": true,
+      "offset": 9
+    }
+  ],
+  "done_marker": "cosmos-done"
+}

@@ -132,6 +132,7 @@ pub mod content;
 pub mod egress;
 pub mod error;
 pub mod failure;
+pub mod integrity;
 pub mod model;
 pub mod opencode;
 pub mod providers;
@@ -150,6 +151,10 @@ pub use content::{CacheHint, ContentBlock, ImageSource, Role};
 pub use egress::{EgressDenial, EgressMode, EgressPolicy, EgressRoute};
 pub use error::{CosmosError, SYSTEM};
 pub use failure::{classify_error, classify_text, ErrorClass, FailureCategory};
+pub use integrity::{
+    filter_stream, Marker, MarkerProtocol, RoleSpoofGuard, StreamFilter, StreamWarning,
+    StreamWarningKind,
+};
 pub use model::{ModelInfo, Pricing};
 pub use providers::{resolve_with_base_url, CompletionStream};
 pub use reasoning::{Reasoning, ReasoningEffort, ThinkingDelta};

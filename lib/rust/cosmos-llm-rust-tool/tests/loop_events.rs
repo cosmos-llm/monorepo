@@ -123,6 +123,11 @@ async fn run_collect(
         Some(AgentEvent::Timeline { timeline }) => assert_eq!(timeline, outcome.timeline),
         other => panic!("expected a closing timeline, got {other:?}"),
     }
+    // Before it, the verdict.
+    match events.pop() {
+        Some(AgentEvent::RunVerdict { verdict }) => assert_eq!(verdict, outcome.verdict),
+        other => panic!("expected a run verdict, got {other:?}"),
+    }
     (outcome, events)
 }
 
@@ -305,12 +310,18 @@ async fn a_slow_consumer_on_a_tiny_channel_loses_nothing() {
         .unwrap();
     drop(tx);
 
-    // Everything but the timeline, whose clock readings differ run to run.
+    // Everything but the closing verdict and timeline (whose clock readings
+    // differ run to run), which `run_collect` took off the reference.
     let got: Vec<AgentEvent> = consumer
         .await
         .unwrap()
         .into_iter()
-        .filter(|e| !matches!(e, AgentEvent::Timeline { .. }))
+        .filter(|e| {
+            !matches!(
+                e,
+                AgentEvent::Timeline { .. } | AgentEvent::RunVerdict { .. }
+            )
+        })
         .collect();
     assert_eq!(got, reference);
 }
