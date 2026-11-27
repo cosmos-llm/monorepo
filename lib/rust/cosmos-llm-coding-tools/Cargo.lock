@@ -70,9 +70,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmos-llm-context"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm-virtual-filesystem",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "trongoscript",
+]
+
+[[package]]
 name = "cosmos-llm-tool"
 version = "0.1.0"
 dependencies = [
+ "cosmos-llm-context",
  "cosmos-llm-virtual-filesystem",
  "futures-util",
  "regex",

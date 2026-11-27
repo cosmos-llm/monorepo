@@ -6,8 +6,9 @@
 use std::fmt::Debug;
 
 use cosmos_llm_context::{
-    CacheDrift, CacheHint, DriftReason, Position, ProfilePredicate, PromptPlan, PromptSection,
-    RunProfile, SectionKind, Stability, TokenCounts,
+    BodyRef, CacheDrift, CacheHint, Catalog, CatalogEntry, Detector, DriftReason, InlineBodies,
+    IntentSignal, Position, ProfilePredicate, PromptPlan, PromptSection, RunProfile, SectionKey,
+    SectionKind, SignalLatch, Speaker, Stability, TokenCounts, Utterance,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -222,5 +223,120 @@ fn digest_golden() {
         include_str!("golden/digest_blame.json"),
         include_str!("golden/digest_blame.trongo"),
         &blame,
+    );
+}
+
+fn signals() -> Vec<IntentSignal> {
+    vec![
+        IntentSignal::new(
+            "deck",
+            Detector::regex(r"\b(slides?|deck|presentation)\b", "i"),
+        )
+        .gating(SectionKey::labelled(SectionKind::Skill, "deck")),
+        IntentSignal::new("media", Detector::any_of(["image", "video", "audio"]))
+            .gating(SectionKey::kind(SectionKind::Reminder)),
+    ]
+}
+
+fn utterances() -> Vec<Utterance> {
+    vec![
+        Utterance::user("Make a deck from these notes."),
+        Utterance::assistant("Here are the slides."),
+        Utterance::new(Speaker::Tool, "notes.md: 40 lines"),
+        Utterance::user("Context window is 90% full.").synthetic(),
+    ]
+}
+
+#[test]
+fn intent_signal_golden() {
+    check(
+        "intent_signals",
+        include_str!("golden/intent_signals.json"),
+        include_str!("golden/intent_signals.trongo"),
+        &signals(),
+    );
+    check(
+        "utterances",
+        include_str!("golden/utterances.json"),
+        include_str!("golden/utterances.trongo"),
+        &utterances(),
+    );
+    let update = SignalLatch::new()
+        .update(&utterances(), &signals())
+        .unwrap();
+    assert_eq!(update.newly_fired, ["deck"]);
+    let latch = update
+        .latch
+        .update(&[Utterance::user("Add an image.")], &signals())
+        .unwrap()
+        .latch;
+    check(
+        "signal_latch",
+        include_str!("golden/signal_latch.json"),
+        include_str!("golden/signal_latch.trongo"),
+        &latch,
+    );
+    let profile = RunProfile::with_tools().with_signals(latch.fired.iter().cloned());
+    assert!(ProfilePredicate::signal("media").holds(&profile));
+    assert_eq!(
+        serde_json::to_value(&profile).unwrap(),
+        serde_json::json!({"tools": true, "signals": ["deck", "media"]})
+    );
+}
+
+fn catalog() -> Catalog {
+    Catalog::new("design-systems")
+        .with_entry(CatalogEntry::new(
+            "dusk",
+            "Muted purples",
+            BodyRef::vfs("systems/dusk.md"),
+        ))
+        .with_entry(CatalogEntry::new(
+            "mono",
+            "Black and white",
+            BodyRef::store("mono"),
+        ))
+        .with_entry(CatalogEntry::new(
+            "neon",
+            "High contrast",
+            BodyRef::inline("Neon: #39ff14 on #000."),
+        ))
+        .with_fetch_hint("Fetch a system before using its colors.")
+        .with_inline_cap(4096)
+}
+
+#[test]
+fn catalog_golden() {
+    check(
+        "catalog",
+        include_str!("golden/catalog.json"),
+        include_str!("golden/catalog.trongo"),
+        &catalog(),
+    );
+    let index = catalog()
+        .lower(&RunProfile::with_tools(), &InlineBodies)
+        .unwrap();
+    assert_eq!(
+        index.sections[0].rendered(),
+        "Catalog \"design-systems\":\n\
+         - dusk: Muted purples\n\
+         - mono: Black and white\n\
+         - neon: High contrast\n\
+         Fetch a system before using its colors."
+    );
+    // The index slots into a plan as a session-stable section.
+    let plan = PromptPlan::new()
+        .with_section(PromptSection::text(SectionKind::Base, "Base."))
+        .with_section(index.sections[0].clone());
+    assert_eq!(
+        plan.prepare(&RunProfile::with_tools()).unwrap().sections[1].stability,
+        Stability::Session
+    );
+    assert_eq!(
+        plan.prepare(&RunProfile::text_only())
+            .unwrap()
+            .sections
+            .len(),
+        1
     );
 }

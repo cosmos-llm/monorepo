@@ -21,17 +21,23 @@
 
 pub mod block;
 pub mod builder;
+pub mod catalog;
 pub mod digest;
 pub mod environment;
 pub mod error;
 pub mod instructions;
 pub mod plan;
 pub mod renderers;
+pub mod signal;
 #[cfg(feature = "trongo")]
 pub mod trongo;
 
 pub use block::Block;
 pub use builder::ContextBuilder;
+pub use catalog::{
+    BodyRef, BodySource, Catalog, CatalogEntry, CatalogError, CatalogLowering, InlineBodies,
+    CATALOG_FETCH_TOOL, DEFAULT_INLINE_CAP_BYTES,
+};
 pub use digest::{
     BlameMethod, CacheDrift, ChangeKind, DriftReason, PlanDigest, SectionChange, SectionDigest,
     SectionTokens, TokenBlame, TokenCounts,
@@ -47,3 +53,7 @@ pub use plan::{
     RunProfile, SectionKind, Stability,
 };
 pub use renderers::RenderFormat;
+pub use signal::{
+    user_authored_text, Detector, IntentSignal, LatchUpdate, SectionKey, SignalError, SignalLatch,
+    Speaker, Utterance,
+};

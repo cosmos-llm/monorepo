@@ -1,0 +1,19 @@
+[
+  {
+    :detector {:flags "i" :pattern "\\b(slides?|deck|presentation)\\b" :type "regex"}
+    :gates [
+      {:kind "skill" :label "deck"}
+    ]
+    :name "deck"
+  }
+  {
+    :detector {
+      :type "any_of"
+      :words ["image" "video" "audio"]
+    }
+    :gates [
+      {:kind "reminder"}
+    ]
+    :name "media"
+  }
+]

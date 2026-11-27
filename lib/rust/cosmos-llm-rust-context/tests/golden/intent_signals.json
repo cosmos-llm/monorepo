@@ -1,0 +1,20 @@
+[
+  {
+    "name": "deck",
+    "detector": {
+      "type": "regex",
+      "pattern": "\\b(slides?|deck|presentation)\\b",
+      "flags": "i"
+    },
+    "gates": [
+      { "kind": "skill", "label": "deck" }
+    ]
+  },
+  {
+    "name": "media",
+    "detector": { "type": "any_of", "words": ["image", "video", "audio"] },
+    "gates": [
+      { "kind": "reminder" }
+    ]
+  }
+]

@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Catalogs
+
+Added:
+
+- `Catalog { name, entries, fetch_hint, inline_cap_bytes }` with
+  `CatalogEntry { id, label, body }` and `BodyRef` (`inline`, `vfs`,
+  `store`). `BodySource` resolves refs; implemented for `Filesystem`, string
+  maps and `InlineBodies`.
+- `Catalog::lower(profile, source) -> CatalogLowering`: one
+  `catalog_index` section labelled with the catalog's name. With tools it is
+  an index of `- id: label` lines and a fetch instruction (`requires: tools`,
+  reads no bodies); without tools it holds every body inline
+  (`requires: no_tools`), keeping the first entries that fit
+  `inline_cap_bytes` (default 32 KiB) and naming the rest in the text and in
+  `omitted`.
+- `Catalog::entry` and `Catalog::fetch`: the id is checked against the entry
+  list before any read; an unknown id is `CatalogError::UnknownEntry`, which
+  lists the valid ids.
+- `CATALOG_FETCH_TOOL` (`"catalog_fetch"`) and golden file `catalog`.
+
+### Intent signals and the signal latch
+
+Added:
+
+- `IntentSignal { name, detector, gates }` with a data-only `Detector`
+  (`regex { pattern, flags }` or `any_of { words }`, case-insensitive
+  substrings) and `SectionKey { kind, label }` naming the sections it gates.
+- `Utterance { role, text, synthetic }` and `user_authored_text`: only
+  non-synthetic user text is scanned, never assistant, system or tool text.
+- `SignalLatch { fired }`, stored with the conversation. `update` returns a
+  `LatchUpdate` (the joined set and `newly_fired`); nothing ever leaves the
+  latch, so a gated section switches on once and stays.
+- `ProfilePredicate::Signal { name }` and `RunProfile.signals` (omitted when
+  empty), with `with_signal`/`with_signals`.
+- `PromptPlan::gate_on_signals`: a named section then also requires one of
+  its signals and is raised to at least `Stability::Conversation`, so it
+  lands after the static and session prefix.
+- Golden files `intent_signals`, `utterances`, `signal_latch`.
+
 ### Prompt digests, cache drift and token blame
 
 Added:

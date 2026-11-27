@@ -1,0 +1,22 @@
+{
+  :entries [
+    {
+      :body {:path "systems/dusk.md" :type "vfs"}
+      :id "dusk"
+      :label "Muted purples"
+    }
+    {
+      :body {:key "mono" :type "store"}
+      :id "mono"
+      :label "Black and white"
+    }
+    {
+      :body {:text "Neon: \#39ff14 on \#000." :type "inline"}
+      :id "neon"
+      :label "High contrast"
+    }
+  ]
+  :fetch_hint "Fetch a system before using its colors."
+  :inline_cap_bytes 4096
+  :name "design-systems"
+}

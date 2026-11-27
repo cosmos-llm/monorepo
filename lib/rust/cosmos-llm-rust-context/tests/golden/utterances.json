@@ -1,0 +1,6 @@
+[
+  { "role": "user", "text": "Make a deck from these notes." },
+  { "role": "assistant", "text": "Here are the slides." },
+  { "role": "tool", "text": "notes.md: 40 lines" },
+  { "role": "user", "text": "Context window is 90% full.", "synthetic": true }
+]
