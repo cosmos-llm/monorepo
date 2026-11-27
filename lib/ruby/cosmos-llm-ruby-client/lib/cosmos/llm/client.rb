@@ -468,16 +468,73 @@ module Cosmos
 
       # Creates a copy of the client with different configuration
       #
+      # The copy keeps the egress policy and the transport overrides. On the
+      # same provider it also keeps the provider options (+api_key:+,
+      # +base_url:+, ...); +provider:+ switches to another provider, whose
+      # options start from its own defaults. Options given here win.
+      #
       # @param options [Hash] New configuration options
       # @option options [String] :model Override the model
+      # @option options [Symbol, String] :provider switch provider
       # @return [Client] A new client instance with merged configuration
       # @example Clone with different model
       #   gpt4_client = client.clone_with(model: 'gpt-4')
       #   gpt35_client = client.clone_with(model: 'gpt-3.5-turbo')
+      # @example Switch provider, keeping the egress policy and timeouts
+      #   claude = client.clone_with(provider: :anthropic, model: 'claude-sonnet-4-6')
       def clone_with(**options)
-        provider_name = @provider.class.name.split('::').last.downcase.to_sym
-        self.class.new(provider_name,
-                       { egress_policy: @egress_policy, **@transport_options }.merge(options).merge(model: @model))
+        target = options.delete(:provider) || provider_slug
+        same = @provider && target.to_s == provider_slug.to_s
+        base = { model: @model, egress_policy: @egress_policy, **@transport_options }
+        base = (same ? @provider_options : {}).merge(base)
+        self.class.new(target, base.merge(options))
+      end
+
+      # @return [Symbol, nil] the slug of the current provider (+:openai+, ...)
+      def provider_slug
+        return nil unless @provider
+
+        klass = @provider.class
+        (klass.respond_to?(:slug) ? klass.slug : klass.name.split('::').last.downcase).to_sym
+      end
+
+      # Sends a chat request and returns the assistant {Message}, streamed
+      # when a block is given. This is the {Message}-returning counterpart
+      # of {#completion} and {#stream}, and what {Chat} sends through: the
+      # egress policy and transport settings apply as they do there.
+      #
+      # @param params [Hash] as for {#completion}; keyword arguments are
+      #   merged in
+      # @param before_send [#call, nil] gets the rendered request body (a
+      #   Hash) just before it is sent and returns the body to send. The
+      #   egress policy is checked again against the model in that body.
+      # @yield [StreamChunk] when given, the request is streamed
+      # @return [Message]
+      # @example
+      #   reply = client.reply(messages: [Cosmos::Llm::Message.user('hi')])
+      #   reply.text # => "Hello!"
+      def reply(params = {}, before_send: nil, **more, &block)
+        ensure_provider!
+        route = block ? :stream : :completion
+        params = process_params(params.merge(more))
+        check_egress!(route, params)
+        hook = before_send && egress_checked(route, before_send)
+        options = hook ? { before_send: hook } : {}
+        return @provider.stream(params, **options, &block) if block
+
+        Client.message_from(@provider.completion(params, **options), params)
+      end
+
+      # The assistant {Message} of a response object. A protocol without
+      # +to_message+ (Cohere, Hugging Face) gives a text-only message.
+      #
+      # @api private
+      def self.message_from(response, params)
+        return response.to_message if response.respond_to?(:to_message)
+
+        usage = response.respond_to?(:usage) ? response.usage : nil
+        Message.new(role: :assistant, content: response.to_s,
+                    meta: { usage: usage, model: params[:model] }.compact)
       end
 
       private
@@ -557,6 +614,17 @@ module Cosmos
       # @param params [Hash] the processed request parameters
       def check_egress!(route, params)
         Egress.check!(@egress_policy, @provider, route, params[:model] || params['model'])
+      end
+
+      # Wraps a +before_send+ hook so the body it returns is checked against
+      # the egress policy, which a changed +model+ could otherwise slip past.
+      def egress_checked(route, hook)
+        lambda do |body|
+          out = hook.call(body)
+          out = body unless out.is_a?(Hash)
+          check_egress!(route, out)
+          out
+        end
       end
 
       # Normalizes the pending routing preference to the hash the API expects

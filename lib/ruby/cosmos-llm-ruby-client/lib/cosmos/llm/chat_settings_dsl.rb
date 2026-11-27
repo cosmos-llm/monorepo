@@ -1,0 +1,87 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'cosmos/llm/chat_state'
+require 'cosmos/llm/tool_schema'
+
+module Cosmos
+  module Llm
+    # The sticky +with_*+ setters of {Chat}. Each one changes the chat's
+    # {ChatState} and returns the chat, so they chain. A setting holds for
+    # every later request until it is set again.
+    #
+    # Expects the including class to keep its state in +@state+ and tool
+    # handlers in +@handlers+.
+    module ChatSettingsDsl
+      # Sets the system prompt, replacing any earlier one.
+      #
+      # @param text [String, nil] nil removes it
+      # @return [self]
+      def with_instructions(text) = update_settings(instructions: text)
+
+      # @return [self]
+      def with_temperature(value) = update_settings(temperature: value)
+
+      # @return [self]
+      def with_max_tokens(value) = update_settings(max_tokens: value)
+
+      # @return [self]
+      def with_top_p(value) = update_settings(top_p: value)
+
+      # @return [self]
+      def with_stop(sequences) = update_settings(stop: sequences)
+
+      # @param choice [String, Hash] provider-shaped, sent as it is
+      # @return [self]
+      def with_tool_choice(choice) = update_settings(tool_choice: choice)
+
+      # Provider fields sent verbatim, merged into earlier ones.
+      #
+      # @param params [Hash]
+      # @return [self]
+      # @example
+      #   chat.with_params(response_format: { type: 'json_object' })
+      def with_params(**params)
+        update_settings(params: @state.settings.params.merge(JSON.parse(JSON.generate(params))))
+      end
+
+      # Offers tools to the model, after the ones already offered (a tool of
+      # the same name is replaced).
+      #
+      # @param tools [Array<Hash, #to_anthropic_schema>] schema hashes in any
+      #   {ToolSchema.normalize} form, or tool objects; an object that also
+      #   responds to +call+ is run when the model calls it
+      # @param replace [Boolean] drop the tools offered so far first
+      # @return [self]
+      def with_tools(*tools, replace: false)
+        if replace
+          @handlers = {}
+          @state = @state.with(tools: [])
+        end
+        tools.flatten.each { |tool| add_tool(tool) }
+        self
+      end
+
+      # @return [self]
+      def with_tool(tool) = with_tools(tool)
+
+      private
+
+      def update_settings(**fields)
+        @state = @state.with(settings: @state.settings.with(**fields))
+        self
+      end
+
+      def add_tool(tool)
+        schema = ToolSchema.normalize(tool)
+        kept = @state.tools.reject { |t| t['name'] == schema['name'] }
+        @state = @state.with(tools: [*kept, schema])
+        if !tool.is_a?(Hash) && tool.respond_to?(:call)
+          @handlers[schema['name']] = tool
+        else
+          @handlers.delete(schema['name'])
+        end
+      end
+    end
+  end
+end
