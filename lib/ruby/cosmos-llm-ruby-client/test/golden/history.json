@@ -1,0 +1,30 @@
+[
+  {"role": "system", "content": [{"type": "text", "text": "You are a careful assistant."}]},
+  {
+    "role": "user",
+    "content": [
+      {"type": "text", "text": "What does this chart show?"},
+      {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AQID"}}
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "thinking",
+        "text": "I should look up the series.",
+        "signature": "sig-abc",
+        "origin": {"provider": "anthropic", "model": "claude-sonnet-4-5"}
+      },
+      {"type": "text", "text": "Let me look it up."},
+      {"type": "tool_use", "id": "call_1", "name": "lookup", "input": {"series": "q3"}, "provider_id": "toolu_01"}
+    ]
+  },
+  {
+    "role": "tool",
+    "content": [
+      {"type": "tool_result", "tool_use_id": "call_1", "content": [{"type": "text", "text": "Q3 revenue, by region"}]}
+    ]
+  },
+  {"role": "assistant", "content": [{"type": "text", "text": "It shows Q3 revenue by region."}]}
+]

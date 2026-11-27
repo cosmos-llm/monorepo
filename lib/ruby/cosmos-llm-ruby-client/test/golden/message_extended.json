@@ -1,0 +1,21 @@
+{
+  "role": "user",
+  "content": [
+    {"type": "text", "text": "Summarize the attachments.", "cache": "ephemeral"},
+    {"type": "image", "source": {"type": "file_id", "file_id": "file-123"}, "cache": "ephemeral_long"},
+    {
+      "type": "document",
+      "source": {"type": "base64", "media_type": "application/pdf", "data": "JVBERi0="},
+      "mime_type": "application/pdf"
+    },
+    {"type": "document", "source": {"type": "url", "url": "https://example.com/report.pdf"}},
+    {
+      "type": "audio",
+      "source": {"type": "base64", "media_type": "audio/wav", "data": "UklGRg=="},
+      "mime_type": "audio/wav"
+    }
+  ],
+  "name": "analyst",
+  "cache": "ephemeral",
+  "meta": {"finish_reason": "stop", "model": "claude-sonnet-4-5", "provider": "anthropic"}
+}

@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = 'Cosmos-LLM is a unified interface for interacting with multiple Large Language Model APIs, simplifying integration of AI capabilities into Ruby applications. Part of the Cosmos LLM series. Enterprise support available from Durable Programming.'
   spec.homepage = 'https://github.com/cosmos-llm/cosmos-llm-ruby'
   spec.license = 'MIT'
-  spec.required_ruby_version = '>= 2.6.0'
+  spec.required_ruby_version = '>= 3.2.0'
 
   spec.metadata['allowed_push_host'] = 'https://rubygems.org'
 

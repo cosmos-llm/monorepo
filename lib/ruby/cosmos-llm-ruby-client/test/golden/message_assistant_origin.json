@@ -1,0 +1,14 @@
+{
+  "role": "assistant",
+  "content": [
+    {
+      "type": "thinking",
+      "text": "Plan the call.",
+      "signature": "sig-1",
+      "origin": {"provider": "anthropic", "model": "claude-sonnet-4-5"}
+    },
+    {"type": "redacted_thinking", "data": "ZW5jcnlwdGVk", "origin": {"provider": "anthropic", "model": "claude-sonnet-4-5"}},
+    {"type": "thinking", "text": "No origin, no signature."},
+    {"type": "tool_use", "id": "call_9", "name": "read", "input": {"path": "a.rb"}, "provider_id": "toolu_9"}
+  ]
+}

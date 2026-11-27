@@ -1,0 +1,44 @@
+[
+  {
+    "role": "system",
+    "content": "You are a careful assistant."
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "What does this chart show?"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "data:image/png;base64,AQID"
+        }
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": "Let me look it up.",
+    "tool_calls": [
+      {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+          "name": "lookup",
+          "arguments": "{\"series\":\"q3\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_1",
+    "content": "Q3 revenue, by region"
+  },
+  {
+    "role": "assistant",
+    "content": "It shows Q3 revenue by region."
+  }
+]
