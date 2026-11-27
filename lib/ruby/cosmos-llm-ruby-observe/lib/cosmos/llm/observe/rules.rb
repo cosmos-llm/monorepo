@@ -107,7 +107,8 @@ module Cosmos
         end
 
         # The built-in rules, read from the Rust crate's
-        # +data/redaction_rules.json+ ({BUILTIN_RULES_PATH}).
+        # +data/redaction_rules.json+, or the gem's copy of it
+        # ({BUILTIN_RULES_PATH}).
         #
         # @return [RuleSet]
         def self.builtin

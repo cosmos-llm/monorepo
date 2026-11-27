@@ -506,6 +506,14 @@ models, from a snapshot built from [models.dev](https://models.dev). The
 snapshot lives in the Rust crate (`lib/rust/cosmos-llm-rust/data/models.json`)
 so both clients read the same file; `rake models:refresh` rebuilds it.
 
+The packaged gem carries a copy of the snapshot and of the provider error
+pattern table (`data/provider_error_patterns.json`, used by
+`Cosmos::Llm::Failure`) in its own `data/`. `rake build` (and so `rake
+release`) first runs `rake data:sync`, which copies both files in from the
+crate; the copies are git-ignored, and a plain `gem build` without them fails.
+At runtime the crate's files win when they exist (a checkout of the
+repository) and the gem's copies are read otherwise (`Cosmos::Llm::DataFiles`).
+
 ```ruby
 registry = Cosmos::Llm.model_registry
 info = registry.find('claude-sonnet-4-5')          # also dated ids and aliases
