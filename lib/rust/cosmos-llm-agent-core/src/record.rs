@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use cosmos_llm::Message;
+use cosmos_llm_context::{CacheDrift, PlanDigest};
 use cosmos_llm_tool::TokenUsage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -141,6 +142,15 @@ pub enum Record {
         turn: u32,
         /// The files.
         files: Vec<FileChange>,
+    },
+    /// The system prompt's digest when the core started, and how it drifted
+    /// from the previous one in this log. A resumed session compares against
+    /// the last of these.
+    PromptDigest {
+        /// Hashes of the prompt and its sections.
+        digest: PlanDigest,
+        /// Against the previous digest, or `new_session` / `no_previous`.
+        drift: CacheDrift,
     },
 }
 

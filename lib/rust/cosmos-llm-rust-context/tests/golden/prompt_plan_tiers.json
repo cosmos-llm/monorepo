@@ -1,0 +1,60 @@
+{
+  "sections": [
+    {
+      "kind": "reminder",
+      "content": [{ "type": "text", "text": "The user asked for a short answer." }],
+      "stability": "turn"
+    },
+    {
+      "kind": "base",
+      "content": [{ "type": "text", "text": "You are a coding agent." }],
+      "stability": "static"
+    },
+    {
+      "kind": "tool_guidance",
+      "content": [{ "type": "text", "text": "Prefer read before edit." }],
+      "stability": "static",
+      "requires": { "type": "tools" }
+    },
+    {
+      "kind": "override",
+      "content": [{ "type": "text", "text": "No tools are available. Answer in text." }],
+      "stability": "static",
+      "precedence": "This overrides every rule below.",
+      "position": "head",
+      "requires": { "type": "no_tools" }
+    },
+    {
+      "kind": "mode",
+      "content": [{ "type": "text", "text": "Mode: ask." }],
+      "stability": "conversation",
+      "requires": { "type": "mode", "mode": "ask" }
+    },
+    {
+      "kind": "memory",
+      "content": [{ "type": "text", "text": "The user prefers two-space indents." }],
+      "stability": "session"
+    },
+    {
+      "kind": "skill",
+      "source": "/skills/review/SKILL.md",
+      "content": [{ "type": "text", "text": "Review the diff, then list findings." }],
+      "cache": { "type": "ephemeral" },
+      "stability": "session",
+      "precedence": "Project instructions win over this skill.",
+      "requires": {
+        "type": "all",
+        "of": [
+          { "type": "tools" },
+          { "type": "not", "of": { "type": "mode", "mode": "ask" } }
+        ]
+      }
+    },
+    {
+      "kind": "instructions",
+      "content": [{ "type": "text", "text": "Never commit secrets." }],
+      "stability": "static",
+      "position": "tail"
+    }
+  ]
+}

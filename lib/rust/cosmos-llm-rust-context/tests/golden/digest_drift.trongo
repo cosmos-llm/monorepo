@@ -1,0 +1,7 @@
+{
+  :changed [
+    {:change "changed" :index 2 :kind "memory"}
+  ]
+  :reason "changed"
+  :status "miss"
+}

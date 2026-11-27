@@ -50,4 +50,32 @@
     :turn 1
     :type "file_changes"
   }
+  {
+    :digest {
+      :sections [
+        {:bytes 23 :hash "f415869f0b9f0c8d" :kind "base"}
+        {:bytes 10 :hash "a55957f0e2849be1" :kind "instructions" :label "/work/repo/AGENTS.md"}
+      ]
+      :whole "e2a171b905322d83"
+    }
+    :drift {:reason "new_session" :status "miss"}
+    :type "prompt_digest"
+  }
+  {
+    :digest {
+      :sections [
+        {:bytes 23 :hash "f415869f0b9f0c8d" :kind "base"}
+        {:bytes 10 :hash "e619fed4d6547629" :kind "instructions" :label "/work/repo/AGENTS.md"}
+      ]
+      :whole "da83f64072c6d3a8"
+    }
+    :drift {
+      :changed [
+        {:change "changed" :index 1 :kind "instructions" :label "/work/repo/AGENTS.md"}
+      ]
+      :reason "changed"
+      :status "miss"
+    }
+    :type "prompt_digest"
+  }
 ]

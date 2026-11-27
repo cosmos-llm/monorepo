@@ -15,6 +15,7 @@ use cosmos_llm_agent_core::{
 };
 use cosmos_llm_coding_tools::diff::ChangeKind;
 use cosmos_llm_coding_tools::FileDiff;
+use cosmos_llm_context::{CacheDrift, PromptPlan, PromptSection, SectionKind};
 use cosmos_llm_tool::{
     AgentEvent, ApprovalScope, Decision, StopReason, TokenUsage, ToolHints, ToolOutcome, TurnStop,
     UsageLedger,
@@ -294,8 +295,28 @@ fn records() {
                     FileChange::new("new.rs", None, Some("ef56".into())),
                 ],
             },
+            Record::PromptDigest {
+                digest: prompt(".").digest(),
+                drift: CacheDrift::new_session(),
+            },
+            Record::PromptDigest {
+                digest: prompt("!").digest(),
+                drift: prompt("!").digest().diff(&prompt(".").digest()),
+            },
         ],
     );
+}
+
+fn prompt(end: &str) -> PromptPlan {
+    PromptPlan::new()
+        .with_section(PromptSection::text(
+            SectionKind::Base,
+            "You are a coding agent.",
+        ))
+        .with_section(
+            PromptSection::text(SectionKind::Instructions, format!("Run tests{end}"))
+                .with_source("/work/repo/AGENTS.md"),
+        )
 }
 
 #[test]

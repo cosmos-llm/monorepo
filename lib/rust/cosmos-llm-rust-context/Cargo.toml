@@ -21,6 +21,7 @@ trongo = ["dep:trongoscript"]
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
 trongoscript = { version = "0.1", optional = true }
 

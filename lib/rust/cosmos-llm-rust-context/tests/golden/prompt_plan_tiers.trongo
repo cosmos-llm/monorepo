@@ -1,0 +1,79 @@
+{
+  :sections [
+    {
+      :content [
+        {:text "The user asked for a short answer." :type "text"}
+      ]
+      :kind "reminder"
+      :stability "turn"
+    }
+    {
+      :content [
+        {:text "You are a coding agent." :type "text"}
+      ]
+      :kind "base"
+      :stability "static"
+    }
+    {
+      :content [
+        {:text "Prefer read before edit." :type "text"}
+      ]
+      :kind "tool_guidance"
+      :requires {:type "tools"}
+      :stability "static"
+    }
+    {
+      :content [
+        {:text "No tools are available. Answer in text." :type "text"}
+      ]
+      :kind "override"
+      :position "head"
+      :precedence "This overrides every rule below."
+      :requires {:type "no_tools"}
+      :stability "static"
+    }
+    {
+      :content [
+        {:text "Mode: ask." :type "text"}
+      ]
+      :kind "mode"
+      :requires {:mode "ask" :type "mode"}
+      :stability "conversation"
+    }
+    {
+      :content [
+        {:text "The user prefers two-space indents." :type "text"}
+      ]
+      :kind "memory"
+      :stability "session"
+    }
+    {
+      :cache {:type "ephemeral"}
+      :content [
+        {:text "Review the diff, then list findings." :type "text"}
+      ]
+      :kind "skill"
+      :precedence "Project instructions win over this skill."
+      :requires {
+        :of [
+          {:type "tools"}
+          {
+            :of {:mode "ask" :type "mode"}
+            :type "not"
+          }
+        ]
+        :type "all"
+      }
+      :source "/skills/review/SKILL.md"
+      :stability "session"
+    }
+    {
+      :content [
+        {:text "Never commit secrets." :type "text"}
+      ]
+      :kind "instructions"
+      :position "tail"
+      :stability "static"
+    }
+  ]
+}

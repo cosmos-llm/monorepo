@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Prompt cache drift: the core builds the system prompt as a `PromptPlan`
+  and, when sessions are on, logs a `Record::PromptDigest { digest, drift }`
+  at start. A resumed session compares against the last digest in its log
+  (`LoadedSession::prompt_digest`), so the log says whether the cached prefix
+  still matched and which sections changed.
+
 - Policy (150): an opaque shell line (`bash -c '...'`, `eval`, `sudo`,
   substitution, a parse failure) can no longer slip past a deny rule. When a
   deny rule applies to the shell tool, such a line is never allowed by a grant,

@@ -21,6 +21,7 @@
 
 pub mod block;
 pub mod builder;
+pub mod digest;
 pub mod environment;
 pub mod error;
 pub mod instructions;
@@ -31,11 +32,18 @@ pub mod trongo;
 
 pub use block::Block;
 pub use builder::ContextBuilder;
+pub use digest::{
+    BlameMethod, CacheDrift, ChangeKind, DriftReason, PlanDigest, SectionChange, SectionDigest,
+    SectionTokens, TokenBlame, TokenCounts,
+};
 pub use environment::{probe_environment, EnvironmentFacts, GitFacts, ProbeOptions};
 pub use error::ContextError;
 pub use instructions::{
     find_git_root, load_dir_instructions, load_instructions, FileOrigin, InstructionOptions,
     Instructions, LoadedFile,
 };
-pub use plan::{CacheHint, PromptBlock, PromptPlan, PromptSection, SectionKind, Stability};
+pub use plan::{
+    CacheHint, PlanError, Position, ProfilePredicate, PromptBlock, PromptPlan, PromptSection,
+    RunProfile, SectionKind, Stability,
+};
 pub use renderers::RenderFormat;
