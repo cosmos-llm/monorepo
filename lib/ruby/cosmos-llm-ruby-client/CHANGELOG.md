@@ -14,6 +14,12 @@
 - Now requires Ruby 3.2 or later (`Data.define`).
 - Added Isoquant provider (`:isoquant`): OpenAI-compatible chat completions, tool calls,
   streaming, and model listing; optional `zero_data_retention:` sends `Isoquant-ZDR: required`.
+- Added `Cosmos::Llm::Egress::Policy` (`mode`, `base_urls`, `models`, `deny_routes`, the
+  Rust client's JSON shape). The client checks it before every completion, chat, stream,
+  embedding and model listing, and raises `Egress::DeniedError` with a typed `Denial`
+  without sending anything. Set it with the `egress_policy:` option or
+  `Client#with_egress_policy`; the default allows everything. Added `Client#models`, and
+  `Cosmos::Llm.models` goes through it.
 
 ## [0.1.4] - 2024-10-13
 

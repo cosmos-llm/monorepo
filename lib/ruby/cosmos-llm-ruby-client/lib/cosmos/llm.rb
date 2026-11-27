@@ -221,7 +221,7 @@ module Cosmos
     #   puts models.inspect
     def self.models(provider = :openai, **options)
       client = new(provider, options)
-      client.provider.models
+      client.models
     end
   end
 end
