@@ -98,6 +98,37 @@ class TestTransportHttp < Minitest::Test
     assert_requested :post, "#{URL}/chat", times: 1
   end
 
+  def test_post_is_not_replayed_after_a_read_timeout
+    stub_request(:post, "#{URL}/chat").to_raise(Net::ReadTimeout)
+
+    error = assert_raises(Cosmos::Llm::TimeoutError) { client.post('chat') }
+
+    assert_requested :post, "#{URL}/chat", times: 1
+    assert_equal :sent_request_timed_out, error.stopped_because
+    assert_empty @slept
+  end
+
+  def test_post_is_not_replayed_after_a_write_timeout
+    stub_request(:post, "#{URL}/chat").to_raise(Net::WriteTimeout)
+
+    assert_raises(Cosmos::Llm::TimeoutError) { client.post('chat') }
+    assert_requested :post, "#{URL}/chat", times: 1
+  end
+
+  def test_post_is_retried_after_an_open_timeout
+    stub_request(:post, "#{URL}/chat").to_raise(Net::OpenTimeout).then.to_return(status: 200, body: '{}')
+
+    assert_equal 200, client.post('chat').status
+    assert_requested :post, "#{URL}/chat", times: 2
+  end
+
+  def test_get_is_retried_after_a_read_timeout
+    stub_request(:get, "#{URL}/models").to_raise(Net::ReadTimeout).then.to_return(status: 200, body: '{}')
+
+    assert_equal 200, client.get('models').status
+    assert_requested :get, "#{URL}/models", times: 2
+  end
+
   def test_get_is_retried_too
     stub_request(:get, "#{URL}/models").to_return({ status: 502, body: '{}' }, { status: 200, body: '{}' })
 

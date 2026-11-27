@@ -185,8 +185,10 @@ module Cosmos
       #   @return [Boolean] the delay came from the server
       # @!attribute [r] stopped_because
       #   @return [Symbol, nil] +:not_retryable+, +:attempts_exhausted+,
-      #     +:delay_too_long+, or +:stream_started+ (response bytes had
-      #     arrived, so replaying would repeat them)
+      #     +:delay_too_long+, +:stream_started+ (response bytes had
+      #     arrived, so replaying would repeat them), or +:sent_request_timed_out+
+      #     (a non-idempotent request was sent and then timed out, so the
+      #     provider may have run, and billed, it already)
       Decision = Data.define(:type, :delay_ms, :honored_retry_after, :stopped_because) do
         def self.retry_after(delay_ms, honored_retry_after:)
           new(type: :retry, delay_ms: delay_ms, honored_retry_after: honored_retry_after, stopped_because: nil)
@@ -316,15 +318,20 @@ module Cosmos
 
         # @param replayable [#call] asked after a failure; +false+ once the
         #   attempt's bytes have reached the caller
+        # @param idempotent [Boolean] +false+ for a request that must not be
+        #   sent twice: after a read or write timeout the server may already
+        #   have acted on it, so only failures before the request went out
+        #   (connect errors, open timeouts, TLS) and retryable statuses are
+        #   retried
         # @yieldparam number [Integer] the attempt, from 1
         # @return [HttpClient::Response]
-        def run(replayable = -> { true })
+        def run(replayable = -> { true }, idempotent: true)
           attempts = []
           (1..).each do |number|
             response, error = attempt { yield number }
             return response unless error || RETRY_STATUSES.include?(response.status)
 
-            decision = decide(number, response, replayable.call)
+            decision = decide(number, response, error, replayable.call, idempotent)
             attempts << record(number, response, error, decision)
             next pause(decision.delay_ms) if decision.retry?
             return response unless error
@@ -341,8 +348,9 @@ module Cosmos
           [nil, e]
         end
 
-        def decide(number, response, replayable)
+        def decide(number, response, error, replayable, idempotent)
           return Decision.stop(:stream_started) unless replayable
+          return Decision.stop(:sent_request_timed_out) if !idempotent && Transport.sent_and_timed_out?(error)
 
           delay = response && @retry_delay.call(response.headers, (@clock || Transport.clock).call)
           @policy.decide(attempt: number, retryable: true, retry_after_ms: delay,
@@ -372,6 +380,18 @@ module Cosmos
           what = klass == Cosmos::Llm::TimeoutError ? 'request timed out' : 'connection failed'
           message = "#{what} after #{attempts.size} attempt(s) (#{stopped_because}): #{error.class}: #{error.message}"
           klass.new(message).extend(AttemptHistory).record_attempts(attempts, stopped_because)
+        end
+
+        # Whether +error+ is a timeout that happened after the request was
+        # written, or while writing it, as opposed to one while connecting.
+        #
+        # @param error [Exception, nil]
+        # @return [Boolean]
+        def sent_and_timed_out?(error)
+          return false unless error && timeout?(error)
+
+          wrapped = error.respond_to?(:wrapped_exception) ? error.wrapped_exception : nil
+          !(defined?(::Net::OpenTimeout) && wrapped.is_a?(::Net::OpenTimeout))
         end
 
         private

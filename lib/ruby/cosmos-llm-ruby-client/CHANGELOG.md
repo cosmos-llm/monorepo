@@ -37,6 +37,18 @@
   without sending anything. Set it with the `egress_policy:` option or
   `Client#with_egress_policy`; the default allows everything. Added `Client#models`, and
   `Cosmos::Llm.models` goes through it.
+- Added request timeouts and retries (`Cosmos::Llm::Transport`): `RetryPolicy` with the
+  Rust `retry_policy` fields, honouring `retry-after-ms`, `Retry-After` and
+  `RateLimit-Reset` up to a cap. Set globally with `configuration.transport` or per
+  client with `timeout:`, `open_timeout:`, `max_retries:` or `retry_policy:`
+  (`false` turns retries off). Retries are on by default (3 attempts); Rust's are off.
+- Changed: requests time out after 300 s (read) and 30 s (connect); before, Net::HTTP's
+  60 s read timeout applied. Faraday timeout, connection and SSL errors become
+  `Cosmos::Llm::TimeoutError` or the new `ConnectionError`, with the attempts attached.
+- A stream is retried only until bytes of a successful response arrive. A
+  non-streaming POST is not replayed after a read or write timeout, since the provider
+  may already have run and billed it (`stopped_because: :sent_request_timed_out`);
+  connect failures and retryable statuses are still retried, and GET is retried as before.
 
 ## [0.1.4] - 2024-10-13
 

@@ -68,11 +68,14 @@ module Cosmos
       # @return [Response] the last attempt's response
       # @raise [Cosmos::Llm::TimeoutError, Cosmos::Llm::ConnectionError] when
       #   every attempt failed in transit
+      # @note A POST that timed out after it was sent is not replayed: the
+      #   provider may have run, and billed, it already. Connect failures and
+      #   retryable statuses are still retried.
       def post(path)
         request = Request.new(@conn, path)
         yield request if block_given?
 
-        @retrier.run { Response.new(@conn.post(path) { |req| apply(req, request) }) }
+        @retrier.run(idempotent: false) { Response.new(@conn.post(path) { |req| apply(req, request) }) }
       end
 
       # Performs a POST request with streaming support for Server-Sent Events (SSE).
