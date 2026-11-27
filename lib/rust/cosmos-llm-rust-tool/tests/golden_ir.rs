@@ -156,6 +156,24 @@ mod loop_irs {
         ]
     }
 
+    /// A timeout waiting for the model after a tool result, on a retry.
+    pub fn run_failure() -> cosmos_llm_tool::RunFailure {
+        let mut events = vec![
+            AgentEvent::TurnStarted { turn: 1 },
+            AgentEvent::Error {
+                message: "rate limited".into(),
+                retryable: true,
+            },
+        ];
+        events.extend(self::events().into_iter().take(14));
+        events.push(AgentEvent::TurnStarted { turn: 2 });
+        let err = cosmos_llm::CosmosError::Timeout {
+            provider: "anthropic".into(),
+            elapsed: Duration::from_secs(120),
+        };
+        cosmos_llm_tool::classify_run(&events, Some(&err))
+    }
+
     pub fn user_input() -> UserInput {
         UserInput::from_blocks(vec![
             ContentBlock::text("fix the build"),
@@ -226,6 +244,7 @@ mod loop_golden {
     golden!(agent_event_golden, "agent_event", events());
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
+    golden!(run_failure_golden, "run_failure", run_failure());
 
     /// Regenerates the golden files: `UPDATE_GOLDEN=1 cargo test --all-features
     /// --test golden_ir regenerate`. Review the diff before committing.
@@ -251,5 +270,6 @@ mod loop_golden {
         write(dir, "agent_event", &events());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
+        write(dir, "run_failure", &run_failure());
     }
 }
