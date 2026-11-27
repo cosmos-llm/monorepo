@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Prompt digests, cache drift and token blame
+
+Added:
+
+- `PromptPlan::digest() -> PlanDigest`: sha256 (first 16 hex) of the whole
+  rendered prompt and of each non-empty section's rendered text, with kind,
+  label and byte size. An empty section is left out, so it appearing counts
+  as a change.
+- `PlanDigest::diff(&previous) -> CacheDrift` (`hit`, or `miss` with a
+  `DriftReason`: `new_session`, `no_previous`, `changed`, `reordered`,
+  `unattributed`). `changed` lists each `SectionChange` (added, removed,
+  changed) matched by kind and label. `CacheDrift::between` handles a missing
+  previous digest.
+- `PlanDigest::attribute(&TokenCounts) -> TokenBlame`: input, cache-write
+  and cache-read tokens split across sections by bytes, floored, with the
+  remainder on the largest section. Labelled
+  `proportional_by_section_bytes`; an estimate, not billing.
+- `PromptSection.label`: tells sections of the same kind apart in digests
+  (falls back to `source`). `SectionKind` is now `Hash`.
+- Golden files `digest_plan`, `digest_drift`, `digest_blame`.
+
 ### Prompt plan: tiers, positions, precedence, run profiles
 
 Added:

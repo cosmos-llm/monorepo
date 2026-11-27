@@ -1,0 +1,11 @@
+{
+  :sections [
+    {:bytes 23 :hash "f415869f0b9f0c8d" :kind "base"}
+    {:bytes 24 :hash "4b27af3b5a9a4708" :kind "tool_guidance"}
+    {:bytes 22 :hash "22973e937d72608e" :kind "memory"}
+    {:bytes 78 :hash "ad80bee030cca933" :kind "skill" :label "/skills/review/SKILL.md"}
+    {:bytes 34 :hash "6f6527de7af9d0a8" :kind "reminder"}
+    {:bytes 21 :hash "c4d82014aa54631e" :kind "instructions"}
+  ]
+  :whole "313c3fc5109c3118"
+}

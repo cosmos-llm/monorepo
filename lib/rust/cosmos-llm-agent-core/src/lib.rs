@@ -41,17 +41,17 @@
 
 pub mod approval;
 pub mod budget;
-pub mod command;
 #[cfg(feature = "cli")]
 pub mod cli;
-mod defs;
+pub mod command;
 pub mod compaction;
 pub mod config;
 pub mod core;
+mod defs;
 pub mod error;
 pub mod eval;
-pub mod hooks;
 pub mod exec;
+pub mod hooks;
 pub mod policy;
 pub mod protocol;
 pub mod record;
@@ -60,13 +60,8 @@ pub mod subagent;
 pub mod trongo;
 
 pub use approval::InteractiveApprover;
-pub use command::{CommandSet, CommandSourceReg, CommandSpec, Expanded, Expansion};
-pub use hooks::{
-    HookDecision, HookEvent, HookOutcome, HookPayload, HookResponse, HookRunner, HookSpec,
-    HookTrust, LoadedHooks, PayloadFormat, PendingHooks,
-};
-pub use subagent::{AgentSet, AgentSpec, SubagentOptions, SUBAGENT_ID_SEP};
 pub use budget::{ContextBudget, ContextTracker, Pressure};
+pub use command::{CommandSet, CommandSourceReg, CommandSpec, Expanded, Expansion};
 pub use compaction::{
     CompactionConfig, CompactionOutcome, CompactionPlan, CompactionReason, Compactor,
     CompactorContext, CompactorPlugin, DropCompactor, SummarizingCompactor,
@@ -79,6 +74,10 @@ pub use core::{Core, CoreBuilder, CoreHandle, ResumeFrom};
 pub use error::{CoreError, Result};
 pub use eval::{ConfigEvaluator, EvalSnapshot};
 pub use exec::{run_exec, ExecOptions, ExecResult, ExecStop, OutputFormat};
+pub use hooks::{
+    HookDecision, HookEvent, HookOutcome, HookPayload, HookResponse, HookRunner, HookSpec,
+    HookTrust, LoadedHooks, PayloadFormat, PendingHooks,
+};
 pub use policy::{
     ApprovalMode, PolicyApprover, PolicyEngine, PolicySpec, PolicyVerdict, Rule, ShellParse,
     ShellParser,
@@ -86,3 +85,4 @@ pub use policy::{
 pub use protocol::{Envelope, Event, Op, PROTOCOL_VERSION};
 pub use record::{BlobRef, DisplayItem, FileChange, Fork, MsgId, Record, RECORD_VERSION};
 pub use session::{LoadedSession, SessionLog, SessionStore, SessionSummary, SessionWriter};
+pub use subagent::{AgentSet, AgentSpec, SubagentOptions, SUBAGENT_ID_SEP};

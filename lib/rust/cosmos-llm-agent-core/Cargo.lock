@@ -322,6 +322,7 @@ dependencies = [
  "cosmos-llm-virtual-filesystem",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
  "trongoscript",
 ]

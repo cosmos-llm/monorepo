@@ -86,5 +86,59 @@
         "after": "ef56"
       }
     ]
+  },
+  {
+    "type": "prompt_digest",
+    "digest": {
+      "whole": "e2a171b905322d83",
+      "sections": [
+        {
+          "kind": "base",
+          "hash": "f415869f0b9f0c8d",
+          "bytes": 23
+        },
+        {
+          "kind": "instructions",
+          "label": "/work/repo/AGENTS.md",
+          "hash": "a55957f0e2849be1",
+          "bytes": 10
+        }
+      ]
+    },
+    "drift": {
+      "status": "miss",
+      "reason": "new_session"
+    }
+  },
+  {
+    "type": "prompt_digest",
+    "digest": {
+      "whole": "da83f64072c6d3a8",
+      "sections": [
+        {
+          "kind": "base",
+          "hash": "f415869f0b9f0c8d",
+          "bytes": 23
+        },
+        {
+          "kind": "instructions",
+          "label": "/work/repo/AGENTS.md",
+          "hash": "e619fed4d6547629",
+          "bytes": 10
+        }
+      ]
+    },
+    "drift": {
+      "status": "miss",
+      "reason": "changed",
+      "changed": [
+        {
+          "kind": "instructions",
+          "label": "/work/repo/AGENTS.md",
+          "index": 1,
+          "change": "changed"
+        }
+      ]
+    }
   }
 ]

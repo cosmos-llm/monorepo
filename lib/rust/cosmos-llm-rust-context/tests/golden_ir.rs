@@ -6,8 +6,8 @@
 use std::fmt::Debug;
 
 use cosmos_llm_context::{
-    CacheHint, Position, ProfilePredicate, PromptPlan, PromptSection, RunProfile, SectionKind,
-    Stability,
+    CacheDrift, CacheHint, DriftReason, Position, ProfilePredicate, PromptPlan, PromptSection,
+    RunProfile, SectionKind, Stability, TokenCounts,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -96,6 +96,13 @@ fn check<T>(name: &str, json: &str, trongo: &str, want: &T)
 where
     T: Serialize + DeserializeOwned + PartialEq + Debug,
 {
+    // Golden JSON is hand-written, except where it holds hashes: set
+    // `COSMOS_BLESS_JSON=1` to regenerate those.
+    if std::env::var_os("COSMOS_BLESS_JSON").is_some() && name.starts_with("digest_") {
+        let path = format!("{}/tests/golden/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        std::fs::write(path, serde_json::to_string_pretty(want).unwrap() + "\n").unwrap();
+        return;
+    }
     let ir: T = serde_json::from_str(json).unwrap();
     assert_eq!(&ir, want, "{name}.json");
     let back: T = serde_json::from_str(&serde_json::to_string(&ir).unwrap()).unwrap();
@@ -167,4 +174,53 @@ fn prompt_plan_tiers_golden() {
          Never commit secrets."
     );
     assert_eq!(agent.cache_breakpoints(), vec![3]);
+}
+
+#[test]
+fn digest_golden() {
+    let agent = RunProfile::with_tools().with_mode("agent");
+    let before = tiers().prepare(&agent).unwrap();
+    let mut changed = tiers();
+    changed.sections[5] = PromptSection::text(SectionKind::Memory, "The user prefers tabs.");
+    let after = changed.prepare(&agent).unwrap();
+
+    let digest = after.digest();
+    let drift = digest.diff(&before.digest());
+    let blame = digest.attribute(&TokenCounts::new(1200, 300, 900));
+
+    let CacheDrift::Miss { reason, changed } = &drift else {
+        panic!("expected a miss");
+    };
+    assert_eq!(*reason, DriftReason::Changed);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].kind, SectionKind::Memory);
+    for col in [
+        blame.sections.iter().map(|s| s.input).sum::<u64>(),
+        blame.sections.iter().map(|s| s.cache_write).sum::<u64>(),
+        blame.sections.iter().map(|s| s.cache_read).sum::<u64>(),
+    ]
+    .iter()
+    .zip([1200, 300, 900])
+    {
+        assert_eq!(*col.0, col.1);
+    }
+
+    check(
+        "digest_plan",
+        include_str!("golden/digest_plan.json"),
+        include_str!("golden/digest_plan.trongo"),
+        &digest,
+    );
+    check(
+        "digest_drift",
+        include_str!("golden/digest_drift.json"),
+        include_str!("golden/digest_drift.trongo"),
+        &drift,
+    );
+    check(
+        "digest_blame",
+        include_str!("golden/digest_blame.json"),
+        include_str!("golden/digest_blame.trongo"),
+        &blame,
+    );
 }

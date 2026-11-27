@@ -1,0 +1,36 @@
+{
+  "whole": "313c3fc5109c3118",
+  "sections": [
+    {
+      "kind": "base",
+      "hash": "f415869f0b9f0c8d",
+      "bytes": 23
+    },
+    {
+      "kind": "tool_guidance",
+      "hash": "4b27af3b5a9a4708",
+      "bytes": 24
+    },
+    {
+      "kind": "memory",
+      "hash": "22973e937d72608e",
+      "bytes": 22
+    },
+    {
+      "kind": "skill",
+      "label": "/skills/review/SKILL.md",
+      "hash": "ad80bee030cca933",
+      "bytes": 78
+    },
+    {
+      "kind": "reminder",
+      "hash": "6f6527de7af9d0a8",
+      "bytes": 34
+    },
+    {
+      "kind": "instructions",
+      "hash": "c4d82014aa54631e",
+      "bytes": 21
+    }
+  ]
+}

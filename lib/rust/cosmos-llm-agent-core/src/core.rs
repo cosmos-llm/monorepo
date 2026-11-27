@@ -30,8 +30,8 @@ use cosmos_llm::{
 };
 use cosmos_llm_coding_tools::{CodingTools, SharedTracker};
 use cosmos_llm_context::{
-    load_instructions, probe_environment, InstructionOptions, Instructions, ProbeOptions,
-    PromptPlan,
+    load_instructions, probe_environment, CacheDrift, InstructionOptions, Instructions,
+    ProbeOptions, PromptPlan, PromptSection, SectionKind,
 };
 use cosmos_llm_tool::fs::ToolFs;
 use cosmos_llm_tool::{
@@ -44,18 +44,18 @@ use tokio::task::JoinHandle;
 
 use crate::approval::InteractiveApprover;
 use crate::budget::{context_tokens, ContextBudget, ContextTracker, Pressure};
-use crate::compaction::{CompactionPlan, CompactionReason, Compactor};
 use crate::command::{CommandSet, CommandSpec};
+use crate::compaction::{CompactionPlan, CompactionReason, Compactor};
 use crate::config::CoreConfig;
-use crate::hooks::HookRunner;
-use crate::subagent::SubagentHost;
 use crate::error::{CoreError, Result};
+use crate::hooks::HookRunner;
 use crate::policy::{PolicyApprover, PolicyEngine, ShellParser};
 use crate::protocol::{Event, Op, PROTOCOL_VERSION};
 use crate::record::{FileChange, MsgId, Record};
 use crate::session::{
     tool_output_dir, write_blob, LoadedSession, SessionLog, SessionStore, SessionWriter,
 };
+use crate::subagent::SubagentHost;
 
 const DEFAULT_BASE_PROMPT: &str = "You are a coding agent working in the user's repository. \
 Use the available tools to read, search, edit and run code. Prefer small, verifiable changes, \
@@ -394,7 +394,8 @@ impl CoreBuilder {
         let (interactive, asked_rx) = InteractiveApprover::new();
         let (note_tx, note_rx) = mpsc::unbounded_channel();
         let chain: Arc<dyn Approver> = Arc::new(
-            PolicyApprover::new(Arc::clone(&engine), interactive.clone()).with_notes(note_tx.clone()),
+            PolicyApprover::new(Arc::clone(&engine), interactive.clone())
+                .with_notes(note_tx.clone()),
         );
 
         // Hooks wrap the tools; the `task` tool (240) is added on top, so
@@ -446,7 +447,18 @@ impl CoreBuilder {
         }
 
         // Prompt, loop.
-        let system = build_system_prompt(&config, &cwd, &model);
+        let plan = build_system_prompt(&config, &cwd, &model);
+        let system = plan.render();
+        if let Some(w) = &writer {
+            let digest = plan.digest();
+            let drift = match &loaded {
+                Some(l) => CacheDrift::between(&digest, l.prompt_digest.as_ref()),
+                None => CacheDrift::new_session(),
+            };
+            if let Err(e) = w.append(&Record::PromptDigest { digest, drift }) {
+                warnings.push(format!("session log: {e}"));
+            }
+        }
         let mut agent = AgentLoop::new(registry)
             .with_system(system.clone())
             .with_max_steps(config.max_steps)
@@ -550,24 +562,30 @@ impl CoreBuilder {
             history_items,
             warnings,
         ));
-        Ok((CoreHandle { tx: op_tx, commands }, ev_rx))
+        Ok((
+            CoreHandle {
+                tx: op_tx,
+                commands,
+            },
+            ev_rx,
+        ))
     }
 }
 
-fn build_system_prompt(cfg: &CoreConfig, cwd: &Path, model: &str) -> String {
+fn build_system_prompt(cfg: &CoreConfig, cwd: &Path, model: &str) -> PromptPlan {
     let base = cfg
         .system_prompt
         .clone()
         .unwrap_or_else(|| DEFAULT_BASE_PROMPT.to_owned());
     if !cfg.instructions {
-        return base;
+        return PromptPlan::new().with_section(PromptSection::text(SectionKind::Base, base));
     }
     let instructions: Instructions =
         load_instructions(cwd, &InstructionOptions::default()).unwrap_or_default();
     let mut probe = ProbeOptions::default();
     probe.model = Some(model.to_owned());
     let env = probe_environment(cwd, &probe);
-    PromptPlan::assemble(&base, "", &instructions, Some(&env)).render()
+    PromptPlan::assemble(&base, "", &instructions, Some(&env))
 }
 
 /// A clonable sender of [`Op`]s.

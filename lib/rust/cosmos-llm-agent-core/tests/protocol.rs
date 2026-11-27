@@ -464,3 +464,79 @@ async fn a_provider_context_error_compacts_once_and_retries() {
         .any(|e| matches!(e, Event::CompactionFinished { .. })));
     assert_eq!(text_of(&ev), "after compaction");
 }
+
+/// The `drift` of every `prompt_digest` record in a log, in order.
+fn drifts(log: &std::path::Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .filter(|v| v["type"] == "prompt_digest")
+        .map(|v| v["drift"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_prompt_digest_is_logged_and_compared_on_resume() {
+    let (cwd, sess) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let start = |system: &str, resume: bool| {
+        let build = || {
+            let mut cfg = config(cwd.path(), sess.path());
+            cfg.system_prompt = Some(system.to_owned());
+            let b = Core::builder(cfg)
+                .completer(completer(MockProvider::new()))
+                .tools(registry());
+            if resume {
+                b.resume(ResumeFrom::Latest)
+            } else {
+                b
+            }
+        };
+        // The previous core's writer thread releases the log's lock shortly
+        // after shutdown; retry until it has.
+        for _ in 0..400 {
+            match build().start() {
+                Err(CoreError::SessionLocked(_)) => {
+                    std::thread::sleep(std::time::Duration::from_millis(5))
+                }
+                other => return other.unwrap(),
+            }
+        }
+        panic!("the session log stayed locked");
+    };
+    let stop = |h: cosmos_llm_agent_core::CoreHandle,
+                mut rx: tokio::sync::mpsc::Receiver<Event>| async move {
+        let first = rx.recv().await;
+        h.shutdown().await.unwrap();
+        until(&mut rx, |e| matches!(e, Event::ShutdownComplete)).await;
+        match first {
+            Some(Event::SessionConfigured {
+                log_path: Some(p), ..
+            }) => p,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    let (h, rx) = start("Base one.", false);
+    let log = stop(h, rx).await;
+    let (h, rx) = start("Base one.", true);
+    stop(h, rx).await;
+    let (h, rx) = start("Base two.", true);
+    stop(h, rx).await;
+
+    assert_eq!(
+        drifts(&log),
+        [
+            json!({"status": "miss", "reason": "new_session"}),
+            json!({"status": "hit"}),
+            json!({
+                "status": "miss",
+                "reason": "changed",
+                "changed": [{"kind": "base", "index": 0, "change": "changed"}],
+            }),
+        ]
+    );
+    let s = SessionLog::load(&log).unwrap();
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert_eq!(s.prompt_digest.unwrap().sections.len(), 1);
+}

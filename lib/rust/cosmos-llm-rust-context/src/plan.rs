@@ -26,7 +26,7 @@ use crate::environment::EnvironmentFacts;
 use crate::instructions::Instructions;
 
 /// What a section is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
 pub enum SectionKind {
@@ -284,6 +284,10 @@ pub struct PromptSection {
     /// Where it came from, for `/context` and debugging.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PathBuf>,
+    /// A stable name that tells sections of the same kind apart in digests
+    /// and drift reports. Falls back to `source` when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// The content.
     pub content: Vec<PromptBlock>,
     /// Cache breakpoint after this section, if any.
@@ -348,6 +352,7 @@ impl PromptSection {
         Self {
             kind,
             source: None,
+            label: None,
             content: vec![PromptBlock::text(text)],
             cache: None,
             stability,
@@ -360,6 +365,12 @@ impl PromptSection {
     /// Sets the source path.
     pub fn with_source(mut self, source: impl Into<PathBuf>) -> Self {
         self.source = Some(source.into());
+        self
+    }
+
+    /// Sets the label.
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
         self
     }
 

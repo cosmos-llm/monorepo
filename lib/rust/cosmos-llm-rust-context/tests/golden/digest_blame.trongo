@@ -1,0 +1,11 @@
+{
+  :method "proportional_by_section_bytes"
+  :sections [
+    {:bytes 23 :cache_read 102 :cache_write 34 :input 136 :kind "base"}
+    {:bytes 24 :cache_read 106 :cache_write 35 :input 142 :kind "tool_guidance"}
+    {:bytes 22 :cache_read 98 :cache_write 32 :input 130 :kind "memory"}
+    {:bytes 78 :cache_read 350 :cache_write 118 :input 467 :kind "skill" :label "/skills/review/SKILL.md"}
+    {:bytes 34 :cache_read 151 :cache_write 50 :input 201 :kind "reminder"}
+    {:bytes 21 :cache_read 93 :cache_write 31 :input 124 :kind "instructions"}
+  ]
+}

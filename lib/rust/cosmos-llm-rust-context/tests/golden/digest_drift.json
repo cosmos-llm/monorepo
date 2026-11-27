@@ -1,0 +1,11 @@
+{
+  "status": "miss",
+  "reason": "changed",
+  "changed": [
+    {
+      "kind": "memory",
+      "index": 2,
+      "change": "changed"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "method": "proportional_by_section_bytes",
+  "sections": [
+    {
+      "kind": "base",
+      "bytes": 23,
+      "input": 136,
+      "cache_write": 34,
+      "cache_read": 102
+    },
+    {
+      "kind": "tool_guidance",
+      "bytes": 24,
+      "input": 142,
+      "cache_write": 35,
+      "cache_read": 106
+    },
+    {
+      "kind": "memory",
+      "bytes": 22,
+      "input": 130,
+      "cache_write": 32,
+      "cache_read": 98
+    },
+    {
+      "kind": "skill",
+      "label": "/skills/review/SKILL.md",
+      "bytes": 78,
+      "input": 467,
+      "cache_write": 118,
+      "cache_read": 350
+    },
+    {
+      "kind": "reminder",
+      "bytes": 34,
+      "input": 201,
+      "cache_write": 50,
+      "cache_read": 151
+    },
+    {
+      "kind": "instructions",
+      "bytes": 21,
+      "input": 124,
+      "cache_write": 31,
+      "cache_read": 93
+    }
+  ]
+}
