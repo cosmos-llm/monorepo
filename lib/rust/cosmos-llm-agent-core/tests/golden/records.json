@@ -140,5 +140,21 @@
         }
       ]
     }
+  },
+  {
+    "type": "backend_resume",
+    "backend": "claude",
+    "record": {
+      "backend": "claude",
+      "session_id": "sess-1",
+      "model": "sonnet",
+      "cwd": "/work/repo",
+      "last_message_id": 2,
+      "stable_prompt_hash": "9c1d2e3f4a5b6c7d"
+    }
+  },
+  {
+    "type": "backend_resume",
+    "backend": "codex"
   }
 ]

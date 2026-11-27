@@ -10,9 +10,11 @@ use std::fmt::Debug;
 use std::fs;
 use std::path::PathBuf;
 
+use cosmos_llm_backend::resume::RejectionSignal;
 use cosmos_llm_backend::trongo::{from_trongo, to_trongo};
 use cosmos_llm_backend::{
-    plan, BackendSet, Detected, Invocation, PlanOptions, Posture, Registry, ToolNameMap, Turn,
+    plan, BackendSet, Detected, Invalidation, Invocation, PlanOptions, Posture, Registry,
+    ResumeRecord, ResumeReport, ResumeVerdict, ToolNameMap, Turn,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -91,6 +93,25 @@ fn invocation() {
     )
     .unwrap();
     assert_eq!(planned, inv);
+}
+
+#[test]
+fn resume_record() {
+    let r: ResumeRecord = check("tests/golden/resume_record");
+    assert_eq!(r.last_message_id, Some(12));
+}
+
+#[test]
+fn resume_report() {
+    let r: ResumeReport = check("tests/golden/resume_report");
+    assert_eq!(r.rejection, Some(RejectionSignal::Structured));
+}
+
+#[test]
+fn resume_verdicts() {
+    let v: Vec<ResumeVerdict> = check("tests/golden/resume_verdicts");
+    assert_eq!(v[0], ResumeVerdict::Resume);
+    assert_eq!(v[2].reasons(), [Invalidation::ResumeRejected]);
 }
 
 #[test]

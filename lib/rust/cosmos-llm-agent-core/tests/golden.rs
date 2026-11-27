@@ -303,6 +303,19 @@ fn records() {
                 digest: prompt("!").digest(),
                 drift: prompt("!").digest().diff(&prompt(".").digest()),
             },
+            Record::BackendResume {
+                backend: "claude".into(),
+                record: Some(
+                    cosmos_llm_backend::ResumeRecord::new("claude", "sess-1", "/work/repo")
+                        .model("sonnet")
+                        .last_message_id(2)
+                        .stable_prompt_hash("9c1d2e3f4a5b6c7d"),
+                ),
+            },
+            Record::BackendResume {
+                backend: "codex".into(),
+                record: None,
+            },
         ],
     );
 }

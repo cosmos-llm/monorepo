@@ -339,3 +339,281 @@ async fn spawn_reports_exit_code_and_stderr() {
     assert_eq!(exit.code, Some(7));
     assert_eq!(exit.stderr_tail, "oops\n");
 }
+
+// ------------------------------------------------- resume guard and reseed
+
+mod resume {
+    use super::write_script;
+    use cosmos_llm::Message;
+    use cosmos_llm_backend::resume::{RejectionSignal, ResumeRun};
+    use cosmos_llm_backend::{
+        run_resumable, Conversation, Detected, Invalidation, Posture, Registry, ResumeRecord,
+        ResumeVerdict, RunOptions, Turn,
+    };
+    use cosmos_llm_tool::AgentEvent;
+    use std::path::Path;
+    use tokio::sync::mpsc;
+
+    /// A fake Claude Code. Each call appends its arguments to `calls` and
+    /// its stdin to `prompts`. A `--resume` is rejected the way Claude
+    /// rejects an unknown session (an error result with no turns and no
+    /// API time) unless `ACCEPT` is in the directory; with `REJECT_ALL`
+    /// every call is. Otherwise it says `SAY` (or "ok") as session
+    /// `fresh-1`.
+    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+        let d = dir.display();
+        write_script(
+            dir,
+            "claude",
+            &format!(
+                r#"echo "$*" >> {d}/calls
+cat >> {d}/prompts; echo '<<END>>' >> {d}/prompts
+reject='{{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"duration_ms":4,"duration_api_ms":0,"errors":["No conversation found with session ID: s-old"]}}'
+if [ -e {d}/REJECT_ALL ]; then echo "$reject"; exit 1; fi
+case " $* " in
+  *" --resume "*) if [ ! -e {d}/ACCEPT ]; then echo "$reject"; exit 1; fi ;;
+esac
+say=ok; [ -e {d}/SAY ] && say=$(cat {d}/SAY)
+echo '{{"type":"system","subtype":"init","session_id":"fresh-1"}}'
+printf '{{"type":"assistant","message":{{"id":"m1","content":[{{"type":"text","text":"%s"}}],"stop_reason":"end_turn"}}}}\n' "$say"
+echo '{{"type":"result","subtype":"success","is_error":false,"num_turns":1,"duration_api_ms":900,"usage":{{"input_tokens":40,"output_tokens":3}}}}'"#
+            ),
+        )
+    }
+
+    fn conversation() -> Conversation {
+        Conversation::new(vec![
+            Message::user("port the lexer to Rust"),
+            Message::assistant("Half of it is done."),
+        ])
+        .last_message_id(2)
+        .stable_prefix("Be terse.", "h1")
+    }
+
+    fn turn(dir: &Path, prompt: &str) -> Turn {
+        Turn::new(prompt, dir)
+            .model("sonnet")
+            .posture(Posture::Unattended)
+    }
+
+    fn record_in(dir: &Path) -> ResumeRecord {
+        ResumeRecord::new("claude", "s-old", dir)
+            .model("sonnet")
+            .last_message_id(2)
+            .stable_prompt_hash("h1")
+    }
+
+    async fn go(
+        dir: &Path,
+        turn: &Turn,
+        record: Option<&ResumeRecord>,
+    ) -> (ResumeRun, Vec<AgentEvent>) {
+        let reg = Registry::builtin();
+        let bin = fake_claude(dir);
+        let (tx, mut rx) = mpsc::channel(8);
+        let collector = tokio::spawn(async move {
+            let mut out = Vec::new();
+            while let Some(e) = rx.recv().await {
+                out.push(e);
+            }
+            out
+        });
+        let ran = run_resumable(
+            reg.get("claude").unwrap(),
+            &Detected::assume("claude", bin),
+            turn,
+            &conversation(),
+            record,
+            RunOptions::default(),
+            tx,
+        )
+        .await
+        .unwrap();
+        (ran, collector.await.unwrap())
+    }
+
+    fn calls(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("calls"))
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn prompts(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("prompts"))
+            .unwrap()
+            .split("<<END>>\n")
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn reseeded(events: &[AgentEvent]) -> bool {
+        events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::SessionReseeded { .. }))
+    }
+
+    #[tokio::test]
+    async fn a_matching_record_resumes_with_only_the_new_message() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("ACCEPT"), "").unwrap();
+        let rec = record_in(dir.path());
+        let (ran, events) = go(dir.path(), &turn(dir.path(), "now add tests"), Some(&rec)).await;
+        assert_eq!(ran.report.verdict, ResumeVerdict::Resume);
+        assert!(ran.report.attempted && !ran.report.auto_reseeded);
+        assert!(!ran.report.transcript_sent && !ran.report.stable_sent);
+        assert_eq!(ran.report.handle, Some(rec.handle_digest()));
+        assert_eq!(calls(dir.path()).len(), 1);
+        assert!(calls(dir.path())[0].contains("--resume s-old"));
+        assert_eq!(prompts(dir.path()), ["now add tests"]);
+        assert!(!reseeded(&events));
+        let next = ran.record.unwrap();
+        assert_eq!(next.session_id, "fresh-1");
+        assert_eq!(next.last_input_tokens, Some(40));
+        assert_eq!(next.last_message_id, None);
+    }
+
+    #[tokio::test]
+    async fn a_changed_model_starts_fresh_with_the_full_transcript() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("ACCEPT"), "").unwrap();
+        let rec = record_in(dir.path());
+        let t = turn(dir.path(), "now add tests").model("opus");
+        let (ran, events) = go(dir.path(), &t, Some(&rec)).await;
+        assert_eq!(
+            ran.report.verdict,
+            ResumeVerdict::Fresh {
+                reasons: vec![Invalidation::ModelChanged]
+            }
+        );
+        assert!(!ran.report.attempted && ran.report.auto_reseeded);
+        assert!(ran.report.transcript_sent && ran.report.stable_sent);
+        assert!(!calls(dir.path())[0].contains("--resume"));
+        let sent = &prompts(dir.path())[0];
+        assert!(sent.starts_with("Be terse.\n\n"), "{sent}");
+        assert!(sent.contains("port the lexer to Rust") && sent.contains("Half of it is done."));
+        assert!(sent.ends_with("now add tests"));
+        assert_eq!(
+            events[0],
+            AgentEvent::SessionReseeded {
+                backend: "claude".into(),
+                reasons: vec!["model_changed".into()]
+            }
+        );
+        assert_eq!(ran.record.unwrap().model.as_deref(), Some("opus"));
+    }
+
+    #[tokio::test]
+    async fn a_rejected_resume_is_reseeded_once_and_its_events_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let rec = record_in(dir.path());
+        let (ran, events) = go(dir.path(), &turn(dir.path(), "continue"), Some(&rec)).await;
+        assert_eq!(ran.report.rejection, Some(RejectionSignal::Structured));
+        assert!(ran.report.attempted && ran.report.auto_reseeded);
+        assert!(ran.report.continuation_expanded);
+        assert_eq!(ran.report.runs, 2);
+        let c = calls(dir.path());
+        assert_eq!(c.len(), 2);
+        assert!(c[0].contains("--resume s-old") && !c[1].contains("--resume"));
+        // The directive became the last real request, after the transcript.
+        let p = prompts(dir.path());
+        assert_eq!(p[0], "continue");
+        assert!(p[1].contains("<transcript>"));
+        assert!(p[1].ends_with("port the lexer to Rust"), "{}", p[1]);
+        // The rejected attempt's Error never reached the caller.
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. })));
+        assert_eq!(
+            events[0],
+            AgentEvent::SessionReseeded {
+                backend: "claude".into(),
+                reasons: vec!["resume_rejected".into()]
+            }
+        );
+        assert!(ran.outcome.completed && !ran.outcome.failed);
+        assert_eq!(ran.record.unwrap().session_id, "fresh-1");
+    }
+
+    #[tokio::test]
+    async fn a_reseed_that_fails_too_is_not_retried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("REJECT_ALL"), "").unwrap();
+        let rec = record_in(dir.path());
+        let (ran, events) = go(dir.path(), &turn(dir.path(), "go"), Some(&rec)).await;
+        assert_eq!(calls(dir.path()).len(), 2);
+        assert_eq!(ran.report.runs, 2);
+        assert!(ran.outcome.failed);
+        // The second failure is the caller's to see.
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::Error { .. })));
+        assert!(ran.record.is_none());
+    }
+
+    #[tokio::test]
+    async fn session_not_found_in_a_turns_text_is_not_a_rejection() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("SAY"),
+            "No conversation found with session ID: s-old",
+        )
+        .unwrap();
+        // No record: nothing to resume, so nothing can be rejected.
+        let (ran, events) = go(dir.path(), &turn(dir.path(), "what does it say"), None).await;
+        assert_eq!(ran.report.verdict.reasons(), [Invalidation::NoRecord]);
+        assert!(!ran.report.auto_reseeded && ran.report.rejection.is_none());
+        assert_eq!(calls(dir.path()).len(), 1);
+        assert!(!reseeded(&events));
+
+        // Nor in a resumed turn's text: the model ran.
+        std::fs::write(dir.path().join("ACCEPT"), "").unwrap();
+        let rec = record_in(dir.path());
+        let (ran, _) = go(dir.path(), &turn(dir.path(), "again"), Some(&rec)).await;
+        assert!(ran.report.attempted && ran.report.rejection.is_none());
+        assert_eq!(calls(dir.path()).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn codex_is_caught_by_its_error_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().display();
+        let bin = write_script(
+            dir.path(),
+            "codex",
+            &format!(
+                r#"echo "$*" >> {d}/calls
+cat > /dev/null
+case " $* " in
+  *" resume "*) echo 'Error: No rollout found for thread id thr_9' >&2; exit 1 ;;
+esac
+echo '{{"type":"thread.started","thread_id":"thr_new"}}'
+echo '{{"type":"turn.started"}}'
+echo '{{"type":"item.completed","item":{{"id":"i1","type":"agent_message","text":"done"}}}}'
+echo '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}}}'"#
+            ),
+        );
+        let reg = Registry::builtin();
+        let rec = ResumeRecord::new("codex", "thr_9", dir.path()).last_message_id(2);
+        let (tx, mut rx) = mpsc::channel(8);
+        let drain = tokio::spawn(async move { while rx.recv().await.is_some() {} });
+        let ran = run_resumable(
+            reg.get("codex").unwrap(),
+            &Detected::assume("codex", bin),
+            &Turn::new("next", dir.path()).posture(Posture::Unattended),
+            &conversation(),
+            Some(&rec),
+            RunOptions::default(),
+            tx,
+        )
+        .await
+        .unwrap();
+        drain.await.unwrap();
+        assert_eq!(
+            ran.report.rejection,
+            Some(RejectionSignal::Text {
+                pattern: "no rollout found for thread id".into()
+            })
+        );
+        assert_eq!(calls(dir.path()).len(), 2);
+        assert_eq!(ran.record.unwrap().session_id, "thr_new");
+    }
+}

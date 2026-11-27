@@ -548,6 +548,12 @@ pub struct ResumeSpec {
     /// Who chooses the session id.
     #[serde(default)]
     pub mode: ResumeMode,
+    /// Error-text fragments (case-insensitive) that mean the session asked
+    /// for no longer exists. A fallback for CLIs without a structured
+    /// signal; see [`crate::resume::ResumeFailure`]. Matched only against
+    /// `Error` events of a turn that tried to resume and produced nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_patterns: Vec<String>,
 }
 
 impl ResumeSpec {

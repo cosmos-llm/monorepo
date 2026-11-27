@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Resume guard and reseed
+
+- `resume` module. `ResumeRecord` (session id, model, cwd, message cursor,
+  stable prompt digest, last input tokens) and `ResumeState`, compared by
+  `ResumeGuard::evaluate` into `ResumeVerdict::Resume` or `Fresh { reasons }`
+  (`Invalidation`: `no_record`, `unsupported`, `backend_changed`,
+  `model_changed`, `cwd_changed`, `missing_cursor`, `conversation_advanced`,
+  `resume_rejected`). `ResumeGuard::include_stable` re-sends the stable
+  prefix to a resumed session only when its digest changed.
+- `ResumeFailure::detect`: a structured signal first (Claude Code's error
+  `result` with no turns and no API time, now `RunOutcome::resume_rejected`
+  through `Normalizer::resume_rejected`; an ACP agent that could not load
+  the session), then `ResumeSpec::rejected_patterns` against `Error` events.
+  Never for a turn that did not resume or that produced output. Built-in
+  patterns for Claude Code, Codex and OpenCode.
+- `Conversation`, `reseed_prompt` and `render_transcript`: the full
+  transcript for a fresh session, with continuation directives
+  (`CONTINUATION_DIRECTIVES`) expanded into the last real request.
+- `run_resumable`: guard, prompt policy, rejection detection and one reseed.
+  A CLI's resumed attempt is held back until it shows output and dropped if
+  rejected. Returns `ResumeRun` with the next `ResumeRecord` and a
+  `ResumeReport` (`auto_reseeded`, `handle_digest` only).
+- ACP: `ProtocolTurn::fallback_prompt` is sent to the new session when the
+  stored one cannot be loaded, with `AgentEvent::SessionReseeded`. A
+  `session/load` that returns an error now falls back to `session/new`
+  (`RunOutcome::resumed == Some(false)`) instead of failing the run.
+- `Invocation::resuming`. Golden files for `ResumeRecord`, `ResumeReport`
+  and `ResumeVerdict`.
+
 ### Added
 
 - `BackendSpec`: a coding-agent CLI as a data-only serde IR, with

@@ -41,7 +41,7 @@
       "stream_format": "claude_stream_json",
       "approvals": "denies",
       "mcp_injection": "claude_mcp_json",
-      "resume": {"mode": "specify"}
+      "resume": {"mode": "specify", "rejected_patterns": ["No conversation found with session ID"]}
     },
     {
       "id": "codex",
@@ -76,7 +76,7 @@
       "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
       "stream_format": "codex_json",
       "approvals": "denies",
-      "resume": {"mode": "capture"}
+      "resume": {"mode": "capture", "rejected_patterns": ["no rollout found for thread id"]}
     },
     {
       "id": "opencode",
@@ -104,7 +104,7 @@
       "stream_format": "opencode_json",
       "approvals": "none",
       "mcp_injection": "opencode_env_content",
-      "resume": {"mode": "capture"}
+      "resume": {"mode": "capture", "rejected_patterns": ["Session not found"]}
     },
     {
       "id": "gemini",

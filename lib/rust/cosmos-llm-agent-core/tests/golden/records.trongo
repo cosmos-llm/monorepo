@@ -78,4 +78,10 @@
     }
     :type "prompt_digest"
   }
+  {
+    :backend "claude"
+    :record {:backend "claude" :cwd "/work/repo" :last_message_id 2 :model "sonnet" :session_id "sess-1" :stable_prompt_hash "9c1d2e3f4a5b6c7d"}
+    :type "backend_resume"
+  }
+  {:backend "codex" :type "backend_resume"}
 ]

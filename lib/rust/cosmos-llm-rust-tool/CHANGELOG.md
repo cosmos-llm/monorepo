@@ -20,6 +20,10 @@
 
 ### Foreign agent backends
 
+- `AgentEvent::SessionReseeded { backend, reasons }`: a foreign agent's
+  stored session was not continued and the turn starts a new one with the
+  transcript (`-1130`). Timeline and failure classification ignore it.
+
 - `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool
   name), on `ToolCallStarted`, `ToolCallReady` and `ApprovalRequest`, so a
   policy can tell a call our loop runs from one a foreign agent runs. It is

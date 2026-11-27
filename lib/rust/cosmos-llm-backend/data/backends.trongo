@@ -77,7 +77,10 @@
         :methods ["stdin" "arg"]
         :stdin_format "text"
       }
-      :resume {:mode "specify"}
+      :resume {
+        :mode "specify"
+        :rejected_patterns ["No conversation found with session ID"]
+      }
       :stream_format "claude_stream_json"
       :version_args ["--version"]
     }
@@ -147,7 +150,10 @@
         :methods ["stdin" "arg"]
         :stdin_format "text"
       }
-      :resume {:mode "capture"}
+      :resume {
+        :mode "capture"
+        :rejected_patterns ["no rollout found for thread id"]
+      }
       :stream_format "codex_json"
       :version_args ["--version"]
     }
@@ -197,7 +203,10 @@
         :methods ["stdin" "arg"]
         :stdin_format "text"
       }
-      :resume {:mode "capture"}
+      :resume {
+        :mode "capture"
+        :rejected_patterns ["Session not found"]
+      }
       :stream_format "opencode_json"
       :version_args ["--version"]
     }

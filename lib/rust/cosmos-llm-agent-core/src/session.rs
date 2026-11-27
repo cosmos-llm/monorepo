@@ -12,7 +12,7 @@
 //! Tool output can contain secrets (`env`, `cat .env`), so log files are
 //! created `0600` and directories `0700`. Redaction is out of scope.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use cosmos_llm::{ContentBlock, ImageSource, Message, Role};
+use cosmos_llm_backend::{Conversation, ResumeRecord};
 use cosmos_llm_context::PlanDigest;
 use cosmos_llm_tool::{validate_history, HistoryError, Thread, ThreadId, TokenUsage};
 use fs4::fs_std::FileExt;
@@ -321,8 +322,24 @@ pub struct LoadedSession {
     pub file_changes: Vec<(u32, Vec<FileChange>)>,
     /// The last `PromptDigest` record, to report cache drift on resume.
     pub prompt_digest: Option<PlanDigest>,
+    /// The stored session of each foreign backend, by backend id (the last
+    /// `BackendResume` record for each, unless it cleared it).
+    pub backend_resume: BTreeMap<String, ResumeRecord>,
     /// Torn lines, unknown records, missing blobs, repaired history.
     pub warnings: Vec<String>,
+}
+
+impl LoadedSession {
+    /// The conversation as a foreign backend needs it to resume or reseed
+    /// (`-1130`): the model's view of the thread, the id of its last
+    /// message, and the last prompt digest. Add the stable prefix text with
+    /// [`Conversation::stable_prefix`] when the backend should get one.
+    pub fn conversation(&self) -> Conversation {
+        let mut c = Conversation::new(self.thread.history().to_vec());
+        c.last_message_id = self.msg_ids.last().copied();
+        c.stable_prompt_hash = self.prompt_digest.as_ref().map(|d| d.whole.clone());
+        c
+    }
 }
 
 fn is_user_turn(m: &Message) -> bool {
@@ -373,6 +390,7 @@ struct Folded {
     next_id: MsgId,
     file_changes: Vec<(u32, Vec<FileChange>)>,
     prompt_digest: Option<PlanDigest>,
+    backend_resume: BTreeMap<String, ResumeRecord>,
 }
 
 fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
@@ -384,6 +402,7 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
     let mut next_id = 1;
     let mut file_changes = Vec::new();
     let mut prompt_digest = None;
+    let mut backend_resume = BTreeMap::new();
 
     for r in records {
         match r {
@@ -463,6 +482,14 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
             }
             Record::FileChanges { turn, files } => file_changes.push((*turn, files.clone())),
             Record::PromptDigest { digest, .. } => prompt_digest = Some(digest.clone()),
+            Record::BackendResume { backend, record } => match record {
+                Some(r) => {
+                    backend_resume.insert(backend.clone(), r.clone());
+                }
+                None => {
+                    backend_resume.remove(backend);
+                }
+            },
         }
     }
 
@@ -513,6 +540,7 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
         next_id,
         file_changes,
         prompt_digest,
+        backend_resume,
     }
 }
 
@@ -586,6 +614,7 @@ impl SessionLog {
             next_id: f.next_id,
             file_changes: f.file_changes,
             prompt_digest: f.prompt_digest,
+            backend_resume: f.backend_resume,
             warnings,
         })
     }
@@ -806,10 +835,12 @@ impl SessionStore {
             let limit = cut.unwrap_or(MsgId::MAX);
             let mut v = Vec::new();
             for r in records.iter().skip(1) {
-                if let Record::Message { id, .. } = r {
-                    if *id > limit {
-                        break;
-                    }
+                match r {
+                    Record::Message { id, .. } if *id > limit => break,
+                    // A foreign session continued from two forks would
+                    // diverge; the fork starts its backends fresh.
+                    Record::BackendResume { .. } => continue,
+                    _ => {}
                 }
                 v.push(r.clone());
             }

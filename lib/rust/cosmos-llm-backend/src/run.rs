@@ -121,6 +121,11 @@ pub struct RunOutcome {
     /// (the CLI formats). An ACP agent that cannot load sessions gets a new
     /// one and `Some(false)`.
     pub resumed: Option<bool>,
+    /// The turn tried to resume and the backend's structured signal says
+    /// the stored session was rejected (see
+    /// [`ResumeFailure`](crate::resume::ResumeFailure)). Always false for a
+    /// turn that did not resume.
+    pub resume_rejected: bool,
     /// Each ACP permission request and its answer, in order.
     #[cfg(feature = "acp")]
     pub approvals: Vec<crate::acp::PermissionRecord>,
@@ -236,6 +241,7 @@ pub async fn run_invocation(
         failed,
         interrupted,
         resumed: None,
+        resume_rejected: inv.resuming && normalizer.resume_rejected(),
         #[cfg(feature = "acp")]
         approvals: Vec::new(),
     })

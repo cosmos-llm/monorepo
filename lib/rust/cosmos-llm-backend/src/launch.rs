@@ -174,6 +174,15 @@ pub struct Invocation {
     /// For [`PromptMethod::Protocol`]: what to send once the protocol is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<ProtocolTurn>,
+    /// The turn continues a stored session, so a resume rejection is
+    /// possible (see [`crate::resume::ResumeFailure`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resuming: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The parts of a [`Turn`] a protocol backend (ACP) receives over its
@@ -195,6 +204,10 @@ pub struct ProtocolTurn {
     /// Who answers the agent's permission requests when no approver is set.
     #[serde(default)]
     pub posture: Posture,
+    /// Sent instead of `prompt` when the session to resume cannot be loaded
+    /// and a new one is made: the prompt with the full transcript (`-1130`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_prompt: Option<String>,
 }
 
 /// A prompt file to write before spawning, and remove afterwards.
@@ -338,6 +351,7 @@ pub fn plan(
                     images: turn.images.clone(),
                     resume_session_id: turn.resume_session_id.clone(),
                     posture: turn.posture,
+                    fallback_prompt: None,
                 });
                 inv
             }
@@ -501,6 +515,7 @@ fn build(
         stdin,
         prompt_file,
         protocol: None,
+        resuming,
     }
 }
 

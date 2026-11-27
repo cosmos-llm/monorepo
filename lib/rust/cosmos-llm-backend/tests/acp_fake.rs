@@ -12,8 +12,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cosmos_llm::CancellationToken;
+use cosmos_llm::Message;
 use cosmos_llm_backend::acp::{AcpSettings, PermissionOutcome};
-use cosmos_llm_backend::{run, BackendSpec, Detected, Posture, RunOptions, RunOutcome, Turn};
+use cosmos_llm_backend::resume::RejectionSignal;
+use cosmos_llm_backend::{
+    run, run_resumable, BackendSpec, Conversation, Detected, Posture, ResumeRecord, ResumeRun,
+    ResumeVerdict, RunOptions, RunOutcome, Turn,
+};
 use cosmos_llm_tool::{
     AgentEvent, ApprovalScope, Decision, FnApprover, ToolOrigin, ToolOutcome, TurnStop,
 };
@@ -96,6 +101,10 @@ impl Agent {
                     }),
                 ),
                 "session/new" => respond(&id, json!({"sessionId": "new-1"})),
+                "session/load" if scenario == "loadfail" => send(&json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32002, "message": "Resource not found: session old-9"}
+                })),
                 "session/load" => {
                     say("OLD HISTORY");
                     respond(&id, Value::Null);
@@ -406,6 +415,76 @@ async fn an_agent_that_cannot_load_gets_a_new_session() {
     assert!(ran.text().contains("session=new-1"));
 }
 
+async fn resumable(scenario: &str, dir: &Path) -> (ResumeRun, Ran) {
+    let exe = std::env::current_exe().unwrap();
+    let (tx, mut rx) = mpsc::channel(16);
+    let collector = tokio::spawn(async move {
+        let mut out = Vec::new();
+        while let Some(e) = rx.recv().await {
+            out.push(e);
+        }
+        out
+    });
+    let mut s = spec(scenario);
+    s.resume = serde_json::from_value(json!({"mode": "capture"})).unwrap();
+    let conversation = Conversation::new(vec![
+        Message::user("rename the crate"),
+        Message::assistant("Renamed in Cargo.toml."),
+    ])
+    .last_message_id(2);
+    let record = ResumeRecord::new("fake-acp", "old-9", dir).last_message_id(2);
+    let ran = run_resumable(
+        &s,
+        &Detected::assume("fake-acp", exe),
+        &turn(dir),
+        &conversation,
+        Some(&record),
+        RunOptions::default(),
+        tx,
+    )
+    .await
+    .unwrap();
+    let events = collector.await.unwrap();
+    let outcome = ran.outcome.clone();
+    (ran, Ran { outcome, events })
+}
+
+async fn a_session_that_cannot_be_loaded_gets_the_transcript() {
+    for scenario in ["noload", "loadfail"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, ran) = resumable(scenario, dir.path()).await;
+        assert_eq!(run.report.verdict, ResumeVerdict::Resume, "{scenario}");
+        assert_eq!(run.report.rejection, Some(RejectionSignal::Structured));
+        assert!(run.report.auto_reseeded && run.report.transcript_sent);
+        // One process: the client sent the fallback prompt itself.
+        assert_eq!(run.report.runs, 1);
+        assert_eq!(ran.outcome.resumed, Some(false));
+        assert!(ran.outcome.completed && !ran.outcome.failed);
+        let text = ran.text();
+        assert!(text.contains("session=new-1"), "{text}");
+        assert!(text.contains("<transcript>") && text.contains("rename the crate"));
+        assert!(!text.contains("OLD HISTORY"));
+        assert_eq!(
+            ran.events[0],
+            AgentEvent::SessionReseeded {
+                backend: "fake-acp".into(),
+                reasons: vec!["resume_rejected".into()]
+            }
+        );
+        assert_eq!(run.record.unwrap().session_id, "new-1");
+    }
+}
+
+async fn a_loaded_session_gets_only_the_new_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let (run, ran) = resumable("echo", dir.path()).await;
+    assert!(run.report.attempted && !run.report.auto_reseeded);
+    assert_eq!(run.report.rejection, None);
+    assert!(ran
+        .text()
+        .starts_with("prompt=do it model=default session=old-9"));
+}
+
 async fn the_model_falls_back_to_set_model() {
     let dir = tempfile::tempdir().unwrap();
     let ran = go(
@@ -662,6 +741,8 @@ fn main() {
     let all: &[(&str, Test)] = tests![
         a_session_is_loaded_and_the_model_and_image_are_sent,
         an_agent_that_cannot_load_gets_a_new_session,
+        a_session_that_cannot_be_loaded_gets_the_transcript,
+        a_loaded_session_gets_only_the_new_message,
         the_model_falls_back_to_set_model,
         a_permission_request_reaches_the_approver,
         a_denial_is_sent_as_the_reject_option,

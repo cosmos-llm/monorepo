@@ -171,6 +171,7 @@ pub(crate) async fn run(
         failed: stream.errored(),
         interrupted: cancel_seen,
         resumed,
+        resume_rejected: false,
         approvals: records,
     })
 }
@@ -282,41 +283,64 @@ impl Session<'_> {
             .unwrap_or(false);
 
         let cwd_text = cwd.to_string_lossy().into_owned();
-        let session_id = match (&turn.resume_session_id, can_load) {
-            (Some(id), true) => {
-                self.stage = "session/load";
-                self.replaying = true;
-                let loaded = self
-                    .call(
-                        "session/load",
-                        json!({"sessionId": id, "cwd": cwd_text, "mcpServers": []}),
-                        true,
-                    )
-                    .await;
-                self.replaying = false;
-                loaded?;
-                self.resumed = Some(true);
-                id.clone()
+        let mut loaded = None;
+        if let (Some(id), true) = (&turn.resume_session_id, can_load) {
+            self.stage = "session/load";
+            self.replaying = true;
+            let r = self
+                .call(
+                    "session/load",
+                    json!({"sessionId": id, "cwd": cwd_text, "mcpServers": []}),
+                    true,
+                )
+                .await;
+            self.replaying = false;
+            match r {
+                Ok(_) => loaded = Some(id.clone()),
+                // The agent refused this session (it does not know it, or
+                // it expired): start a new one, as for an agent that cannot
+                // load at all. Anything else (timeout, EOF) still halts.
+                Err(Halt::Rpc(_)) => {}
+                Err(other) => return Err(other),
             }
-            (resume, _) => {
-                self.stage = "session/new";
-                let r = self
-                    .call(
-                        "session/new",
-                        json!({"cwd": cwd_text, "mcpServers": []}),
-                        true,
-                    )
-                    .await?;
-                if resume.is_some() {
-                    self.resumed = Some(false);
-                }
-                r.get("sessionId")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| Halt::Protocol("no sessionId in the response".into()))?
-                    .to_owned()
+        }
+        let session_id = if let Some(id) = loaded {
+            self.resumed = Some(true);
+            id
+        } else {
+            self.stage = "session/new";
+            let r = self
+                .call(
+                    "session/new",
+                    json!({"cwd": cwd_text, "mcpServers": []}),
+                    true,
+                )
+                .await?;
+            if turn.resume_session_id.is_some() {
+                self.resumed = Some(false);
             }
+            r.get("sessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| Halt::Protocol("no sessionId in the response".into()))?
+                .to_owned()
         };
         self.stream.set_session_id(&session_id);
+        // The new session never saw the conversation: send the prompt that
+        // carries it, when the caller gave one.
+        let text = match (&turn.fallback_prompt, self.resumed) {
+            (Some(full), Some(false)) => {
+                self.flush().await;
+                let _ = self
+                    .events
+                    .send(AgentEvent::SessionReseeded {
+                        backend: self.stream.backend().to_owned(),
+                        reasons: vec!["resume_rejected".to_owned()],
+                    })
+                    .await;
+                full.as_str()
+            }
+            _ => turn.prompt.as_str(),
+        };
 
         if let Some(model) = &turn.model {
             self.stage = "model selection";
@@ -324,7 +348,7 @@ impl Session<'_> {
         }
 
         self.stage = "session/prompt";
-        let mut prompt = vec![json!({"type": "text", "text": turn.prompt})];
+        let mut prompt = vec![json!({"type": "text", "text": text})];
         prompt.extend(turn.images.iter().map(|i| resource_link(cwd, i)));
         self.stream.begin_prompt();
         self.flush().await;

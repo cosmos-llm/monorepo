@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use cosmos_llm::Message;
+use cosmos_llm_backend::ResumeRecord;
 use cosmos_llm_context::{CacheDrift, PlanDigest};
 use cosmos_llm_tool::TokenUsage;
 use serde::{Deserialize, Serialize};
@@ -151,6 +152,17 @@ pub enum Record {
         digest: PlanDigest,
         /// Against the previous digest, or `new_session` / `no_previous`.
         drift: CacheDrift,
+    },
+    /// A foreign backend's session after a turn on it, to continue next
+    /// turn (`-1130`). The last one per backend wins; one without a record
+    /// clears the stored session (it was rejected, or must not be reused).
+    /// A fork does not copy these: the copy is a new conversation.
+    BackendResume {
+        /// The backend's id.
+        backend: String,
+        /// The session, or `None` to clear it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        record: Option<ResumeRecord>,
     },
 }
 

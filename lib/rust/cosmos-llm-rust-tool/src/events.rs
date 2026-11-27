@@ -342,6 +342,18 @@ pub enum AgentEvent {
         /// The frame.
         value: Value,
     },
+    /// A foreign agent's stored session was not continued, so this turn
+    /// starts a new one seeded with the full transcript. Sent before the
+    /// turn's first `TurnStarted`. When the backend rejected the resume, the
+    /// rejected attempt's events are not sent.
+    SessionReseeded {
+        /// Which backend.
+        backend: String,
+        /// Why, as snake_case codes: `model_changed`, `cwd_changed`,
+        /// `missing_cursor`, `conversation_advanced`, `backend_changed`,
+        /// `resume_rejected`.
+        reasons: Vec<String>,
+    },
 }
 
 /// Who runs a tool call: our own loop, or a foreign agent we are driving.
