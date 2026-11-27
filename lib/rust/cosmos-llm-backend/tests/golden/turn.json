@@ -1,0 +1,9 @@
+{
+  "prompt": "Add a --verbose flag to the CLI.",
+  "cwd": "/work/app",
+  "model": "sonnet",
+  "extra_dirs": ["/work/shared"],
+  "new_session_id": "6f1c1f4e-6c1b-4a51-9a39-2f3c8a1d2b10",
+  "uses_tools": true,
+  "posture": "unattended"
+}

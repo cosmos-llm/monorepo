@@ -1,0 +1,64 @@
+//! # cosmos-llm-backend
+//!
+//! Drive the coding-agent CLI a user already has (Claude Code, Codex,
+//! OpenCode, Gemini CLI) instead of running our own loop.
+//!
+//! Each CLI is a [`BackendSpec`]: plain data with no `run()` method. One
+//! engine reads every spec the same way:
+//!
+//! - [`Registry`] holds specs by id, refuses duplicates, and loads user specs
+//!   from JSON or `.trongo` next to the built-ins (`data/backends.json`).
+//! - [`Detector`] finds each executable and probes its version, login state,
+//!   optional flags and models, in parallel, with a timeout per probe. One
+//!   hanging CLI never holds up the others.
+//! - [`plan`] turns a spec, a [`Detected`] and a [`Turn`] into an
+//!   [`Invocation`]: the exact command line, with the prompt on stdin when
+//!   it is too big for the arguments.
+//! - [`spawn`] starts it.
+//!
+//! ## Posture
+//!
+//! There is no TTY, so an interactive approval prompt would hang. Most CLIs
+//! have a "don't ask" flag for that, and specs list them under
+//! [`Condition::Unattended`]. They are **off by default**: a [`Turn`] is
+//! [`Posture::Supervised`] unless the caller says otherwise, and a supervised
+//! turn that uses tools is refused for a backend that cannot route approvals
+//! back to us.
+//!
+//! ```
+//! use cosmos_llm_backend::{plan, Detected, LaunchError, PlanOptions, Posture, Registry, Turn};
+//!
+//! let reg = Registry::builtin();
+//! let codex = reg.get("codex").unwrap();
+//! let found = Detected::assume("codex", "/usr/local/bin/codex");
+//!
+//! let turn = Turn::new("make the tests pass", "/src/app");
+//! let refused = plan(codex, &found, &turn, &PlanOptions::default());
+//! assert!(matches!(refused, Err(LaunchError::Refused { .. })));
+//!
+//! let inv = plan(codex, &found, &turn.posture(Posture::Unattended), &PlanOptions::default()).unwrap();
+//! assert!(inv.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+//! ```
+
+pub mod detect;
+mod exec;
+pub mod launch;
+pub mod process;
+pub mod registry;
+pub mod spec;
+#[cfg(feature = "trongo")]
+pub mod trongo;
+
+pub use detect::{
+    AuthStatus, DetectOptions, Detected, Detector, Diagnostic, DiagnosticCode, ModelsSource,
+};
+pub use launch::{
+    check_posture, plan, Invocation, LaunchError, PlanOptions, Posture, PromptFile, Turn,
+};
+pub use process::{spawn, BackendProcess, ExitInfo, SpawnError};
+pub use registry::{LoadReport, Registry, RegistryError};
+pub use spec::{
+    ApprovalRouting, ArgRule, AuthProbe, BackendSet, BackendSpec, CapabilityProbe, Condition,
+    McpInjection, ModelListFormat, ModelOption, ModelSource, ProbeMethod, PromptDelivery,
+    PromptMethod, ResumeMode, ResumeSpec, StdinFormat, StreamFormat, BACKEND_SET_V,
+};

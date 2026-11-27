@@ -1,0 +1,15 @@
+{
+  "backend": "claude",
+  "program": "/usr/local/bin/claude",
+  "args": [
+    "-p", "--output-format", "stream-json", "--verbose",
+    "--include-partial-messages",
+    "--model", "sonnet",
+    "--add-dir", "/work/shared",
+    "--session-id", "6f1c1f4e-6c1b-4a51-9a39-2f3c8a1d2b10",
+    "--permission-mode", "bypassPermissions"
+  ],
+  "cwd": "/work/app",
+  "prompt_method": "stdin",
+  "stdin": "Add a --verbose flag to the CLI."
+}
