@@ -527,7 +527,7 @@ module Cosmos
 
           schema = @tool.to_json_schema
 
-          assert_equal 'http://json-schema.org/draft-07/schema#', schema['$schema']
+          assert_equal 'http://json-schema.org/draft-07/schema#', schema[:$schema]
           assert_equal 'test_tool', schema[:title]
           assert_equal 'JSON Schema tool', schema[:description]
           assert_equal 'object', schema[:type]

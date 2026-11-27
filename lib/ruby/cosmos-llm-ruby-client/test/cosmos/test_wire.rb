@@ -160,6 +160,17 @@ class TestWire < Minitest::Test
                  W::ChatCompletions.render([msg])
   end
 
+  def test_document_in_a_tool_result_follows_as_a_user_message
+    pdf = B::Document.new(source: B::Source.base64('application/pdf', 'JVBE'), mime_type: 'application/pdf')
+    msg = M.tool_result('c1', ['report', pdf])
+
+    tool, user = W::ChatCompletions.render([msg])
+    assert_equal "report\n[file attached in the next message]", tool['content']
+    assert_equal 'Files from the tool results above:', user['content'][0]['text']
+    assert_equal({ 'type' => 'file', 'file' => { 'file_data' => 'data:application/pdf;base64,JVBE' } },
+                 user['content'][1])
+  end
+
   def test_chat_completions_tool_only_turn_has_null_content
     wire = W::ChatCompletions.render([M.assistant([B::ToolUse.new(id: 'c', name: 'f', input: { 'a' => 1 })])])
 

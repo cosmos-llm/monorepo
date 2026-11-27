@@ -47,12 +47,24 @@ module Cosmos
       #   +:loop_detected+  the loop guard, in +:halt+ mode, saw the model
       #                repeating failing calls without progress
       #
+      # ## Results
+      #
+      # Each call's result is an {Outcome}: registry tools run through
+      # {Definition#call_outcome}, and a dispatch block's return value goes
+      # through {Outcome.from}. Bad arguments, an exception (after the
+      # tool's +rescue_from+ handlers) and a Hash with an +error+ come back
+      # to the model as an +is_error+ result, not as a raise; an exception
+      # is the JSON +{"error": message, "type": class}+. A result can hold
+      # images and documents, which the client's protocol lowers inside the
+      # tool result (chat completions moves them to a user message after
+      # the +tool+ messages).
+      #
       # ## Loop guard
       #
       # Each run has a {LoopGuard} (+loop_guard:+, default {LoopPolicy.new}:
-      # warn only). A call counts as failed when it raised, or returned a Hash
-      # whose +success+ is false or whose integer +exit_code+ is not zero (the
-      # preset +exec+ tool's shape). Whether a success is progress comes from
+      # warn only). A call counts as failed when its {Outcome#failed?}: an
+      # error, or a Hash result whose +success+ is false or whose integer
+      # +exit_code+ is not zero (the preset +exec+ tool's shape). Whether a success is progress comes from
       # {Definition#call_effect}. A warning appends a user message holding a
       # +<system-reminder>+ after the turn's tool results and emits
       # +:loop_warned+; a halt emits +:loop_halted+ and ends the run with
@@ -84,7 +96,8 @@ module Cosmos
         #
         # @param client [Cosmos::Llm::Client] a configured cosmos-llm client
         #   (anything with +reply+, +provider_slug+ and +model+)
-        # @param tools [Registry, Array<Definition>] the tools available to the model.
+        # @param tools [Registry, Array<Definition, Class>] the tools available to
+        #   the model ({Base} subclasses are instantiated).
         #   Dispatch is always keyed by +tool.name+ (via Registry#get), never by a
         #   caller-supplied hash key.
         # @param system [String, nil] system prompt
@@ -105,7 +118,10 @@ module Cosmos
         # @param on_event [Proc, nil] called with +(kind, payload)+ as the run
         #   proceeds: +:delta+ with each +Cosmos::Llm::StreamChunk+ when
         #   streaming, +:text+ with the assistant's text, +:tool+ with
-        #   +{ name:, input:, result: }+ per dispatched call, +:loop_warned+ and
+        #   +{ name:, input:, result:, is_error:, content: }+ per dispatched
+        #   call (+result+ is the text, +content+ the outcome's blocks),
+        #   +:tool_progress+ with +{ call_id:, name:, message:, value:, total: }+
+        #   when a tool calls {Tool.progress}, +:loop_warned+ and
         #   +:loop_halted+ with a {LoopDetection#to_h}.
         # @param stream [Boolean] stream each model turn, reporting chunks to
         #   +on_event+ as +:delta+. The turn is the +Cosmos::Llm::Message+ the
@@ -115,14 +131,17 @@ module Cosmos
         #   it off.
         # @param events [#<<, nil] receives the run's AgentEvents in their
         #   Rust serde shape (string-keyed hashes: +turn_started+,
-        #   +text_delta+, +tool_call_ready+, +tool_finished+, +loop_warned+,
+        #   +text_delta+, +tool_call_ready+, +tool_output_delta+ (a tool's
+        #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
         #   +loop_halted+, +turn_finished+, and +error+ when the model call
         #   raises), for {Tool.classify_run} or a session log.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
         # @yieldparam call [ToolCall] a normalized tool call to execute
-        # @yieldreturn [String] the tool result content
+        # @yieldreturn [String, Hash, Cosmos::Llm::Block, Array, Outcome] the
+        #   result, read by {Outcome.from}: text, a Hash sent as JSON (an
+        #   error when it has +error+), content blocks, or an Outcome
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
         #   loop_detections:, chat: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+ or
@@ -178,10 +197,10 @@ module Cosmos
             end
 
             log.calls_ready(calls)
-            results, failed, errored = run_calls(calls, on_event, &dispatch)
-            log.tool_results(calls, results, errored)
-            add_results(chat, calls, results, errored)
-            warnings, halt = watch_loop(guard, registry, calls, failed)
+            outcomes = run_calls(calls, on_event, log, &dispatch)
+            log.tool_results(calls, outcomes)
+            add_results(chat, calls, outcomes)
+            warnings, halt = watch_loop(guard, registry, calls, outcomes.map(&:failed?))
             detections.concat(warnings)
             detections << halt if halt
 
@@ -244,11 +263,15 @@ module Cosmos
             end
           end
 
-          def tool_results(calls, results, errored)
-            calls.each_with_index do |call, i|
-              emit('type' => 'tool_finished', 'call_id' => call.id.to_s,
-                   'result' => { 'content' => [{ 'type' => 'text', 'text' => results[i] }], 'is_error' => errored[i] })
+          def tool_results(calls, outcomes)
+            calls.zip(outcomes) do |call, outcome|
+              emit('type' => 'tool_finished', 'call_id' => call.id.to_s, 'result' => outcome.to_h)
             end
+          end
+
+          # A tool's progress, as the Rust +tool_output_delta+ event.
+          def tool_progress(progress)
+            emit('type' => 'tool_output_delta', 'call_id' => progress.call_id.to_s, 'chunk' => progress.message)
           end
 
           def loop_event(type, detection)
@@ -322,14 +345,14 @@ module Cosmos
         end
         private_class_method :tool_calls
 
-        # One +:tool+ message per result, answering its call by id. A call
-        # whose tool raised is marked +is_error+.
+        # One +:tool+ message per result, answering its call by id, with the
+        # outcome's blocks (text, images, documents) and its +is_error+.
         #
         # @api private
-        def self.add_results(chat, calls, results, errored)
-          calls.each_with_index do |call, i|
-            result = Cosmos::Llm::Message.tool_result(call.id, results[i], is_error: errored[i], name: call.name.to_s)
-            chat.add_message(result)
+        def self.add_results(chat, calls, outcomes)
+          calls.zip(outcomes) do |call, outcome|
+            chat.add_message(Cosmos::Llm::Message.tool_result(call.id, outcome.content,
+                                                              is_error: outcome.is_error, name: call.name.to_s))
           end
         end
         private_class_method :add_results
@@ -369,7 +392,7 @@ module Cosmos
           tool = registry.get(call.name)
           raise ToolNotFoundError, "No tool registered for '#{call.name}'" unless tool
 
-          tool.call(call.input)
+          tool.call_outcome(call.input, call)
         end
         private_class_method :registry_dispatch
 
@@ -379,38 +402,30 @@ module Cosmos
         end
         private_class_method :within_budget?
 
-        # Runs each call. Returns, in call order, the result strings, whether
-        # each failed (raised, or reported failure), and whether each raised.
-        # A raising tool becomes a "Tool error" result the model can read.
+        # Runs each call under {Tool.with_call}, so the tool can report
+        # progress, and returns an {Outcome} per call, in order. Whatever the
+        # dispatch returns goes through {Outcome.from}; an exception it raises
+        # becomes a structured error outcome the model can read.
         # @api private
-        def self.run_calls(calls, on_event = nil, &dispatch)
-          outcomes = calls.map do |call|
+        def self.run_calls(calls, on_event, log, &dispatch)
+          calls.map do |call|
+            on_progress = lambda do |progress|
+              on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
+              log.tool_progress(progress)
+            end
             outcome = begin
-              raw = dispatch.call(call)
-              [raw.to_s, failed_result?(raw), false]
+              Outcome.from(Tool.with_call(call, on_progress: on_progress) { dispatch.call(call) })
             rescue ToolNotFoundError
               raise
             rescue StandardError => e
-              ["Tool error: #{e.message}", true, true]
+              Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
             end
-            on_event&.call(:tool, { name: call.name, input: call.input, result: outcome[0] })
+            on_event&.call(:tool, { name: call.name, input: call.input, result: outcome.text,
+                                    is_error: outcome.is_error, content: outcome.content })
             outcome
           end
-          outcomes.empty? ? [[], [], []] : outcomes.transpose
         end
         private_class_method :run_calls
-
-        # Whether a tool's return value reports failure: a Hash whose
-        # +success+ is false or whose integer +exit_code+ is not zero.
-        # @api private
-        def self.failed_result?(raw)
-          return false unless raw.is_a?(Hash)
-
-          success = raw.key?(:success) ? raw[:success] : raw['success']
-          code = raw.key?(:exit_code) ? raw[:exit_code] : raw['exit_code']
-          success == false || (code.is_a?(Integer) && !code.zero?)
-        end
-        private_class_method :failed_result?
       end
     end
   end

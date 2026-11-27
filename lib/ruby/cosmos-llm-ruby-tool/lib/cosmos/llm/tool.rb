@@ -42,7 +42,27 @@
 # puts calculator.to_anthropic_schema
 # ```
 #
+# ## Class tools
+#
+# ```ruby
+# class Weather < Cosmos::Llm::Tool::Base
+#   description 'Current weather for a city'
+#   string :city, required: true
+#   array :fields, of: :string
+#   rescue_from(KeyError) { |e| { error: "unknown city: #{e.message}" } }
+#
+#   def execute(city:, fields: nil) = WeatherApi.fetch(city, fields)
+# end
+#
+# Cosmos::Llm::Tool::Loop.run(client: client, tools: [Weather], user: 'Weather in Oslo?')
+# ```
+#
+# A tool returns a String, a Hash (sent as JSON), content blocks
+# (+Tool.image+, +Tool.attachment+) or an {Cosmos::Llm::Tool::Outcome}.
+#
 # @see Cosmos::Llm::Tool::Definition For defining tools
+# @see Cosmos::Llm::Tool::Base For tools written as classes
+# @see Cosmos::Llm::Tool::Spec For the data half of a tool
 # @see Cosmos::Llm::Tool::Registry For managing tool collections
 
 # require 'zeitwerk'
@@ -82,7 +102,20 @@ module Cosmos
         #
         # @return [Registry] The global registry instance
         def global_registry
-          @registry ||= Registry.new
+          @registry ||= Registry.new # rubocop:disable Naming/MemoizedInstanceVariableName
+        end
+
+        # The {Definition} a tool argument stands for: a Definition as it is,
+        # or a new instance of a {Base} subclass.
+        #
+        # @param tool [Definition, Class]
+        # @return [Definition]
+        # @raise [ArgumentError] for anything else
+        def coerce(tool)
+          return tool if tool.is_a?(Definition)
+          return tool.new if tool.is_a?(Class) && tool < Base
+
+          raise ArgumentError, "Expected a Tool::Definition or Tool::Base subclass, got #{tool.inspect}"
         end
 
         # Defines a new tool and optionally registers it globally.
@@ -134,12 +167,19 @@ module Cosmos
   end
 end
 
-require 'cosmos/llm/tool/definition'
+require 'cosmos/llm/tool/errors'
+require 'cosmos/llm/tool/schema_check'
 require 'cosmos/llm/tool/parameter'
+require 'cosmos/llm/tool/handler_signature'
+require 'cosmos/llm/tool/definition'
+require 'cosmos/llm/tool/base'
+require 'cosmos/llm/tool/spec'
+require 'cosmos/llm/tool/outcome'
+require 'cosmos/llm/tool/call_context'
+require 'cosmos/llm/tool/attachment'
 require 'cosmos/llm/tool/registry'
 require 'cosmos/llm/tool/schemas'
 require 'cosmos/llm/tool/executor'
-require 'cosmos/llm/tool/errors'
 require 'cosmos/llm/tool/session'
 require 'cosmos/llm/tool/progress'
 require 'cosmos/llm/tool/loop_guard'

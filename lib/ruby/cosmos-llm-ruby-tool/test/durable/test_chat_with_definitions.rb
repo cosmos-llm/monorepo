@@ -51,6 +51,29 @@ module Cosmos
           assert_equal '5', chat.messages[2].text
           assert_equal 'add', client.requests.first[:tools].first.dig('function', 'name')
         end
+
+        # A class tool with a multimodal result.
+        class Snapshot < Base
+          description 'Takes a screenshot'
+
+          def execute(page:) = ["#{page} page", Tool.image_url('https://x/shot.png')]
+        end
+
+        def test_a_class_tool_answers_with_its_blocks_and_error_flag
+          shot = Message.assistant([Block::ToolUse.new(id: 't1', name: 'snapshot', input: { 'page' => 'home' })])
+          bad = Message.assistant([Block::ToolUse.new(id: 't2', name: 'snapshot', input: {})])
+          client = FakeClient.new(shot, bad, Message.assistant('seen'))
+          chat = Chat.new(client: client, max_steps: 3).with_tools(Snapshot)
+
+          assert_equal 'seen', chat.ask('look').text
+          first = chat.messages[2].tool_results.first
+          assert_equal [Block::Text, Block::Image], first.content.map(&:class)
+          refute first.is_error
+          second = chat.messages[4].tool_results.first
+          assert second.is_error
+          assert_match(/Invalid tool arguments/, second.text)
+          assert_equal 'snapshot', client.requests.first[:tools].first.dig('function', 'name')
+        end
       end
     end
   end

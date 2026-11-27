@@ -1,0 +1,109 @@
+{
+  "openai": {
+    "type": "function",
+    "function": {
+      "name": "array_items",
+      "description": "Arrays of scalars",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "description": "Labels",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      }
+    }
+  },
+  "anthropic": {
+    "name": "array_items",
+    "description": "Arrays of scalars",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "tags": {
+          "type": "array",
+          "description": "Labels",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      },
+      "required": [
+        "ids"
+      ]
+    }
+  },
+  "json_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "array_items",
+    "description": "Arrays of scalars",
+    "type": "object",
+    "properties": {
+      "tags": {
+        "type": "array",
+        "description": "Labels",
+        "items": {
+          "type": "string"
+        }
+      },
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "flags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    },
+    "required": [
+      "ids"
+    ]
+  }
+}
