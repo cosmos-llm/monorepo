@@ -1,7 +1,12 @@
 //! Running a turn on a backend and streaming our events.
 
 use cosmos_llm::CancellationToken;
+#[cfg(feature = "acp")]
+use std::sync::Arc;
+
 use cosmos_llm_tool::AgentEvent;
+#[cfg(feature = "acp")]
+use cosmos_llm_tool::Approver;
 use tokio::sync::mpsc;
 
 use crate::detect::Detected;
@@ -13,7 +18,7 @@ use crate::spec::{BackendSpec, StreamFormat};
 use crate::tool_names::ToolNameMap;
 
 /// Settings for [`run`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 #[non_exhaustive]
 pub struct RunOptions {
     /// Where prompt files go, for specs that deliver by file.
@@ -25,6 +30,29 @@ pub struct RunOptions {
     /// Stops the run: the process is killed and the open turn ends with
     /// `TurnStop::Interrupted`.
     pub cancel: Option<CancellationToken>,
+    /// Answers an ACP agent's permission requests. Without one,
+    /// `Posture::Unattended` allows (see
+    /// [`UnattendedApprover`](crate::acp::UnattendedApprover)) and
+    /// `Posture::Supervised` denies.
+    #[cfg(feature = "acp")]
+    pub approver: Option<Arc<dyn Approver>>,
+    /// Watchdog and timeouts for ACP runs.
+    #[cfg(feature = "acp")]
+    pub acp: crate::acp::AcpSettings,
+}
+
+impl std::fmt::Debug for RunOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("RunOptions");
+        d.field("plan", &self.plan)
+            .field("tool_names", &self.tool_names)
+            .field("emit_raw", &self.emit_raw)
+            .field("cancel", &self.cancel);
+        #[cfg(feature = "acp")]
+        d.field("approver", &self.approver.as_ref().map(|_| "<approver>"))
+            .field("acp", &self.acp);
+        d.finish()
+    }
 }
 
 impl RunOptions {
@@ -49,6 +77,22 @@ impl RunOptions {
         self
     }
 
+    /// Sets the approver for an ACP agent's permission requests.
+    #[cfg(feature = "acp")]
+    #[must_use]
+    pub fn approver(mut self, approver: Arc<dyn Approver>) -> Self {
+        self.approver = Some(approver);
+        self
+    }
+
+    /// Sets the ACP watchdog and timeouts.
+    #[cfg(feature = "acp")]
+    #[must_use]
+    pub fn acp(mut self, settings: crate::acp::AcpSettings) -> Self {
+        self.acp = settings;
+        self
+    }
+
     /// Sets the planning options.
     #[must_use]
     pub fn plan(mut self, plan: PlanOptions) -> Self {
@@ -58,7 +102,7 @@ impl RunOptions {
 }
 
 /// How a run went.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct RunOutcome {
     /// How the process exited.
@@ -72,6 +116,14 @@ pub struct RunOutcome {
     pub failed: bool,
     /// The cancellation token fired.
     pub interrupted: bool,
+    /// Whether the stored session the turn asked to resume was continued.
+    /// `None` when the turn did not resume, or the backend gives no signal
+    /// (the CLI formats). An ACP agent that cannot load sessions gets a new
+    /// one and `Some(false)`.
+    pub resumed: Option<bool>,
+    /// Each ACP permission request and its answer, in order.
+    #[cfg(feature = "acp")]
+    pub approvals: Vec<crate::acp::PermissionRecord>,
 }
 
 /// Why a run could not start.
@@ -90,6 +142,9 @@ pub enum BackendError {
     /// Reading the process failed.
     #[error("reading the backend failed: {0}")]
     Io(#[from] std::io::Error),
+    /// The invocation does not fit the backend's protocol.
+    #[error("{0}")]
+    Protocol(String),
 }
 
 /// Plans, spawns and normalizes one turn, sending events on `events` as
@@ -125,6 +180,10 @@ pub async fn run_invocation(
     options: RunOptions,
     events: mpsc::Sender<AgentEvent>,
 ) -> Result<RunOutcome, BackendError> {
+    #[cfg(feature = "acp")]
+    if format == StreamFormat::AcpJsonRpc {
+        return crate::acp::run(inv, options, events).await;
+    }
     let norm_opts = NormalizeOptions::new(inv.backend.clone())
         .tool_names(options.tool_names.unwrap_or_default())
         .emit_raw(options.emit_raw);
@@ -176,6 +235,9 @@ pub async fn run_invocation(
         completed,
         failed,
         interrupted,
+        resumed: None,
+        #[cfg(feature = "acp")]
+        approvals: Vec::new(),
     })
 }
 

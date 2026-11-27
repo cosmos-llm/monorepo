@@ -42,7 +42,7 @@ Redaction for logs and traces. `Redactor` replaces secrets and PII with `[REDACT
 
 ### `cosmos-llm-backend` — [cosmos-llm-backend](cosmos-llm-backend/)
 
-Drives the coding-agent CLI a user already has (Claude Code, Codex, OpenCode, Gemini CLI). Each CLI is a `BackendSpec` of plain data, loaded from built-ins or `.trongo`/JSON config into a `Registry`. `Detector` probes version, auth, optional flags and models in parallel with a timeout per probe, and `plan` builds the command line, sending a prompt too big for the arguments by stdin. The "don't ask" flags are off unless the caller passes `Posture::Unattended`. `run` spawns the turn and normalizes each CLI's stream (Claude Code stream-json, Codex, OpenCode, Gemini CLI, plain text) into `AgentEvent`s, with tool names mapped by a data-driven `ToolNameMap`.
+Drives the coding-agent CLI a user already has (Claude Code, Codex, OpenCode, Gemini CLI). Each CLI is a `BackendSpec` of plain data, loaded from built-ins or `.trongo`/JSON config into a `Registry`. `Detector` probes version, auth, optional flags and models in parallel with a timeout per probe, and `plan` builds the command line, sending a prompt too big for the arguments by stdin. The "don't ask" flags are off unless the caller passes `Posture::Unattended`. `run` spawns the turn and normalizes each CLI's stream (Claude Code stream-json, Codex, OpenCode, Gemini CLI, plain text) into `AgentEvent`s, with tool names mapped by a data-driven `ToolNameMap`. The `acp` feature adds a client for any Agent Client Protocol agent over stdio, whose permission requests go to a `cosmos-llm-tool` `Approver`.
 
 ### `retry-policy` — [retry-policy](retry-policy/)
 

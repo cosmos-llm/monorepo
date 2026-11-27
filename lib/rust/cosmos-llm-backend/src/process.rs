@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::task::JoinHandle;
 
 use crate::launch::Invocation;
+use crate::spec::PromptMethod;
 
 /// How much of stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
@@ -61,6 +62,7 @@ pub struct BackendProcess {
     stdout: Option<ChildStdout>,
     stderr: Option<JoinHandle<String>>,
     stdin: Option<JoinHandle<()>>,
+    stdin_pipe: Option<ChildStdin>,
     prompt_file: Option<PathBuf>,
 }
 
@@ -68,6 +70,9 @@ pub struct BackendProcess {
 /// process with piped stdout and stderr, and writes the stdin payload in the
 /// background (so a large prompt cannot deadlock against a full stdout
 /// pipe) before closing stdin.
+///
+/// For [`PromptMethod::Protocol`] stdin stays open for the protocol; take it
+/// with [`BackendProcess::take_stdin`].
 ///
 /// # Errors
 ///
@@ -81,11 +86,12 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
                 source,
             })?;
     }
+    let protocol = inv.prompt_method == PromptMethod::Protocol;
     let mut cmd = Command::new(&inv.program);
     cmd.args(&inv.args)
         .current_dir(&inv.cwd)
         .envs(&inv.env)
-        .stdin(if inv.stdin.is_some() {
+        .stdin(if inv.stdin.is_some() || protocol {
             Stdio::piped()
         } else {
             Stdio::null()
@@ -106,6 +112,7 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
         }
     };
 
+    let stdin_pipe = if protocol { child.stdin.take() } else { None };
     let stdin = match (child.stdin.take(), inv.stdin.clone()) {
         (Some(mut pipe), Some(payload)) => Some(tokio::spawn(async move {
             // A CLI that exits without reading stdin closes the pipe; that
@@ -142,6 +149,7 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
         child,
         stderr,
         stdin,
+        stdin_pipe,
         prompt_file: inv.prompt_file.as_ref().map(|f| f.path.clone()),
     })
 }
@@ -172,6 +180,12 @@ impl BackendProcess {
         Ok(out)
     }
 
+    /// The open stdin of a [`PromptMethod::Protocol`] process, once.
+    /// Dropping it closes the process's stdin.
+    pub fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.stdin_pipe.take()
+    }
+
     /// The process id, while it runs.
     pub fn id(&self) -> Option<u32> {
         self.child.id()
@@ -187,11 +201,34 @@ impl BackendProcess {
     /// # Errors
     ///
     /// An I/O error waiting for the process.
-    pub async fn wait(mut self) -> std::io::Result<ExitInfo> {
-        // Drop our end of stdout so a process blocked on a full pipe can
-        // finish.
+    pub async fn wait(self) -> std::io::Result<ExitInfo> {
+        self.wait_or_kill(None).await
+    }
+
+    /// Like [`wait`](Self::wait), but kills the process if it has not
+    /// exited within `grace`.
+    ///
+    /// # Errors
+    ///
+    /// An I/O error waiting for the process.
+    pub async fn wait_or_kill(
+        mut self,
+        grace: Option<std::time::Duration>,
+    ) -> std::io::Result<ExitInfo> {
+        // Drop our end of stdout (and stdin) so a process blocked on a full
+        // pipe, or reading its input, can finish.
         self.stdout = None;
-        let status = self.child.wait().await?;
+        self.stdin_pipe = None;
+        let status = match grace {
+            Some(g) => match tokio::time::timeout(g, self.child.wait()).await {
+                Ok(status) => status?,
+                Err(_) => {
+                    let _ = self.child.kill().await;
+                    self.child.wait().await?
+                }
+            },
+            None => self.child.wait().await?,
+        };
         if let Some(t) = self.stdin.take() {
             let _ = t.await;
         }

@@ -1,0 +1,14 @@
+{
+  :args ["--acp"]
+  :backend "acp"
+  :cwd "/src/app"
+  :program "/usr/local/bin/acp-agent"
+  :prompt_method "protocol"
+  :protocol {
+    :images ["shot.png"]
+    :model "fast"
+    :posture "supervised"
+    :prompt "make the tests pass"
+    :resume_session_id "sess-1"
+  }
+}

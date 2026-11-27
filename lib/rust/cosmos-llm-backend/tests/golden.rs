@@ -98,3 +98,29 @@ fn builtin_tool_names() {
     let map: ToolNameMap = check("data/tool_names");
     assert_eq!(map, ToolNameMap::builtin());
 }
+
+#[cfg(feature = "acp")]
+mod acp {
+    use super::check;
+    use cosmos_llm_backend::acp::{AcpSettings, PermissionOutcome, PermissionRecord};
+    use cosmos_llm_backend::{Invocation, PromptMethod};
+
+    #[test]
+    fn acp_settings() {
+        let s: AcpSettings = check("tests/golden/acp_settings");
+        assert_eq!(s, AcpSettings::default());
+    }
+
+    #[test]
+    fn permission_record() {
+        let r: PermissionRecord = check("tests/golden/permission_record");
+        assert!(matches!(r.outcome, PermissionOutcome::Selected { .. }));
+    }
+
+    #[test]
+    fn acp_invocation() {
+        let inv: Invocation = check("tests/golden/invocation_acp");
+        assert_eq!(inv.prompt_method, PromptMethod::Protocol);
+        assert!(inv.protocol.is_some());
+    }
+}
