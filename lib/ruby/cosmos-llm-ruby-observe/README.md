@@ -65,7 +65,7 @@ U+FFFD, and the output is always UTF-8.
 ## The rules file
 
 The rules and fixtures belong to the Rust crate, and this gem reads them from
-there; there is no Ruby copy to keep in sync:
+there; there is no checked-in Ruby copy to keep in sync:
 
 | File | Holds |
 |---|---|
@@ -73,10 +73,14 @@ there; there is no Ruby copy to keep in sync:
 | `lib/rust/cosmos-llm-observe/tests/fixtures/redaction.json` | inputs with the output and counts both implementations must produce |
 | `lib/rust/cosmos-llm-observe/tests/golden/payload_policy.json` | `PayloadPolicy.builtin` |
 
-`Cosmos::Llm::Observe::BUILTIN_RULES_PATH` points at the rules file. The gem
-therefore works from a checkout of the monorepo (including Bundler's
-`github:` source); packaging it for RubyGems would need the rules file copied
-in at build time.
+`Cosmos::Llm::Observe::BUILTIN_RULES_PATH` points at the rules file. In a
+checkout of the monorepo (including Bundler's `github:` source) that is the
+crate's file. A packaged gem ships a copy in its own `data/`: `rake build`
+(and so `rake release`) first runs `rake data:sync`, which copies the rules
+file in. The copy is git-ignored and listed explicitly in the gemspec, so a
+plain `gem build` without it fails. At runtime the crate's file wins when it
+exists and the gem's copy is read otherwise (`Observe::DataFiles`). The test
+fixtures are not shipped.
 
 The patterns are written for Rust's `regex` crate and use only syntax that
 Onigmo reads the same way: no look-around, `[0-9]` rather than `\d`, inline

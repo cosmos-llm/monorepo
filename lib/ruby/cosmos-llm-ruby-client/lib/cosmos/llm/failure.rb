@@ -2,6 +2,8 @@
 
 require 'json'
 
+require_relative 'data_files'
+
 module Cosmos
   module Llm
     # Failure categories, and the shared table that reads them out of
@@ -21,7 +23,9 @@ module Cosmos
     #
     # The table belongs to the Rust crate +cosmos-llm-rust+
     # (+data/provider_error_patterns.json+, {PATTERNS_PATH}); this module reads
-    # that file in place, so both clients classify alike. Patterns are compiled
+    # that file in place in a checkout of the repository, and the copy a
+    # packaged gem ships otherwise ({DataFiles}), so both clients classify
+    # alike. Patterns are compiled
     # under +(?u)+ and case-insensitively, so +\s+, +\d+, +\w+ and +\b+ are
     # Unicode-aware as in Rust's +regex+ crate.
     #
@@ -34,10 +38,11 @@ module Cosmos
     #   Cosmos::Llm::Failure.classify_text('checking quota') # => nil
     module Failure # rubocop:disable Metrics/ModuleLength
       # The Rust crate that owns the pattern table.
-      RUST_CRATE_DIR = File.expand_path('../../../../../rust/cosmos-llm-rust', __dir__)
+      RUST_CRATE_DIR = DataFiles::RUST_CRATE_DIR
 
-      # The canonical provider error pattern table.
-      PATTERNS_PATH = File.join(RUST_CRATE_DIR, 'data', 'provider_error_patterns.json')
+      # The provider error pattern table: the canonical file in the Rust
+      # crate, else the gem's copy.
+      PATTERNS_PATH = DataFiles.path('provider_error_patterns.json')
 
       # Every failure category, as in the Rust +FailureCategory+.
       CATEGORIES = %i[

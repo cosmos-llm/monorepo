@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Fixed the packaged gem: it now ships `data/models.json` and
+  `data/provider_error_patterns.json`, copied from the Rust crate by `rake data:sync`, which
+  `rake build` and `rake release` run first. Installed outside the repository the gem
+  previously had an empty model registry and could not load its failure pattern table. The
+  crate's files stay canonical: they are read whenever they exist, and the copies are
+  git-ignored. Added `Cosmos::Llm::DataFiles`.
+
 - Added the model registry. `Cosmos::Llm::ModelInfo` mirrors the Rust `ModelInfo` (context
   window, input and output caps, tool, image, reasoning, prompt-cache and structured-output
   flags, modalities, reasoning options, pricing) and `Cosmos::Llm.model_registry` holds about

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- The packaged gem ships `data/redaction_rules.json`, copied from the Rust
+  crate by `rake data:sync`, which `rake build` and `rake release` run
+  first. Installed outside the repository the gem previously could not load
+  its built-in rules. The crate's file stays canonical: it is read whenever
+  it exists, and the copy is git-ignored. Added `Observe::DataFiles`.
+
 ### Added
 
 - `RuleSet` / `RuleSpec` (`kind`, `pattern`, optional `validator` and

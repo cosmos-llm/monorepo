@@ -2,6 +2,8 @@
 
 require 'json'
 
+require_relative '../data_files'
+
 module Cosmos
   module Llm
     class ModelRegistry
@@ -12,14 +14,14 @@ module Cosmos
         SNAPSHOT_VERSION = 1
 
         # The Rust crate that owns the canonical snapshot.
-        RUST_CRATE_DIR = File.expand_path('../../../../../../rust/cosmos-llm-rust', __dir__)
+        RUST_CRATE_DIR = DataFiles::RUST_CRATE_DIR
 
         # The canonical snapshot, shared with the Rust client.
-        SNAPSHOT_PATH = File.join(RUST_CRATE_DIR, 'data', 'models.json')
+        SNAPSHOT_PATH = DataFiles.canonical_path('models.json')
 
-        # A copy shipped inside a packaged gem, read when {SNAPSHOT_PATH} is
-        # not there (outside this repository).
-        BUNDLED_PATH = File.expand_path('../../../../data/models.json', __dir__)
+        # The copy shipped inside a packaged gem (see {DataFiles}), read when
+        # {SNAPSHOT_PATH} is not there (outside this repository).
+        BUNDLED_PATH = DataFiles.bundled_path('models.json')
 
         # The snapshot to load: +CLLM_MODELS_SNAPSHOT+, else {SNAPSHOT_PATH},
         # else {BUNDLED_PATH}.
