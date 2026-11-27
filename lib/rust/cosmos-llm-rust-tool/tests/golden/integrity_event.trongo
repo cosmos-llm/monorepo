@@ -24,4 +24,13 @@
       :deliverable {:path "out/report.md" :status "valid"}
     }
   }
+  {
+    :hit {:kind "idle" :limit_ms 60000}
+    :type "deadline_reached"
+  }
+  {
+    :stop {:type "timed_out"}
+    :turn 3
+    :type "turn_finished"
+  }
 ]

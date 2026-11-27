@@ -155,6 +155,8 @@ pub mod approval;
 #[cfg(feature = "agent")]
 pub mod completion;
 #[cfg(feature = "agent")]
+pub mod deadline;
+#[cfg(feature = "agent")]
 pub mod events;
 #[cfg(feature = "agent")]
 pub mod failure;
@@ -191,6 +193,11 @@ pub use agent::{
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};
 #[cfg(feature = "agent")]
 pub use completion::{Completion, CompletionEvidence, RunVerdict};
+#[cfg(feature = "agent")]
+pub use deadline::{
+    run_rounds, BestSoFar, Candidate, DeadlineHit, DeadlineKind, Deadlines, RoundResult,
+    RoundsOutcome, RoundsStatus,
+};
 #[cfg(feature = "agent")]
 pub use events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 #[cfg(feature = "agent")]

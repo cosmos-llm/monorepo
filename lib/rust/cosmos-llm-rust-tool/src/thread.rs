@@ -450,7 +450,10 @@ impl Thread {
             steps += outcome.steps_taken;
             let stop = matches!(
                 outcome.reason,
-                StopReason::Interrupted | StopReason::Aborted | StopReason::OutputRejected
+                StopReason::Interrupted
+                    | StopReason::Aborted
+                    | StopReason::OutputRejected
+                    | StopReason::TimedOut
             );
             last = Some(outcome);
             if stop {
@@ -474,6 +477,7 @@ impl Thread {
                 },
                 None,
             ),
+            deadline: None,
         });
         ledger.close(total);
         outcome.usage = total;

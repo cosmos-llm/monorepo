@@ -4,6 +4,9 @@
 
 ### Added
 
+- `EventRedactor` passes `AgentEvent::DeadlineReached` through: it carries
+  only which limit passed and its length.
+
 - `EventRedactor` arms for `AgentEvent::Marker` (attribute values redacted
   as text) and `AgentEvent::RunVerdict` (todo items redacted as text, the
   contract's path and detail masked).

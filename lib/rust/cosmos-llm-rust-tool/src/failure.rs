@@ -600,6 +600,7 @@ fn stop_name(stop: TurnStop) -> &'static str {
         TurnStop::Interrupted => "interrupted",
         TurnStop::LoopDetected => "loop_detected",
         TurnStop::OutputRejected => "output_rejected",
+        TurnStop::TimedOut => "timed_out",
     }
 }
 
@@ -745,6 +746,8 @@ fn lifecycle(shape: &Shape<'_>) -> Finding {
                 code,
                 "the loop guard halted a run that was not making progress",
             ),
+            // Our own limit, not a transient fault: retrying hits it again.
+            TurnStop::TimedOut => found(C::LimitReached, code, "the run hit its deadline"),
             TurnStop::OutputRejected => found(
                 C::OutputRejected,
                 code,

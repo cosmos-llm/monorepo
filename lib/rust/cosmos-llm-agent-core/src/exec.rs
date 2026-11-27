@@ -20,9 +20,9 @@
 //! "final object only" wording in 220; `json` is the final-object form.
 //!
 //! Exit codes ([`ExecResult::exit_code`]): `0` finished, `1` error, `2`
-//! stopped by the turn or cost limit, `3` finished but incomplete (the reply
-//! was cut off for length, or the output contract failed; see
-//! [`ExecOptions::allow_incomplete`]), `130` interrupted.
+//! stopped by the turn or cost limit or a deadline, `3` finished but
+//! incomplete (the reply was cut off for length, or the output contract
+//! failed; see [`ExecOptions::allow_incomplete`]), `130` interrupted.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -92,6 +92,8 @@ pub enum ExecStop {
     /// The model finished, but its reply was cut off for length or the
     /// output contract failed; see [`ExecResult::verdict`].
     Incomplete,
+    /// A run deadline passed; `result` is the best text so far.
+    TimedOut,
 }
 
 /// The final object of a headless run (220): the IR behind `--output json`,
@@ -146,12 +148,12 @@ impl ExecResult {
         }
     }
 
-    /// `0` finished, `1` error, `2` turn or cost limit, `3` incomplete, `130`
-    /// interrupted.
+    /// `0` finished, `1` error, `2` turn, cost or time limit, `3` incomplete,
+    /// `130` interrupted.
     pub fn exit_code(&self) -> u8 {
         match self.stop_reason {
             ExecStop::Finished => 0,
-            ExecStop::MaxTurns | ExecStop::MaxCost => 2,
+            ExecStop::MaxTurns | ExecStop::MaxCost | ExecStop::TimedOut => 2,
             ExecStop::Incomplete => 3,
             ExecStop::Interrupted => 130,
             _ => 1,
@@ -446,6 +448,7 @@ pub async fn run_exec<W: Write, E: Write>(
                         });
                         ExecStop::Error
                     }
+                    Some(StopReason::TimedOut) => ExecStop::TimedOut,
                     Some(StopReason::OutputRejected) => {
                         result.error.get_or_insert_with(|| {
                             "the run was stopped: the model wrote a line that would read as \

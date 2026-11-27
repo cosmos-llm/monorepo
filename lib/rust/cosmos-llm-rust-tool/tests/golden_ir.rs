@@ -42,13 +42,14 @@ mod loop_irs {
     use cosmos_llm_tool::parameter::ParameterDef;
     use cosmos_llm_tool::run_retry::CONTINUATION_MESSAGE;
     use cosmos_llm_tool::{
+        run_rounds, Completion, CompletionEvidence, DeadlineHit, DeadlineKind, Deadlines,
+        OutputContract, RoundResult, RoundsOutcome, RunVerdict, RunWrites, StopReason,
+    };
+    use cosmos_llm_tool::{
         AgentEvent, ApprovalRequest, ApprovalScope, Decision, LoopGuardMode, LoopPolicy,
         OutputLimit, ParameterType, RetryDecision, RetrySuppression, RunRetryPolicy, SideEffects,
         ThreadStatus, TokenUsage, ToolDefinition, ToolEffect, ToolHints, ToolOrigin, ToolOutcome,
         ToolSpec, TurnStop, UsageLedger, UserInput,
-    };
-    use cosmos_llm_tool::{
-        Completion, CompletionEvidence, OutputContract, RunVerdict, RunWrites, StopReason,
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
@@ -229,7 +230,41 @@ mod loop_irs {
             AgentEvent::RunVerdict {
                 verdict: run_verdicts()[0].clone(),
             },
+            AgentEvent::DeadlineReached {
+                hit: DeadlineHit::new(DeadlineKind::Idle, 60_000),
+            },
+            AgentEvent::TurnFinished {
+                turn: 3,
+                stop: TurnStop::TimedOut,
+            },
         ]
+    }
+
+    pub fn deadlines() -> Deadlines {
+        Deadlines::new()
+            .total(Duration::from_secs(600))
+            .per_step(Duration::from_secs(120))
+            .idle(Duration::from_secs(60))
+    }
+
+    /// A critique that hit its total deadline after round 2.
+    pub fn rounds_outcome() -> RoundsOutcome<String> {
+        let d = Deadlines::new().total(Duration::from_millis(2_500));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        rt.block_on(run_rounds(
+            &d,
+            &cosmos_llm::CancellationToken::new(),
+            3,
+            |n, _| async move {
+                let wait = if n == 3 { 10_000 } else { 1_000 };
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                RoundResult::scored(f64::from(n) / 4.0, format!("draft {n}"))
+            },
+        ))
     }
 
     /// An authenticated done marker, as the extractor reports it.
@@ -583,6 +618,8 @@ mod loop_golden {
         completion_evidence()
     );
     golden!(run_verdict_golden, "run_verdict", run_verdicts());
+    golden!(deadlines_golden, "deadlines", deadlines());
+    golden!(rounds_outcome_golden, "rounds_outcome", rounds_outcome());
     golden!(
         integrity_event_golden,
         "integrity_event",
@@ -654,6 +691,8 @@ mod loop_golden {
         write(dir, "output_contract", &output_contract());
         write(dir, "completion_evidence", &completion_evidence());
         write(dir, "run_verdict", &run_verdicts());
+        write(dir, "deadlines", &deadlines());
+        write(dir, "rounds_outcome", &rounds_outcome());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
         write(dir, "loop_policy", &loop_policy());

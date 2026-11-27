@@ -35,5 +35,19 @@
         "path": "out/report.md"
       }
     }
+  },
+  {
+    "type": "deadline_reached",
+    "hit": {
+      "kind": "idle",
+      "limit_ms": 60000
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 3,
+    "stop": {
+      "type": "timed_out"
+    }
   }
 ]

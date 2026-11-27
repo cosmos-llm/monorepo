@@ -21,7 +21,8 @@ use crate::completion::{
     target_path, Completion, CompletionEvidence, OutputContract, RunVerdict, RunWrites,
 };
 use crate::context::{ProgressSink, ToolContext};
-use crate::events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
+use crate::deadline::{DeadlineClock, DeadlineHit, Deadlines};
+use crate::events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop, TIMED_OUT_TEXT};
 use crate::fs::ToolFs;
 use crate::ledger::UsageLedger;
 use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
@@ -211,6 +212,10 @@ pub enum StopReason {
     /// [`AgentLoop::with_role_guard`]. The text before it is kept and the
     /// history is valid.
     OutputRejected,
+    /// A run deadline passed; see [`AgentLoop::with_deadlines`] and
+    /// [`RunOutcome::deadline`]. The history is valid, and `text` is the
+    /// best result so far, not a finished one.
+    TimedOut,
 }
 
 /// What the loop does when the model writes a line that would read as
@@ -367,6 +372,8 @@ pub struct RunOutcome {
     /// Whether the work finished, and whether the output contract was met.
     /// See [`crate::completion`]. Also sent as [`AgentEvent::RunVerdict`].
     pub verdict: RunVerdict,
+    /// The deadline that stopped the run, with [`StopReason::TimedOut`].
+    pub deadline: Option<DeadlineHit>,
 }
 
 /// An event emitted as a run proceeds.
@@ -484,6 +491,7 @@ enum Gate {
     Denied(ToolOutcome),
     Abort,
     Interrupted,
+    TimedOut(DeadlineHit),
 }
 
 /// How a batch of tool calls ended.
@@ -492,6 +500,7 @@ enum Flow {
     Continue,
     Aborted,
     Interrupted,
+    TimedOut(DeadlineHit),
 }
 
 /// How the model stream ended.
@@ -501,6 +510,8 @@ enum StreamEnd {
     /// A stream filter rejected the output; the accumulator holds the text
     /// before it.
     Rejected(StreamAccumulator),
+    /// A deadline passed mid-stream.
+    TimedOut(StreamAccumulator, DeadlineHit),
 }
 
 /// Drives a model through a toolset until it stops calling tools.
@@ -584,6 +595,7 @@ pub struct AgentLoop {
     role_guard: RoleGuard,
     done_marker: Option<MarkerProtocol>,
     output_contract: Option<(OutputContract, Arc<dyn ToolFs>)>,
+    deadlines: Deadlines,
 }
 
 /// Which dialect the tool schemas are rendered in.
@@ -632,6 +644,7 @@ impl AgentLoop {
             role_guard: RoleGuard::default(),
             done_marker: None,
             output_contract: None,
+            deadlines: Deadlines::default(),
         }
     }
 
@@ -827,6 +840,39 @@ impl AgentLoop {
         self
     }
 
+    /// Sets time limits on each run: `total`, `per_step` (re-armed at each
+    /// model turn) and `idle` (silence from the model, reset by every
+    /// streamed chunk). See [`crate::deadline`].
+    ///
+    /// Every model read, approval wait and tool call is raced against them.
+    /// A deadline stops the run the way an interrupt does: streamed text is
+    /// kept, tool handlers get their cancellation token and the grace period,
+    /// calls left without a result get [`TIMED_OUT_TEXT`], and a note tells
+    /// the model why (unless [`with_interrupt_note`](Self::with_interrupt_note)
+    /// is off). The run returns `Ok` with [`StopReason::TimedOut`] and the
+    /// [`DeadlineHit`] in [`RunOutcome::deadline`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use std::time::Duration;
+    /// use cosmos_llm_tool::{AgentLoop, Deadlines, Registry};
+    ///
+    /// let agent = AgentLoop::new(Registry::new())
+    ///     .with_deadlines(Deadlines::new().total(Duration::from_secs(300)));
+    /// assert_eq!(agent.deadlines().total_ms, Some(300_000));
+    /// ```
+    #[must_use]
+    pub fn with_deadlines(mut self, deadlines: Deadlines) -> Self {
+        self.deadlines = deadlines;
+        self
+    }
+
+    /// The time limits each run uses.
+    pub fn deadlines(&self) -> Deadlines {
+        self.deadlines
+    }
+
     /// The role-marker policy each run uses.
     pub fn role_guard(&self) -> RoleGuard {
         self.role_guard
@@ -953,6 +999,8 @@ impl AgentLoop {
         let mut final_text = String::new();
         let mut markers: Vec<Marker> = Vec::new();
         let mut writes = RunWrites::default();
+        let mut clock = DeadlineClock::start(self.deadlines);
+        let mut deadline = None;
         set_status(handles, ThreadStatus::Running);
 
         while steps_taken < self.max_steps {
@@ -963,6 +1011,13 @@ impl AgentLoop {
             if handles.cancel.is_cancelled() {
                 self.interrupt(history, handles, turn).await;
                 reason = StopReason::Interrupted;
+                break;
+            }
+            clock.start_step();
+            if let Some(hit) = clock.expired() {
+                self.time_out(history, handles, turn, hit).await;
+                reason = StopReason::TimedOut;
+                deadline = Some(hit);
                 break;
             }
 
@@ -990,7 +1045,10 @@ impl AgentLoop {
             apply_default_cache_breakpoints(&mut req);
 
             markers.clear();
-            let acc = match self.stream_turn(client, &req, handles, &mut markers).await {
+            let streamed = self
+                .stream_turn(client, &req, handles, &mut markers, &clock)
+                .await;
+            let acc = match streamed {
                 Ok(StreamEnd::Done(acc)) => acc,
                 Ok(StreamEnd::Cancelled(acc)) => {
                     // Keep what the user already saw. A half-streamed tool
@@ -1000,6 +1058,18 @@ impl AgentLoop {
                     }
                     self.interrupt(history, handles, turn).await;
                     reason = StopReason::Interrupted;
+                    break;
+                }
+                Ok(StreamEnd::TimedOut(acc, hit)) => {
+                    // What streamed before the deadline is the best so far.
+                    final_text = acc.text().to_owned();
+                    if !acc.text().trim().is_empty() {
+                        text = acc.text().to_owned();
+                        history.push(Message::assistant(acc.text()));
+                    }
+                    self.time_out(history, handles, turn, hit).await;
+                    reason = StopReason::TimedOut;
+                    deadline = Some(hit);
                     break;
                 }
                 Ok(StreamEnd::Rejected(acc)) => {
@@ -1100,7 +1170,7 @@ impl AgentLoop {
                 .await;
             }
 
-            let (outcomes, flow) = self.run_tools(&calls, handles).await;
+            let (outcomes, flow) = self.run_tools(&calls, handles, &clock).await;
             self.note_writes(&mut writes, &calls, &outcomes);
             for (call, outcome) in calls.iter().zip(&outcomes) {
                 self.emit_legacy(LoopEvent::Tool {
@@ -1131,6 +1201,12 @@ impl AgentLoop {
                     )
                     .await;
                     reason = StopReason::Aborted;
+                    break;
+                }
+                Flow::TimedOut(hit) => {
+                    self.time_out(history, handles, turn, hit).await;
+                    reason = StopReason::TimedOut;
+                    deadline = Some(hit);
                     break;
                 }
                 Flow::Continue => {}
@@ -1216,6 +1292,7 @@ impl AgentLoop {
             messages: history.clone(),
             finish_reason,
             verdict,
+            deadline,
         })
     }
 
@@ -1287,13 +1364,17 @@ impl AgentLoop {
         req: &CompletionRequest,
         handles: &RunHandles,
         markers: &mut Vec<Marker>,
+        clock: &DeadlineClock,
     ) -> Result<StreamEnd, CosmosError> {
         let mut acc = StreamAccumulator::new();
         let cancel = &handles.cancel;
+        // `idle` counts from the request, then from each chunk.
+        let mut last_activity = tokio::time::Instant::now();
 
         let opened = tokio::select! {
             biased;
             _ = cancel.cancelled() => return Ok(StreamEnd::Cancelled(acc)),
+            hit = clock.wait(Some(last_activity)) => return Ok(StreamEnd::TimedOut(acc, hit)),
             opened = client.stream(req) => opened,
         };
         let mut stream = match opened {
@@ -1311,8 +1392,10 @@ impl AgentLoop {
             let item = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Ok(StreamEnd::Cancelled(acc)),
+                hit = clock.wait(Some(last_activity)) => return Ok(StreamEnd::TimedOut(acc, hit)),
                 item = stream.next() => item,
             };
+            last_activity = tokio::time::Instant::now();
             let chunk = match item {
                 None => return Ok(StreamEnd::Done(acc)),
                 Some(Err(CosmosError::Cancelled)) => return Ok(StreamEnd::Cancelled(acc)),
@@ -1403,14 +1486,18 @@ impl AgentLoop {
         &self,
         calls: &[ToolCall],
         handles: &RunHandles,
+        clock: &DeadlineClock,
     ) -> (Vec<ToolOutcome>, Flow) {
         let mut outcomes: Vec<Option<ToolOutcome>> = vec![None; calls.len()];
+        // Cancelled on an interrupt (through the parent) or a deadline.
+        let tools_cancel = handles.cancel.child_token();
         let mut approved = Vec::new();
         let mut flow = Flow::Continue;
 
         for (i, call) in calls.iter().enumerate() {
             let skipped = match flow {
                 Flow::Interrupted => Some(ToolOutcome::interrupted()),
+                Flow::TimedOut(_) => Some(ToolOutcome::error(TIMED_OUT_TEXT)),
                 Flow::Aborted => Some(ToolOutcome::error(
                     "Not run: the user aborted this turn at an earlier tool call.",
                 )),
@@ -1430,7 +1517,7 @@ impl AgentLoop {
                 continue;
             };
 
-            match self.gate(tool, call, handles).await {
+            match self.gate(tool, call, handles, clock).await {
                 Gate::Run => approved.push(i),
                 Gate::Denied(outcome) => record(handles, &mut outcomes, calls, i, outcome).await,
                 Gate::Abort => {
@@ -1442,6 +1529,11 @@ impl AgentLoop {
                     flow = Flow::Interrupted;
                     record(handles, &mut outcomes, calls, i, ToolOutcome::interrupted()).await;
                 }
+                Gate::TimedOut(hit) => {
+                    flow = Flow::TimedOut(hit);
+                    let outcome = ToolOutcome::error(TIMED_OUT_TEXT);
+                    record(handles, &mut outcomes, calls, i, outcome).await;
+                }
             }
         }
 
@@ -1452,7 +1544,12 @@ impl AgentLoop {
             let mut runs: Vec<futures_util::future::BoxFuture<'_, (usize, ToolOutcome)>> =
                 Vec::with_capacity(approved.len());
             for &i in &approved {
-                runs.push(Box::pin(self.run_call(i, &calls[i], handles)));
+                runs.push(Box::pin(self.run_call(
+                    i,
+                    &calls[i],
+                    handles,
+                    &tools_cancel,
+                )));
             }
             let mut running = stream::iter(runs).buffer_unordered(8);
 
@@ -1472,6 +1569,12 @@ impl AgentLoop {
                         flow = Flow::Interrupted;
                         grace.as_mut().reset(tokio::time::Instant::now() + self.cancel_grace);
                     }
+                    hit = clock.wait(None), if !interrupted => {
+                        interrupted = true;
+                        flow = Flow::TimedOut(hit);
+                        tools_cancel.cancel();
+                        grace.as_mut().reset(tokio::time::Instant::now() + self.cancel_grace);
+                    }
                     _ = &mut grace, if interrupted => break,
                 }
             }
@@ -1481,10 +1584,15 @@ impl AgentLoop {
             }
         }
 
-        // Anything still without a result was abandoned after an interrupt.
+        // Anything still without a result was abandoned after an interrupt
+        // or a deadline.
         for i in 0..calls.len() {
             if outcomes[i].is_none() {
-                record(handles, &mut outcomes, calls, i, ToolOutcome::interrupted()).await;
+                let outcome = match flow {
+                    Flow::TimedOut(_) => ToolOutcome::error(TIMED_OUT_TEXT),
+                    _ => ToolOutcome::interrupted(),
+                };
+                record(handles, &mut outcomes, calls, i, outcome).await;
             }
         }
 
@@ -1496,7 +1604,13 @@ impl AgentLoop {
     }
 
     /// Asks the approver about one call, unless a grant already covers it.
-    async fn gate(&self, tool: &ToolDefinition, call: &ToolCall, handles: &RunHandles) -> Gate {
+    async fn gate(
+        &self,
+        tool: &ToolDefinition,
+        call: &ToolCall,
+        handles: &RunHandles,
+        clock: &DeadlineClock,
+    ) -> Gate {
         let Some(approver) = &self.approver else {
             return Gate::Run;
         };
@@ -1527,21 +1641,25 @@ impl AgentLoop {
         set_status(handles, ThreadStatus::AwaitingApproval);
         let answer = tokio::select! {
             biased;
-            _ = handles.cancel.cancelled() => None,
-            decision = approver.check(&request) => Some(decision),
+            _ = handles.cancel.cancelled() => Err(None),
+            hit = clock.wait(None) => Err(Some(hit)),
+            decision = approver.check(&request) => Ok(decision),
         };
         set_status(handles, ThreadStatus::Running);
 
-        let Some(decision) = answer else {
-            emit(
-                handles,
-                AgentEvent::ApprovalResolved {
-                    call_id: call.id.clone(),
-                    decision: Decision::Abort,
-                },
-            )
-            .await;
-            return Gate::Interrupted;
+        let decision = match answer {
+            Ok(decision) => decision,
+            Err(hit) => {
+                emit(
+                    handles,
+                    AgentEvent::ApprovalResolved {
+                        call_id: call.id.clone(),
+                        decision: Decision::Abort,
+                    },
+                )
+                .await;
+                return hit.map_or(Gate::Interrupted, Gate::TimedOut);
+            }
         };
         emit(
             handles,
@@ -1575,6 +1693,7 @@ impl AgentLoop {
         index: usize,
         call: &ToolCall,
         handles: &RunHandles,
+        cancel: &CancellationToken,
     ) -> (usize, ToolOutcome) {
         let Some(tool) = self.registry.get(&call.name) else {
             return (
@@ -1593,7 +1712,7 @@ impl AgentLoop {
         let (progress_tx, mut progress_rx) = mpsc::channel::<String>(64);
         let ctx = ToolContext::new(
             call.id.clone(),
-            handles.cancel.child_token(),
+            cancel.child_token(),
             ProgressSink::new(progress_tx),
             self.session.clone(),
         );
@@ -1663,6 +1782,32 @@ impl AgentLoop {
             AgentEvent::TurnFinished {
                 turn,
                 stop: TurnStop::Interrupted,
+            },
+        )
+        .await;
+    }
+
+    /// Ends a run on a deadline: the event, a note for the model, and
+    /// `TurnFinished`.
+    async fn time_out(
+        &self,
+        history: &mut Vec<Message>,
+        handles: &RunHandles,
+        turn: u32,
+        hit: DeadlineHit,
+    ) {
+        emit(handles, AgentEvent::DeadlineReached { hit }).await;
+        let last_is_user = history
+            .last()
+            .is_some_and(|m| m.role == Role::User && !m.is_tool_result());
+        if self.interrupt_note && !last_is_user {
+            history.push(Message::user(format!("[Run stopped: {}]", hit.describe())));
+        }
+        emit(
+            handles,
+            AgentEvent::TurnFinished {
+                turn,
+                stop: TurnStop::TimedOut,
             },
         )
         .await;
@@ -2691,6 +2836,274 @@ mod tests {
         let (outcome, _) = run_collecting(&agent, &client).await;
         assert!(outcome.verdict.deliverable.unwrap().is_valid());
         assert!(outcome.verdict.completion.is_complete());
+    }
+
+    /// One scripted turn of a paced stream.
+    struct PacedTurn {
+        chunks: Vec<&'static str>,
+        gap_ms: u64,
+        /// Go silent after the chunks instead of finishing.
+        stall: bool,
+        call: Option<ToolCall>,
+    }
+
+    impl PacedTurn {
+        fn text(chunks: Vec<&'static str>, gap_ms: u64) -> Self {
+            Self {
+                chunks,
+                gap_ms,
+                stall: false,
+                call: None,
+            }
+        }
+    }
+
+    /// A completer that streams each turn's chunks `gap_ms` apart on the
+    /// tokio clock.
+    struct Paced {
+        turns: Mutex<Vec<PacedTurn>>,
+    }
+
+    impl Paced {
+        fn new(turns: Vec<PacedTurn>) -> Self {
+            Self {
+                turns: Mutex::new(turns.into_iter().rev().collect()),
+            }
+        }
+    }
+
+    impl Completer for Paced {
+        fn completion<'a>(
+            &'a self,
+            _req: &'a CompletionRequest,
+        ) -> BoxFuture<'a, Result<CompletionResponse, CosmosError>> {
+            Box::pin(async { Err(CosmosError::config("stream only")) })
+        }
+
+        fn stream<'a>(
+            &'a self,
+            _req: &'a CompletionRequest,
+        ) -> BoxFuture<'a, Result<CompletionStream, CosmosError>> {
+            let turn = self.turns.lock().unwrap().pop().expect("script exhausted");
+            Box::pin(async move {
+                let gap = Duration::from_millis(turn.gap_ms);
+                let mut chunks: Vec<StreamChunk> =
+                    turn.chunks.iter().map(|t| StreamChunk::text(*t)).collect();
+                if !turn.stall {
+                    let mut last = StreamChunk {
+                        finish_reason: Some(
+                            if turn.call.is_some() {
+                                "tool_calls"
+                            } else {
+                                "stop"
+                            }
+                            .into(),
+                        ),
+                        ..StreamChunk::default()
+                    };
+                    if let Some(call) = &turn.call {
+                        last.tool_calls = vec![ToolCallDelta {
+                            index: 0,
+                            id: Some(call.id.clone()),
+                            name: Some(call.name.clone()),
+                            arguments: Some(call.input.to_string()),
+                        }];
+                    }
+                    chunks.push(last);
+                }
+                let paced = stream::iter(chunks).then(move |c| async move {
+                    tokio::time::sleep(gap).await;
+                    Ok(c)
+                });
+                let out: CompletionStream = if turn.stall {
+                    Box::pin(paced.chain(stream::pending()))
+                } else {
+                    Box::pin(paced)
+                };
+                Ok(out)
+            })
+        }
+    }
+
+    fn sleepy_registry(secs: u64) -> Registry {
+        let mut registry = echo_registry();
+        registry.register(ToolDefinition::new("sleep").async_handler(move |_| {
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                Ok(json!("slept"))
+            })
+        }));
+        registry
+    }
+
+    async fn run_paced(agent: &AgentLoop, client: &Paced) -> (RunOutcome, Vec<AgentEvent>) {
+        let (tx, mut rx) = event_channel(1024);
+        let mut history = vec![Message::user("hi")];
+        let handles = RunHandles::new().events(tx);
+        let outcome = agent
+            .run_with(client, &mut history, &handles)
+            .await
+            .unwrap();
+        drop(handles);
+        let mut events = Vec::new();
+        while let Some(e) = rx.recv().await {
+            events.push(e);
+        }
+        (outcome, events)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_fires_on_a_stream_that_stalls_after_three_chunks() {
+        let client = Paced::new(vec![PacedTurn {
+            stall: true,
+            ..PacedTurn::text(vec!["one ", "two ", "three"], 100)
+        }]);
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_deadlines(Deadlines::new().idle(Duration::from_secs(1)));
+        let started = tokio::time::Instant::now();
+        let (outcome, events) = run_paced(&agent, &client).await;
+
+        assert_eq!(outcome.reason, StopReason::TimedOut);
+        let hit = outcome.deadline.unwrap();
+        assert_eq!(hit.kind, crate::DeadlineKind::Idle);
+        // Three chunks 100 ms apart, then one silent second.
+        assert_eq!(started.elapsed(), Duration::from_millis(1_300));
+        // The best so far, labelled honestly.
+        assert_eq!(outcome.text, "one two three");
+        assert_eq!(
+            outcome.verdict.completion,
+            Completion::NoSignal {
+                stop: StopReason::TimedOut
+            }
+        );
+        validate_history(&outcome.messages).unwrap();
+        assert!(outcome
+            .messages
+            .last()
+            .unwrap()
+            .text()
+            .contains("Run stopped"));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::DeadlineReached { .. })));
+        let failure = crate::classify_run(&events, None);
+        assert_eq!(failure.code, "stop.timed_out");
+        assert_eq!(failure.category, cosmos_llm::FailureCategory::LimitReached);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_does_not_fire_on_a_slow_steady_stream() {
+        // 20 chunks, 500 ms apart: ten seconds in all, never a quiet second.
+        let chunks = vec!["x"; 20];
+        let client = Paced::new(vec![PacedTurn::text(chunks, 500)]);
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_deadlines(Deadlines::new().idle(Duration::from_secs(1)));
+        let (outcome, _) = run_paced(&agent, &client).await;
+        assert_eq!(outcome.reason, StopReason::Finished);
+        assert_eq!(outcome.text, "x".repeat(20));
+        assert!(outcome.deadline.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_total_deadline_cuts_a_slow_tool_and_closes_the_history() {
+        let call = call("s1", "sleep", json!({}));
+        let client = Paced::new(vec![
+            PacedTurn {
+                call: Some(call),
+                ..PacedTurn::text(vec!["Sleeping."], 100)
+            },
+            PacedTurn::text(vec!["never"], 100),
+        ]);
+        let agent = AgentLoop::new(sleepy_registry(60))
+            .with_model("m")
+            .with_cancel_grace(Duration::from_millis(100))
+            .with_deadlines(Deadlines::new().total(Duration::from_secs(3)));
+        let started = tokio::time::Instant::now();
+        let (outcome, events) = run_paced(&agent, &client).await;
+
+        assert_eq!(outcome.reason, StopReason::TimedOut);
+        assert_eq!(outcome.deadline.unwrap().kind, crate::DeadlineKind::Total);
+        // The deadline, then the grace period.
+        assert_eq!(started.elapsed(), Duration::from_millis(3_100));
+        let result = outcome
+            .messages
+            .iter()
+            .find(|m| m.is_tool_result())
+            .unwrap();
+        assert_eq!(result.text(), TIMED_OUT_TEXT);
+        validate_history(&outcome.messages).unwrap();
+        assert_eq!(outcome.text, "Sleeping.");
+        assert!(events.iter().any(|e| matches!(
+            e,
+            AgentEvent::TurnFinished {
+                stop: TurnStop::TimedOut,
+                ..
+            }
+        )));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_per_step_deadline_is_re_armed_each_turn() {
+        let call = call("e1", "echo", json!({"value": "v"}));
+        let turns = || {
+            vec![
+                PacedTurn {
+                    call: Some(call.clone()),
+                    ..PacedTurn::text(vec!["a", "b"], 1_000)
+                },
+                PacedTurn::text(vec!["c", "d"], 1_000),
+            ]
+        };
+        // Each step takes 3 s (two chunks and the finish, 1 s apart).
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_deadlines(Deadlines::new().per_step(Duration::from_millis(3_500)));
+        let (outcome, _) = run_paced(&agent, &Paced::new(turns())).await;
+        assert_eq!(outcome.reason, StopReason::Finished);
+
+        // A total of five seconds cuts the second step short.
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_deadlines(
+                Deadlines::new()
+                    .per_step(Duration::from_millis(3_500))
+                    .total(Duration::from_secs(5)),
+            );
+        let (outcome, _) = run_paced(&agent, &Paced::new(turns())).await;
+        assert_eq!(outcome.reason, StopReason::TimedOut);
+        assert_eq!(outcome.deadline.unwrap().kind, crate::DeadlineKind::Total);
+        assert_eq!(outcome.text, "c");
+        validate_history(&outcome.messages).unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_deadline_ends_an_approval_wait() {
+        struct Never;
+        impl Approver for Never {
+            fn check<'a>(&'a self, _req: &'a ApprovalRequest) -> BoxFuture<'a, Decision> {
+                Box::pin(std::future::pending())
+            }
+        }
+        let client = Paced::new(vec![PacedTurn {
+            call: Some(call("e1", "echo", json!({"value": "v"}))),
+            ..PacedTurn::text(vec![], 10)
+        }]);
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_approver(Arc::new(Never))
+            .with_deadlines(Deadlines::new().total(Duration::from_secs(2)));
+        let (outcome, events) = run_paced(&agent, &client).await;
+        assert_eq!(outcome.reason, StopReason::TimedOut);
+        validate_history(&outcome.messages).unwrap();
+        assert!(events.iter().any(|e| matches!(
+            e,
+            AgentEvent::ApprovalResolved {
+                decision: Decision::Abort,
+                ..
+            }
+        )));
     }
 }
 

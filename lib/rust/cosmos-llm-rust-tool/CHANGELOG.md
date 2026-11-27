@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Deadlines and best so far
+
+- `deadline::Deadlines { total_ms, per_step_ms, idle_ms }`, data.
+  `AgentLoop::with_deadlines` races every model read, approval wait and
+  tool call against them: `per_step` is re-armed at each model turn, and
+  `idle` is reset by every streamed chunk, so it bounds silence, not
+  runtime. A deadline stops the run like an interrupt (streamed text kept,
+  tool tokens cancelled with the grace period, calls left open get
+  `TIMED_OUT_TEXT`, a note for the model) and returns `Ok` with
+  `StopReason::TimedOut`, `TurnStop::TimedOut`, `AgentEvent::DeadlineReached`
+  and `RunOutcome::deadline`. The completion verdict is
+  `no_signal { stop: timed_out }`, and `classify_run` reads it as
+  `limit_reached` (code `stop.timed_out`), so the retry driver leaves it.
+- `run_rounds` races round-by-round candidate producers (best-of-n, refine,
+  critique) against the same deadlines and a cancellation token, and
+  returns `RoundsOutcome { status, best, rounds, deadline }` with
+  `completed`, `timed_out` or `interrupted` instead of raising.
+  `BestSoFar` keeps the highest-scoring `Candidate`, the earlier on a tie.
+
 ### Completion verdicts and output contracts
 
 - `completion::Completion` (`done`, `done_authenticated`, `truncated`,

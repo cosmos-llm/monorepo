@@ -12,12 +12,18 @@ use serde_json::Value;
 use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
 use crate::completion::RunVerdict;
+use crate::deadline::DeadlineHit;
 use crate::loop_guard::LoopDetection;
 use crate::run_retry::RetryDecision;
 use crate::timeline::RunTimeline;
 
 /// Text shown to the model for a call that was cut short by an interrupt.
 pub const INTERRUPTED_TEXT: &str = "Interrupted by user";
+
+/// Text shown to the model for a call that a run deadline cut short.
+pub const TIMED_OUT_TEXT: &str =
+    "Stopped: the run's time limit passed before this call finished. It may or may not have \
+taken effect.";
 
 /// What a tool call produced.
 ///
@@ -159,6 +165,8 @@ pub enum TurnStop {
     /// A stream filter rejected the model's output, such as a fabricated
     /// `## user` line; see [`AgentEvent::StreamWarning`].
     OutputRejected,
+    /// A run deadline passed; see [`AgentEvent::DeadlineReached`].
+    TimedOut,
 }
 
 /// One thing that happened during a run, in order.
@@ -322,6 +330,13 @@ pub enum AgentEvent {
     Marker {
         /// The marker.
         marker: Marker,
+    },
+    /// A run deadline passed ([`AgentLoop::with_deadlines`](crate::AgentLoop::with_deadlines)).
+    /// The run stops like an interrupt; a `TurnFinished` with
+    /// [`TurnStop::TimedOut`] follows.
+    DeadlineReached {
+        /// Which deadline.
+        hit: DeadlineHit,
     },
     /// A turn ended.
     TurnFinished {

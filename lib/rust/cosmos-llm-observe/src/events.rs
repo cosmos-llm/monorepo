@@ -141,7 +141,9 @@ impl EventRedactor {
             | AgentEvent::Timeline { .. }
             // The detail is the filter's own wording; the dropped text is
             // never on the event.
-            | AgentEvent::StreamWarning { .. } => {}
+            | AgentEvent::StreamWarning { .. }
+            // Which limit and its length: no content.
+            | AgentEvent::DeadlineReached { .. } => {}
             // Attribute values are the model's words, like a text delta.
             AgentEvent::Marker { marker } => {
                 for value in marker.attrs.values_mut() {

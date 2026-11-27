@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `exec` reports a run stopped by a deadline as `ExecStop::TimedOut`, exit
+  code `2`, with the best text so far as its result.
+
 - `exec` exits `3` (`ExecStop::Incomplete`) when the model finished but its
   reply was cut off for length or the output contract failed, and
   `ExecResult` carries the run's `verdict`. `--allow-incomplete`
