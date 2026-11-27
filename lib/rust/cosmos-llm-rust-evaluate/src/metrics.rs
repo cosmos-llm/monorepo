@@ -1,8 +1,8 @@
 //! Ready-made metrics.
 //!
 //! Each builder returns a metric bound to the field it scores. The five
-//! answer-comparison and grounding metrics, and [`lint`], are also
-//! registered by name with
+//! answer-comparison and grounding metrics, [`lint`], and the two critique
+//! readers are also registered by name with
 //! [`MetricPlugin`], so a CLI or config file can select them; the two
 //! combinators, [`all_of`] and [`average`], take other metrics and are only
 //! available from code.
@@ -519,6 +519,95 @@ fn build_lint(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError>
     )))
 }
 
+/// Reads a recorded critique run. See [`critique_composite`] and
+/// [`critique_no_blockers`].
+pub struct Critique {
+    field: String,
+    gate: bool,
+}
+
+/// The chosen round's composite as a fraction of the panel's scale, read
+/// from a [`CritiqueReport`](crate::panel::CritiqueReport) the program put
+/// in `field`.
+///
+/// A failed run, or a chosen round no judge scored, scores zero. Pair it
+/// with [`critique_no_blockers`] to gate a devset on "no blocking items"
+/// separately from the score. Registered as `critique_composite`.
+///
+/// # Errors
+///
+/// Scoring returns [`EvaluateError::Metric`] when the field does not hold a
+/// critique report.
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_evaluate::panel::{JudgeSpec, Judgment, Panel};
+/// use cosmos_llm_evaluate::{metrics, Metric};
+/// use cosmos_llm_example::Example;
+/// use serde_json::json;
+///
+/// let panel = Panel::new(vec![JudgeSpec::new("critic", 1.0)]);
+/// let round = panel.close_round(1, vec![Judgment::new("critic").score(9.0)]);
+/// let report = panel.conclude(vec![round], None);
+///
+/// let prediction = json!({ "critique": report }).as_object().unwrap().clone();
+/// let example = Example::default();
+/// assert_eq!(metrics::critique_composite("critique").score(&example, &prediction).unwrap(), 0.9);
+/// assert_eq!(metrics::critique_no_blockers("critique").score(&example, &prediction).unwrap(), 1.0);
+/// ```
+pub fn critique_composite(field: impl Into<String>) -> Critique {
+    Critique {
+        field: field.into(),
+        gate: false,
+    }
+}
+
+/// 1.0 when the chosen round of a recorded critique run has no must-fix
+/// items, else 0.0; a failed run scores zero. Registered as
+/// `critique_no_blockers`. See [`critique_composite`].
+pub fn critique_no_blockers(field: impl Into<String>) -> Critique {
+    Critique {
+        field: field.into(),
+        gate: true,
+    }
+}
+
+impl Metric for Critique {
+    fn score(&self, _example: &Example, prediction: &Values) -> Result<f64, EvaluateError> {
+        let Some(value) = present(prediction.get(&self.field)) else {
+            return Ok(0.0);
+        };
+        let report: crate::panel::CritiqueReport =
+            serde_json::from_value(value.clone()).map_err(|e| {
+                EvaluateError::Metric(format!(
+                    "field '{}' is not a critique report: {e}",
+                    self.field
+                ))
+            })?;
+        Ok(if self.gate {
+            match report.must_fix_count() {
+                Some(0) => 1.0,
+                _ => 0.0,
+            }
+        } else {
+            report
+                .composite()
+                .map_or(0.0, |c| (c / report.scale).clamp(0.0, 1.0))
+        })
+    }
+}
+
+fn build_critique_composite(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError> {
+    options.expect_only("critique_composite", &[])?;
+    Ok(Box::new(critique_composite(options.field.clone())))
+}
+
+fn build_critique_no_blockers(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError> {
+    options.expect_only("critique_no_blockers", &[])?;
+    Ok(Box::new(critique_no_blockers(options.field.clone())))
+}
+
 fn build_exact_match(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError> {
     options.expect_only("exact_match", &["normalize"])?;
     Ok(Box::new(exact_match(
@@ -594,6 +683,22 @@ cosmos_llm_registry::inventory::submit! {
         meta: meta!("lint").builtin()
             .summary("1 - weighted lint findings, or a no-P0 gate (params: gate, rules)"),
         build: build_lint,
+    }
+}
+
+cosmos_llm_registry::inventory::submit! {
+    MetricPlugin {
+        meta: meta!("critique_composite").builtin()
+            .summary("Chosen round's composite / scale, from a recorded critique run"),
+        build: build_critique_composite,
+    }
+}
+
+cosmos_llm_registry::inventory::submit! {
+    MetricPlugin {
+        meta: meta!("critique_no_blockers").builtin()
+            .summary("1.0 when a recorded critique run's chosen round has no must-fix items"),
+        build: build_critique_no_blockers,
     }
 }
 

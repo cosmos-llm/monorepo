@@ -78,6 +78,17 @@ so a fully cached prediction reports `None`, which means "nothing spent", not
   `meta` gains `refine_rounds`, `refine_clean` and `refine_findings`. No judge
   model is involved, so a repair costs one call.
 
+- **`Critique::new(author, panel, field)`** with `.judge(role, module)` per
+  seat: each round runs the author, then every judge at once, and lets a
+  `cosmos_llm_evaluate::panel::Panel` decide. A blocker or a low composite
+  sends the must-fix list and notes back to the author as `feedback`, up to
+  the panel's `max_rounds`, then its fallback applies. A judge reply that is
+  truncated, refused, or fails is not a verdict: the judge is left out and
+  the composite re-normalized. `judge_signature()` is the judge contract.
+  For a model that plays the whole panel in one tagged reply,
+  `critique::parse_transcript` reads it with the streaming tagged parser and
+  re-scores every round on the host.
+
 Anything implementing `Module` (inputs and `CallOptions` in, a `Prediction`
 out) nests inside the others. `CallOptions` passed to an outer module are
 layered over each inner module's defaults, which is how `BestOfN` raises the

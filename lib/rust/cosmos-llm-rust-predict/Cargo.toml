@@ -40,6 +40,8 @@ clap = { version = ">=4.5, <4.6", features = ["derive"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 
 [dev-dependencies]
+# For the trongo golden-file helpers only.
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", features = ["trongo"] }
 cosmos-llm = { path = "../cosmos-llm-rust", features = ["mock"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 tokio-test = "0.4"

@@ -192,6 +192,8 @@ fn plugins_lists_the_builtin_metrics() {
         names,
         [
             "contains",
+            "critique_composite",
+            "critique_no_blockers",
             "exact_match",
             "f1",
             "grounded",

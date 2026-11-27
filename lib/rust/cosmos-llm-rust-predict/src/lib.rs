@@ -8,8 +8,9 @@
 //! [`LanguageModel`] answers, and the adapter parses the reply into typed
 //! values. [`Predict::chain_of_thought`] adds a reasoning field ahead of the
 //! answer, [`BestOfN`] samples any [`Module`] several times and keeps the
-//! best draw, and [`Refine`] re-runs one with lint findings as feedback until
-//! no blocking finding is left.
+//! best draw, [`Refine`] re-runs one with lint findings as feedback until
+//! no blocking finding is left, and [`Critique`] revises one until a weighted
+//! judge panel ships it.
 //!
 //! ## Quick start
 //!
@@ -60,6 +61,7 @@
 #![warn(missing_docs)]
 
 mod best_of_n;
+pub mod critique;
 mod error;
 mod model;
 mod module;
@@ -72,6 +74,7 @@ pub mod strategy;
 pub mod cli;
 
 pub use best_of_n::{BestOfN, Reward, DEFAULT_TEMPERATURE};
+pub use critique::{Critique, CritiqueResult};
 pub use error::{BoxError, PredictError};
 pub use model::{
     backend, BackendOptions, BackendPlugin, CallOptions, Completion, LanguageModel, Usage,

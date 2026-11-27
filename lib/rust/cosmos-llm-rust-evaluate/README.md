@@ -112,6 +112,38 @@ commentary. `metrics::lint` scores the same findings as `1 - Σ weight`
 (P0 1.0, P1 0.25, P2 0.05), or as a gate on "no P0". `Refine` in
 `cosmos-llm-predict` is the loop that feeds the prompt back.
 
+## Judge panels
+
+`panel` is the data and arithmetic behind a critique loop; `Critique` in
+`cosmos-llm-predict` runs it.
+
+```rust
+use cosmos_llm_evaluate::panel::{Decision, JudgeSpec, Judgment, Panel};
+
+let panel = Panel::new(vec![
+    JudgeSpec::new("author", 0.0),   // heard, not scored
+    JudgeSpec::new("critic", 0.6),
+    JudgeSpec::new("copy", 0.4),
+]);
+let round = panel.close_round(1, vec![
+    Judgment::new("critic").score(9.0).must_fix(["Cite the benchmark."]),
+    Judgment::new("copy").score(8.0),
+]);
+assert_eq!(round.decision, Decision::Revise);   // 8.6, but a blocker is left
+```
+
+- The composite is re-normalized over the judges that scored, so a judge
+  whose call failed is left out rather than counted as zero.
+- A round ships only when the composite reaches the threshold (default 8 of
+  10) and no must-fix item is left. After `max_rounds` (default 3) the
+  fallback picks `ship_best` (ties to the later round), `ship_last`, or
+  `fail`.
+- A composite a model reports is recomputed; a difference over 0.01 is a
+  `composite_mismatch` warning. A judge whose must-fix list repeats another
+  judge's, ignoring case and whitespace, is a `weak_debate` warning.
+- `metrics::critique_composite` and `metrics::critique_no_blockers` score a
+  recorded `CritiqueReport`, separately.
+
 ## Adding or replacing a metric
 
 Metrics are registered by name through

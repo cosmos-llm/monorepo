@@ -1,0 +1,44 @@
+{
+  :v 1
+  :rounds [
+    {
+      :n 1
+      :judgments [
+        {:role "designer" :notes "Bold grid, one accent CTA."}
+        {
+          :role "critic"
+          :score 6.4
+          :dims {:contrast 7 :hierarchy 6}
+          :must_fix ["Darken the CTA to 4.5:1." "Use an 8px rhythm."]
+        }
+        {
+          :role "a11y"
+          :score 7
+          :must_fix ["darken the  CTA to 4.5:1."]
+        }
+        {:role "copy" :score 8}
+      ]
+      :composite 6.95
+      :must_fix_count 2
+      :decision "revise"
+      :warnings [
+        {:type "weak_debate" :role "a11y" :copies "critic"}
+      ]
+    }
+    {
+      :n 2
+      :judgments [
+        {:role "critic" :score 8.6}
+        {:role "brand" :score 8}
+        {:role "a11y" :score 9}
+        {:role "copy" :score 8.5}
+      ]
+      :composite 8.54
+      :must_fix_count 0
+      :decision "ship"
+    }
+  ]
+  :status {:type "converged"}
+  :chosen 2
+  :scale 10
+}

@@ -1,0 +1,54 @@
+Starting the critique run now.
+
+<CRITIQUE_RUN version="1" maxRounds="3" threshold="8.0" scale="10">
+
+  <ROUND n="1">
+    <PANELIST role="designer">
+      <NOTES>Round 1: a bold poster grid, oversized title, one accent CTA.</NOTES>
+      <ARTIFACT mime="text/html"><![CDATA[<h1>Infrastructure</h1><a class="cta">Request access</a>]]></ARTIFACT>
+    </PANELIST>
+
+    <PANELIST role="critic" score="6.4" must_fix="2">
+      <DIM name="hierarchy" score="6">CTA competes with the wordmark.</DIM>
+      <DIM name="contrast" score="14">Contrast is great, apparently.</DIM>
+      <MUST_FIX>Darken the CTA to at least 4.5:1.</MUST_FIX>
+      <MUST_FIX>Use an 8px vertical rhythm.</MUST_FIX>
+    </PANELIST>
+
+    <PANELIST role="intern" score="9">
+      <NOTES>Looks great to me!</NOTES>
+    </PANELIST>
+
+    <ROUND_END n="1" composite="6.26" must_fix="2" decision="continue">
+      <REASON>Composite 6.26 is below 8.0; continue.</REASON>
+    </ROUND_END>
+  </ROUND>
+
+  <ROUND n="2">
+    <PANELIST role="designer">
+      <ARTIFACT mime="text/html"><![CDATA[<h1>Infrastructure</h1><a class="cta dark">Request access</a>]]></ARTIFACT>
+    </PANELIST>
+    <PANELIST role="critic" score="8.6" must_fix="0">
+      <DIM name="contrast" score="9">CTA now passes AA.</DIM>
+    </PANELIST>
+    <PANELIST role="copy" score="8">
+      <NOTES>Headline is tight.</NOTES>
+    </PANELIST>
+    <ROUND_END n="2" composite="8.6" must_fix="0" decision="ship">
+      <REASON>Threshold met.</REASON>
+    </ROUND_END>
+  </ROUND>
+
+  <ROUND n="1">
+    <PANELIST role="critic" score="1">
+      <MUST_FIX>A late round-1 event that must not count.</MUST_FIX>
+    </PANELIST>
+    <ROUND_END n="1" composite="1" decision="continue"></ROUND_END>
+  </ROUND>
+
+  <SHIP round="2" composite="8.4" status="shipped">
+    <ARTIFACT mime="text/html"><![CDATA[<h1>Infrastructure</h1><script>const s = "</ARTIFACT></SHIP>";</script>]]></ARTIFACT>
+    <SUMMARY>Moved the wordmark, fixed contrast.</SUMMARY>
+  </SHIP>
+
+</CRITIQUE_RUN>

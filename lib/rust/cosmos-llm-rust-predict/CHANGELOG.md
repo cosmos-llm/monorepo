@@ -13,6 +13,19 @@
 
 ### Added
 
+- `Critique`, which runs an author module and a panel of judge modules
+  (concurrently) each round, feeds must-fix items back as the next round's
+  `feedback`, and stops when the `cosmos_llm_evaluate::panel::Panel` ships a
+  draft or its rounds run out. A judge whose call is truncated, refused, or
+  fails gives no verdict and is left out of the composite. As a `Module` it
+  returns the chosen draft with the report in `meta.critique`, or the new
+  `PredictError::NotConverged`. `judge_signature` is a ready-made judge
+  signature.
+- `critique::critique_grammar`, `parse_transcript` and `lower_transcript`:
+  the host side of a one-call critique reply, read with the streaming tagged
+  parser and re-scored with the panel. Claimed composites are checked, a
+  repeated round is ignored, and a ship claim for a round that never closed
+  is dropped.
 - `Refine`, which re-runs a module with lint findings from
   `cosmos-llm-evaluate` as feedback until no P0 finding is left, and
   `repair_inputs`, which adds the optional `feedback` and `draft` inputs it
