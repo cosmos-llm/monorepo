@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+- Added instrumentation events and a logger (`Cosmos::Llm::Instrumentation`).
+  `Cosmos::Llm.subscribe(pattern) { |event| }` receives `request` (one per client
+  call, retries included), `usage`, `retry_decided` (one per failed HTTP attempt),
+  `tool_call` (each tool a `Chat` runs) and `chat` (each `Chat#complete`). Events
+  sent inside a chat carry `chat_id` and `turn` in their context. Each payload is
+  a data-only IR (`RequestEvent`, `UsageEvent`, `RetryEvent`, `ToolCallEvent`,
+  `ChatEvent`, plus `PromptDigestEvent`, which is reserved for the context gem)
+  with `to_h`/`from_h`, and holds metadata only: counts, sizes, statuses,
+  durations, and error class names, never content or error messages. The
+  default instrumenter is a built-in `Bus`, or `ActiveSupport::Notifications`
+  (`request.cosmos_llm`, ...) when it is loaded. `Cosmos::Llm.instrumenter=`
+  replaces it.
+- Added `config.logger`, `config.log_level` (default `:info`) and
+  `config.log_bodies` (default off). The logger writes one metadata line per
+  event. `log_bodies` adds request and response bodies at `debug`, with every
+  credential from the request's headers and query string scrubbed wherever it
+  appears. When `cosmos-llm-observe` is loaded, the bodies also pass through
+  its `Redactor`.
+- `Transport::Retrier#on_attempt=` takes a callback for each failed attempt.
+
 - Added the model registry. `Cosmos::Llm::ModelInfo` mirrors the Rust `ModelInfo` (context
   window, input and output caps, tool, image, reasoning, prompt-cache and structured-output
   flags, modalities, reasoning options, pricing) and `Cosmos::Llm.model_registry` holds about

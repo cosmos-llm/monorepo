@@ -324,6 +324,65 @@ Cosmos::Llm::Egress::Policy.from_h(
 The routes are `completion`, `stream`, `models` and `embedding`. `embedding`
 is Ruby-only for now, since the Rust client has no embeddings call.
 
+### Instrumentation and Logging
+
+The client sends an event for every request, failed HTTP attempt, tool call
+and chat turn. Subscribe to them by name, by a `Regexp`, or to all of them:
+
+```ruby
+Cosmos::Llm.subscribe('usage') { |event| meter.add(event.payload.usage.total_tokens) }
+handle = Cosmos::Llm.subscribe { |event| puts event.to_json }
+Cosmos::Llm.unsubscribe(handle)
+```
+
+| Event | Sent | Payload fields |
+|---|---|---|
+| `request` | after each `completion`, `chat`, `stream`, `reply` or `embed` (retries included) | `operation`, `provider`, `model`, `stream`, `messages` and `tools` (counts), `status` (`:ok`/`:error`), `error` (class name), `finish_reason`, `duration_ms` |
+| `usage` | after a `request` whose reply reports usage | `provider`, `model`, `usage` (a `Usage`) |
+| `retry_decided` | after each failed HTTP attempt | `host`, `attempt`, `error` (status or class name), `decision` (`:retry`/`:stop`), `delay_ms`, `honored_retry_after`, `stopped_because` |
+| `tool_call` | after a `Chat` runs a tool | `call_id`, `name`, `status`, `error`, `input_bytes`, `output_bytes`, `duration_ms` |
+| `chat` | after `Chat#ask` / `#complete` | `chat_id`, `provider`, `model`, `steps`, `stop` (`:done`/`:tool_calls`), `status`, `error`, `duration_ms` |
+
+Each subscriber gets an `Instrumentation::Event` with `name`, `timestamp_ms`,
+`context` and `payload`, a data-only IR. Events sent inside a `Chat` carry
+`chat_id` and `turn` in `context`. `event.to_h` / `Event.from_h` give a
+versioned JSON shape.
+
+**Events carry no content.** They hold no messages, tool inputs or results,
+error messages, headers, or URLs beyond the host. Tool names are sent as you
+registered them; before exporting events outside the process, map them
+through `Cosmos::Llm::Observe::PayloadPolicy#safe_tool_name`
+(`cosmos-llm-observe`).
+
+When `ActiveSupport::Notifications` is loaded, the default instrumenter sends
+through it as `request.cosmos_llm`, `usage.cosmos_llm`, and so on, with the
+payload fields as a symbol-keyed hash. You can also set
+`Cosmos::Llm.instrumenter = ...` to any object with `publish(event)`,
+`subscribe(pattern, &block)` and `unsubscribe(handle)`. Subscribers run
+synchronously. A subscriber that raises is reported (by class only) and
+neither stops the request nor the other subscribers.
+
+To log the same events, one line each:
+
+```ruby
+Cosmos::Llm.configure do |config|
+  config.logger = Logger.new($stderr)
+  config.log_level = :debug   # :info by default: requests and chats; :debug adds usage and tool calls
+  config.log_bodies = true    # off by default
+end
+# I, ... cosmos-llm request operation=completion provider=openai model=gpt-4o stream=false messages=1 status=ok duration_ms=412
+```
+
+`log_bodies` also logs request and response bodies at `debug`. Those hold
+the conversation, so it is off by default. Credentials are scrubbed first.
+Every credential value from the request's headers (`Authorization`,
+`x-api-key`, ...) and its query string is replaced wherever it appears,
+including in an error message that echoes the key. The value of any JSON
+key such as `api_key` or `password` is replaced too. Headers are never
+logged. When `cosmos-llm-observe` is loaded, the bodies also pass through
+its `Redactor`, which catches secret shapes, emails and card numbers.
+Streamed responses log only their status.
+
 ## API Reference
 
 ### Client Methods
