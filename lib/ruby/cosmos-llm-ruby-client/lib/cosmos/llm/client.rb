@@ -10,6 +10,7 @@
 require 'zeitwerk'
 require 'cosmos/llm/wire'
 require 'cosmos/llm/providers'
+require 'cosmos/llm/egress'
 
 module Cosmos
   module Llm
@@ -27,6 +28,10 @@ module Cosmos
       # @return [String, nil] The default model to use for requests
       attr_accessor :model
 
+      # @return [Cosmos::Llm::Egress::Policy] checked before every request;
+      #   allows everything unless set
+      attr_reader :egress_policy
+
       # Initializes a new LLM client for the specified provider
       #
       # @param provider_name [Symbol, String, nil] The name of the LLM provider (e.g., :openai, :anthropic), or nil for deferred initialization
@@ -34,6 +39,8 @@ module Cosmos
       # @option options [String] :model The default model to use for requests
       # @option options [String] 'model' Alternative string key for model
       # @option options [String] :api_key API key for authentication (provider-specific)
+      # @option options [Cosmos::Llm::Egress::Policy, Hash] :egress_policy checked before
+      #   every request (see {#with_egress_policy}); not passed to the provider
       # @raise [ArgumentError] If options is not a Hash
       # @raise [NameError] If the provider class cannot be found
       # @example Initialize with OpenAI provider
@@ -50,6 +57,7 @@ module Cosmos
         end
 
         @model = options.delete('model') || options.delete(:model) if options.key?('model') || options.key?(:model)
+        @egress_policy = take_egress_policy(options)
         @provider_options = options
 
         if provider_name && !provider_name.to_s.strip.empty?
@@ -156,7 +164,9 @@ module Cosmos
                 "Example: client.completion(messages: [{ role: 'user', content: 'Hello' }])"
         end
 
-        @provider.completion(process_params(params))
+        params = process_params(params)
+        check_egress!(:completion, params)
+        @provider.completion(params)
       end
 
       # Performs a chat completion request (alias for completion)
@@ -179,7 +189,9 @@ module Cosmos
                 "Example: client.chat(messages: [{ role: 'user', content: 'Hello' }])"
         end
 
-        @provider.completion(process_params(params))
+        params = process_params(params)
+        check_egress!(:completion, params)
+        @provider.completion(params)
       end
 
       # Performs an embedding request
@@ -206,7 +218,9 @@ module Cosmos
                 "Example: client.embed(model: 'text-embedding-ada-002', input: 'Hello')"
         end
 
-        @provider.embedding(**process_params(params))
+        params = process_params(params)
+        check_egress!(:embedding, params)
+        @provider.embedding(**params)
       rescue NotImplementedError
         provider_name = @provider.class.name.split('::').last
         raise NotImplementedError,
@@ -248,7 +262,9 @@ module Cosmos
                 "Example: client.stream(messages: [...]) { |chunk| print chunk }"
         end
 
-        @provider.stream(process_params(params), &block)
+        params = process_params(params)
+        check_egress!(:stream, params)
+        @provider.stream(params, &block)
       rescue NotImplementedError
         provider_name = @provider.class.name.split('::').last
         raise NotImplementedError,
@@ -285,6 +301,35 @@ module Cosmos
 
         provider_class = Cosmos::Llm::Providers.provider_class_for(provider_name)
         @provider = provider_class.new(**(@provider_options || {}))
+        self
+      end
+
+      # Lists the provider's models, after checking the egress policy.
+      #
+      # @return [Array<String>] model ids
+      # @raise [Cosmos::Llm::Egress::DeniedError] when the policy denies the +models+ route
+      def models
+        ensure_provider!
+        Egress.check!(@egress_policy, @provider, :models, nil)
+        @provider.models
+      end
+
+      # Sets the egress policy checked before every request (fluent interface)
+      #
+      # The default allows everything. A denied request raises
+      # {Cosmos::Llm::Egress::DeniedError} and nothing is sent. The policy
+      # survives {#with_provider} and {#clone_with}, and is then checked
+      # against the new provider's base URL.
+      #
+      # @param policy [Cosmos::Llm::Egress::Policy, Hash, nil] nil restores the default
+      # @return [Client] Returns self for method chaining
+      # @example Allow one endpoint and one model
+      #   policy = Cosmos::Llm::Egress::Policy.allowlist
+      #                                        .allow_base_url('https://api.openai.com/v1')
+      #                                        .allow_model('gpt-4o')
+      #   client.with_egress_policy(policy)
+      def with_egress_policy(policy)
+        @egress_policy = Egress::Policy.coerce(policy)
         self
       end
 
@@ -406,7 +451,7 @@ module Cosmos
       #   gpt35_client = client.clone_with(model: 'gpt-3.5-turbo')
       def clone_with(**options)
         provider_name = @provider.class.name.split('::').last.downcase.to_sym
-        self.class.new(provider_name, options.merge(model: @model))
+        self.class.new(provider_name, { egress_policy: @egress_policy }.merge(options).merge(model: @model))
       end
 
       private
@@ -457,6 +502,23 @@ module Cosmos
         slug = @provider.class.respond_to?(:slug) ? @provider.class.slug : nil
         params.merge(messages: Cosmos::Llm::Wire::ChatCompletions.render(params[:messages], provider: slug,
                                                                                             model: params[:model]))
+      end
+
+      # Removes the +egress_policy+ option, so it is not passed to the provider.
+      #
+      # @param options [Hash]
+      # @return [Cosmos::Llm::Egress::Policy]
+      def take_egress_policy(options)
+        Egress::Policy.coerce(options.delete(:egress_policy) || options.delete('egress_policy'))
+      end
+
+      # Raises {Cosmos::Llm::Egress::DeniedError} unless the egress policy
+      # allows this request.
+      #
+      # @param route [Symbol]
+      # @param params [Hash] the processed request parameters
+      def check_egress!(route, params)
+        Egress.check!(@egress_policy, @provider, route, params[:model] || params['model'])
       end
 
       # Normalizes the pending routing preference to the hash the API expects

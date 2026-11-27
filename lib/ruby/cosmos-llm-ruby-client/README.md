@@ -207,6 +207,45 @@ client = Cosmos::Llm.new(
 )
 ```
 
+### Egress Policy
+
+An `Egress::Policy` limits where a client may send requests. The client checks
+it before every completion, chat, stream, embedding and model listing; a
+denied request raises `Cosmos::Llm::Egress::DeniedError` (with `provider` and
+a typed `reason`) and nothing is sent.
+
+```ruby
+policy = Cosmos::Llm::Egress::Policy.allowlist
+                                     .allow_base_url('https://api.openai.com/v1')
+                                     .allow_model('gpt-4o')
+                                     .deny_route(:models)
+
+client = Cosmos::Llm.new(:openai, model: 'gpt-4o', egress_policy: policy)
+# or: client.with_egress_policy(policy)
+```
+
+The mode is `enabled` (the default: everything allowed), `disabled` (nothing
+allowed) or `allowlist`. In allowlist mode a request must use a listed route,
+a listed base URL and, when it names one, a listed model; empty lists allow
+nothing. Base URLs are compared after stripping the fragment, query and
+trailing slashes, so `https://api.example.com/v1/?x=1#a` matches
+`https://api.example.com/v1`. The URL checked is the one the provider
+actually uses, so an overridden `base_url` is what has to be allowlisted; a
+provider whose URL cannot be told (Azure OpenAI) is denied in allowlist mode.
+
+The policy is plain data with the Rust client's JSON shape, so one file
+configures both:
+
+```ruby
+Cosmos::Llm::Egress::Policy.from_h(
+  'mode' => 'allowlist', 'base_urls' => ['https://api.openai.com/v1'],
+  'models' => ['gpt-4o'], 'deny_routes' => ['models']
+)
+```
+
+The routes are `completion`, `stream`, `models` and `embedding`. `embedding`
+is Ruby-only for now, since the Rust client has no embeddings call.
+
 ## API Reference
 
 ### Client Methods

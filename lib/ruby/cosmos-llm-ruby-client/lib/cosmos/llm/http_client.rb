@@ -23,6 +23,9 @@ module Cosmos
         end
       end
 
+      # @return [String] the URL this client was built with; {Egress} checks it
+      attr_reader :base_url
+
       def initialize(url:)
         @base_url = url
         @conn = Faraday.new(url: url) do |faraday|
