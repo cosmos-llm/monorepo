@@ -462,6 +462,10 @@ impl Provider for OpenRouterProvider {
         PROVIDER_NAME
     }
 
+    fn base_url(&self) -> Option<&str> {
+        Some(&self.base_url)
+    }
+
     fn models<'a>(
         &'a self,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, CosmosError>> + Send + 'a>> {

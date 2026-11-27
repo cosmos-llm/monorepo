@@ -227,6 +227,18 @@ pub enum CosmosError {
         limit: Option<u32>,
     },
 
+    /// The client's [`EgressPolicy`](crate::egress::EgressPolicy) refused the
+    /// request before anything was sent.
+    ///
+    /// Not retryable: the same request meets the same policy.
+    #[error("{provider} egress denied: {reason}")]
+    EgressDenied {
+        /// Provider the request was for.
+        provider: String,
+        /// Which check failed.
+        reason: crate::egress::EgressDenial,
+    },
+
     /// The caller cancelled the request through its
     /// [`CancellationToken`](crate::CancellationToken).
     ///
@@ -297,6 +309,7 @@ impl CosmosError {
             | Self::Streaming { .. }
             | Self::ContentFiltered { .. }
             | Self::ContextLength { .. }
+            | Self::EgressDenied { .. }
             | Self::Cancelled
             | Self::Json(_) => false,
         }
@@ -363,7 +376,8 @@ impl CosmosError {
             | Self::Network { provider, .. }
             | Self::Streaming { provider, .. }
             | Self::ContentFiltered { provider, .. }
-            | Self::ContextLength { provider, .. } => provider,
+            | Self::ContextLength { provider, .. }
+            | Self::EgressDenied { provider, .. } => provider,
 
             Self::UnsupportedProvider { name } => name,
             Self::Http(_) | Self::Json(_) | Self::Cancelled => SYSTEM,

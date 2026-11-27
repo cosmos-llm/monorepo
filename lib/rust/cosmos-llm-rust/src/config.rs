@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::env;
 
+use crate::egress::EgressPolicy;
 use crate::error::CosmosError;
 
 /// Per-provider settings: API key, default model, and arbitrary extra fields.
@@ -42,6 +43,7 @@ pub struct ProviderConfig {
 pub struct Config {
     pub(crate) default_provider: String,
     providers: HashMap<String, ProviderConfig>,
+    egress: EgressPolicy,
 }
 
 impl Default for Config {
@@ -63,6 +65,7 @@ impl Config {
         let mut cfg = Self {
             default_provider: "openai".into(),
             providers: HashMap::new(),
+            egress: EgressPolicy::default(),
         };
         cfg.load_from_env();
         cfg
@@ -97,6 +100,31 @@ impl Config {
     /// ```
     pub fn default_provider(&self) -> &str {
         &self.default_provider
+    }
+
+    /// Sets the [`EgressPolicy`] that [`Client::from_config`](crate::Client::from_config)
+    /// gives its client. Not read from the environment; the default allows
+    /// everything.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::egress::{EgressMode, EgressPolicy};
+    /// use cosmos_llm::{Client, Config};
+    ///
+    /// let mut config = Config::new();
+    /// config.set_api_key("openai", "sk-test");
+    /// config.set_egress_policy(EgressPolicy::disabled());
+    /// let client = Client::from_config(config, "openai").unwrap();
+    /// assert_eq!(client.egress_policy().mode, EgressMode::Disabled);
+    /// ```
+    pub fn set_egress_policy(&mut self, policy: EgressPolicy) {
+        self.egress = policy;
+    }
+
+    /// The [`EgressPolicy`] clients built from this config will check.
+    pub fn egress_policy(&self) -> &EgressPolicy {
+        &self.egress
     }
 
     /// Sets the API key for a provider.

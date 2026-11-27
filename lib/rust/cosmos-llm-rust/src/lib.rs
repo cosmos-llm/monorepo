@@ -114,11 +114,20 @@
 //! ```
 //!
 //! See the [`opencode`] module for details.
+//!
+//! ## Egress policy
+//!
+//! [`Client::with_egress_policy`] restricts where requests may go: an
+//! [`EgressPolicy`] can disable egress, or allow only listed base URLs and
+//! models. A denied request fails with [`CosmosError::EgressDenied`] before
+//! anything is sent. The default allows everything. See the [`egress`]
+//! module.
 
 pub mod cache;
 pub mod client;
 pub mod config;
 pub mod content;
+pub mod egress;
 pub mod error;
 pub mod model;
 pub mod opencode;
@@ -135,6 +144,7 @@ pub use cache::apply_default_cache_breakpoints;
 pub use client::Client;
 pub use config::Config;
 pub use content::{CacheHint, ContentBlock, ImageSource, Role};
+pub use egress::{EgressDenial, EgressMode, EgressPolicy, EgressRoute};
 pub use error::{CosmosError, SYSTEM};
 pub use model::{ModelInfo, Pricing};
 pub use providers::{resolve_with_base_url, CompletionStream};

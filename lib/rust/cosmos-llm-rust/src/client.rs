@@ -1,6 +1,7 @@
 use retry_policy::RetryPolicy;
 
 use crate::config::Config;
+use crate::egress::{EgressPolicy, EgressRoute};
 use crate::error::CosmosError;
 use std::future::Future;
 
@@ -43,6 +44,8 @@ pub struct Client {
     retry: Option<RetryPolicy>,
     /// Caller-supplied model descriptions, which win over every other source.
     overrides: Vec<ModelInfo>,
+    /// Checked before every request. Allows everything by default.
+    egress: EgressPolicy,
 }
 
 impl Client {
@@ -78,6 +81,7 @@ impl Client {
             default_model: model,
             retry: None,
             overrides: Vec::new(),
+            egress: config.egress_policy().clone(),
         })
     }
 
@@ -107,6 +111,7 @@ impl Client {
             default_model: None,
             retry: None,
             overrides: Vec::new(),
+            egress: EgressPolicy::default(),
         })
     }
 
@@ -137,6 +142,7 @@ impl Client {
             default_model: None,
             retry: None,
             overrides: Vec::new(),
+            egress: EgressPolicy::default(),
         }
     }
 
@@ -183,6 +189,7 @@ impl Client {
             default_model: None,
             retry: None,
             overrides: Vec::new(),
+            egress: EgressPolicy::default(),
         })
     }
 
@@ -281,6 +288,56 @@ impl Client {
     /// ```
     pub fn retry_policy(&self) -> Option<&RetryPolicy> {
         self.retry.as_ref()
+    }
+
+    /// Sets the [`EgressPolicy`] checked before every request (builder
+    /// pattern).
+    ///
+    /// The default allows everything. A denied request fails with
+    /// [`CosmosError::EgressDenied`] and nothing is sent. The policy survives
+    /// [`Client::with_provider`], and is then checked against the new
+    /// provider's base URL.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::egress::{EgressDenial, EgressPolicy};
+    /// use cosmos_llm::{Client, CosmosError};
+    ///
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new_with_base_url("openai", "sk-test", "https://proxy.internal/v1")
+    ///     .unwrap()
+    ///     .with_model("gpt-4o")
+    ///     .with_egress_policy(EgressPolicy::allowlist().allow_base_url("https://api.openai.com/v1"));
+    ///
+    /// match client.complete("hi").await.unwrap_err() {
+    ///     CosmosError::EgressDenied { reason, .. } => assert_eq!(
+    ///         reason,
+    ///         EgressDenial::BaseUrlNotAllowed { base_url: "https://proxy.internal/v1".into() },
+    ///     ),
+    ///     other => panic!("unexpected {other}"),
+    /// }
+    /// # })
+    /// ```
+    #[must_use]
+    pub fn with_egress_policy(mut self, policy: EgressPolicy) -> Self {
+        self.egress = policy;
+        self
+    }
+
+    /// The [`EgressPolicy`] this client checks before each request.
+    pub fn egress_policy(&self) -> &EgressPolicy {
+        &self.egress
+    }
+
+    /// Checks the egress policy for one request against the current provider.
+    fn check_egress(&self, route: EgressRoute, model: Option<&str>) -> Result<(), CosmosError> {
+        self.egress
+            .check(route, self.provider.base_url(), model)
+            .map_err(|reason| CosmosError::EgressDenied {
+                provider: self.provider.name().to_owned(),
+                reason,
+            })
     }
 
     /// Switches to a different provider, preserving the default model.
@@ -421,6 +478,7 @@ impl Client {
     ) -> Result<CompletionResponse, CosmosError> {
         self.fill_default_model(&mut req)?;
         self.check_reasoning(&req)?;
+        self.check_egress(EgressRoute::Completion, Some(&req.model))?;
 
         let token = req.cancel.clone();
         let attempts = async {
@@ -509,6 +567,7 @@ impl Client {
     ) -> Result<CompletionStream, CosmosError> {
         self.fill_default_model(&mut req)?;
         self.check_reasoning(&req)?;
+        self.check_egress(EgressRoute::Stream, Some(&req.model))?;
 
         let Some(token) = req.cancel.clone() else {
             return self.provider.stream_completion(&req).await;
@@ -679,6 +738,7 @@ impl Client {
     /// # })
     /// ```
     pub async fn models(&self) -> Result<Vec<String>, CosmosError> {
+        self.check_egress(EgressRoute::Models, None)?;
         self.provider.models().await
     }
 
@@ -749,7 +809,12 @@ impl Client {
         {
             return Ok(info.clone());
         }
-        match self.provider.models_info().await {
+        // A denied listing falls back to the table like any other failure.
+        let listed = match self.check_egress(EgressRoute::Models, None) {
+            Ok(()) => self.provider.models_info().await,
+            Err(e) => Err(e),
+        };
+        match listed {
             Ok(listed) => {
                 if let Some(mut info) = listed.into_iter().find(|m| m.id == id) {
                     if let Some(table) = &builtin {
@@ -773,6 +838,7 @@ impl Client {
     ///
     /// Returns any provider error on failure.
     pub async fn models_info(&self) -> Result<Vec<ModelInfo>, CosmosError> {
+        self.check_egress(EgressRoute::Models, None)?;
         let mut listed = self.provider.models_info().await?;
         for info in &mut listed {
             if let Some(table) = ModelInfo::builtin(&info.id) {

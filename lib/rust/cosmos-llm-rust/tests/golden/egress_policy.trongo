@@ -1,0 +1,6 @@
+{
+  :base_urls ["https://api.openai.com/v1" "https://api.anthropic.com/v1/"]
+  :deny_routes ["models"]
+  :mode "allowlist"
+  :models ["gpt-4o" "claude-opus-4-1"]
+}
