@@ -95,7 +95,11 @@ fn render_xml_filesystem(fs: &Filesystem, indent: usize) -> String {
     )];
 
     for file in &fs.files {
-        out.push(format!("{}  <file name=\"{}\">", pad, escape_xml(&file.name)));
+        out.push(format!(
+            "{}  <file name=\"{}\">",
+            pad,
+            escape_xml(&file.name)
+        ));
         if let Some(content) = &file.content {
             out.push(format!("{}    {}", pad, escape_xml(content)));
         }

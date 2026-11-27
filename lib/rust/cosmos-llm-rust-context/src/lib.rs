@@ -37,5 +37,8 @@ pub use instructions::{
     find_git_root, load_dir_instructions, load_instructions, FileOrigin, InstructionOptions,
     Instructions, LoadedFile,
 };
-pub use plan::{CacheHint, PromptBlock, PromptPlan, PromptSection, SectionKind, Stability};
+pub use plan::{
+    CacheHint, PlanError, Position, ProfilePredicate, PromptBlock, PromptPlan, PromptSection,
+    RunProfile, SectionKind, Stability,
+};
 pub use renderers::RenderFormat;

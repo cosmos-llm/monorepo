@@ -22,7 +22,7 @@ let response = client.complete(messages).await?;
 
 ### `cosmos-llm-context` — [cosmos-llm-rust-context](cosmos-llm-rust-context/)
 
-DSL for composing structured agentic contexts. Integrates with the virtual filesystem for sandboxed file content.
+DSL for composing structured agentic contexts. Integrates with the virtual filesystem for sandboxed file content. The system prompt is a `PromptPlan` of typed sections; `PromptPlan::prepare(&RunProfile)` drops the sections a run does not get (no tool guidance without tools) and sorts the rest into cache order (head, static, session, conversation, turn, tail) before rendering.
 
 ### `cosmos-llm-tool` — [cosmos-llm-rust-tool](cosmos-llm-rust-tool/)
 

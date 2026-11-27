@@ -12,6 +12,7 @@
         {:text "Prefer read before edit." :type "text"}
       ]
       :kind "tool_guidance"
+      :requires {:type "tools"}
       :stability "static"
     }
     {

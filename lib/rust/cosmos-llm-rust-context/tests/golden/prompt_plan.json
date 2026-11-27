@@ -8,7 +8,8 @@
     {
       "kind": "tool_guidance",
       "content": [{ "type": "text", "text": "Prefer read before edit." }],
-      "stability": "static"
+      "stability": "static",
+      "requires": { "type": "tools" }
     },
     {
       "kind": "instructions",

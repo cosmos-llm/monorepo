@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Prompt plan: tiers, positions, precedence, run profiles
+
+Added:
+
+- `SectionKind::{Memory, Skill, RulePack, CatalogIndex, Mode, Override}` and
+  `Stability::Conversation`, between `Session` and `Turn`.
+- `PromptSection.position` (`Position::{Head, Normal, Tail}`),
+  `PromptSection.precedence` (one sentence rendered as the section's first
+  line) and `PromptSection.requires` (a `ProfilePredicate`). All three are
+  omitted from the serde shape at their defaults, so existing plans load
+  unchanged.
+- `RunProfile` IR (`tools`, `mode`, `modalities`) and `ProfilePredicate`
+  (`always`, `tools`, `no_tools`, `mode`, `modality`, `all`, `any`, `not`).
+- Passes: `PromptPlan::for_profile` drops sections whose predicate fails;
+  `PromptPlan::ordered` sorts into head → static → session → conversation →
+  turn → tail, keeping insertion order within a tier; `PromptPlan::prepare`
+  runs both. `PromptPlan::validate` rejects a head section with
+  `Stability::Turn` (`PlanError::TurnStableHead`).
+- Golden files `prompt_plan_tiers` and `run_profile` (JSON and `.trongo`).
+
+Changed:
+
+- `PromptSection::text` sets defaults by kind: `tool_guidance` requires
+  tools, `override` goes at the head, `mode` is conversation-stable.
+  `render()` still renders in stored order; call `prepare` first for cache
+  order.
+
 ### Added
 
 - `PromptPlan` IR (`PromptSection`, `SectionKind`, `Stability`, `CacheHint`,

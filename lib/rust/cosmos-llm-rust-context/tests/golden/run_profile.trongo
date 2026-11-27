@@ -1,0 +1,5 @@
+{
+  :modalities ["text"]
+  :mode "ask"
+  :tools false
+}
