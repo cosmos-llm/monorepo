@@ -210,6 +210,34 @@
     "fatal": false
   },
   {
+    "event": "agent",
+    "type": "input_requested",
+    "request": {
+      "id": "call_4",
+      "key": "palette",
+      "kind": "choice",
+      "prompt": "Which palette?",
+      "schema": {
+        "enum": [
+          "dusk",
+          "neon"
+        ],
+        "type": "string"
+      },
+      "scope": "conversation",
+      "on_timeout": "abort"
+    }
+  },
+  {
+    "event": "agent",
+    "type": "input_resolved",
+    "request_id": "call_4",
+    "response": {
+      "values": "dusk",
+      "responded_by": "cache"
+    }
+  },
+  {
     "event": "shutdown_complete"
   }
 ]

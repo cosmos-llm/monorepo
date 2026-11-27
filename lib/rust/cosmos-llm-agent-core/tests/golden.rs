@@ -16,6 +16,9 @@ use cosmos_llm_agent_core::{
 use cosmos_llm_coding_tools::diff::ChangeKind;
 use cosmos_llm_coding_tools::FileDiff;
 use cosmos_llm_context::{CacheDrift, PromptPlan, PromptSection, SectionKind};
+use cosmos_llm_tool::human_input::{
+    CacheKey, HumanInputRequest, HumanInputResponse, InputScope, RespondedBy, UserAnswer,
+};
 use cosmos_llm_tool::{
     AgentEvent, ApprovalScope, Decision, StopReason, TokenUsage, ToolHints, ToolOutcome, TurnStop,
     UsageLedger,
@@ -92,6 +95,16 @@ fn ops() {
                 call_id: "call_3".into(),
                 decision: Decision::deny("not that file"),
                 remember: false,
+            },
+            Op::RespondInput {
+                request_id: "call_4".into(),
+                answer: UserAnswer::answered(json!("dusk")),
+            },
+            Op::RespondInput {
+                request_id: "call_5".into(),
+                answer: UserAnswer::Declined {
+                    reason: Some("later".into()),
+                },
             },
             Op::SetModel {
                 model: "claude-sonnet-4".into(),
@@ -234,6 +247,15 @@ fn events() {
                 message: "boom".into(),
                 fatal: false,
             },
+            Event::Agent(AgentEvent::InputRequested {
+                request: HumanInputRequest::choice("call_4", "Which palette?", ["dusk", "neon"])
+                    .with_key("palette")
+                    .with_scope(InputScope::Conversation),
+            }),
+            Event::Agent(AgentEvent::InputResolved {
+                request_id: "call_4".into(),
+                response: HumanInputResponse::new(json!("dusk"), RespondedBy::Cache),
+            }),
             Event::ShutdownComplete,
         ],
     );
@@ -302,6 +324,15 @@ fn records() {
             Record::PromptDigest {
                 digest: prompt("!").digest(),
                 drift: prompt("!").digest().diff(&prompt(".").digest()),
+            },
+            Record::InputAnswered {
+                key: CacheKey::new(
+                    InputScope::Conversation,
+                    id.to_string(),
+                    "palette",
+                    HumanInputRequest::choice("q", "?", ["dusk", "neon"]).schema_digest(),
+                ),
+                values: json!("dusk"),
             },
         ],
     );
@@ -389,7 +420,14 @@ fn exec_results() {
     failed.error = Some("provider unavailable".into());
     failed.denied = vec!["write {\"file_path\":\"a.txt\"}".into()];
     let limited = ExecResult::new(ExecStop::MaxTurns);
-    check("exec_result", vec![done, failed, limited]);
+    let mut waiting = ExecResult::new(ExecStop::AwaitingInput);
+    waiting.session_id = "0b9a3c9e-0000-4000-8000-000000000003".into();
+    waiting.turns = 1;
+    waiting.pending_input = Some(HumanInputRequest::confirmation(
+        "call_1",
+        "Deploy to staging?",
+    ));
+    check("exec_result", vec![done, failed, limited, waiting]);
 }
 
 #[test]

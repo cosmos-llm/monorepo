@@ -10,6 +10,9 @@
 //! - [`policy`]: approval modes, rules, shell classification and path scoping
 //!   (150), plugged in as an [`Approver`](cosmos_llm_tool::Approver) in front
 //!   of the interactive one ([`approval`]).
+//! - [`input`]: the `ask_user` tool's interactive asker and its answer
+//!   cache in the session log (../TODO/-1134), answered by
+//!   [`Op::RespondInput`].
 //! - [`budget`]: how full the window is, before sending (160).
 //! - [`config`] and [`eval`]: [`CoreConfig`] loaded from `.trongo` (or TOML),
 //!   evaluated in a sandbox with a few pure host builtins (005).
@@ -52,6 +55,7 @@ pub mod error;
 pub mod eval;
 pub mod exec;
 pub mod hooks;
+pub mod input;
 pub mod policy;
 pub mod protocol;
 pub mod record;
@@ -73,11 +77,12 @@ pub use config::{
 pub use core::{Core, CoreBuilder, CoreHandle, ResumeFrom};
 pub use error::{CoreError, Result};
 pub use eval::{ConfigEvaluator, EvalSnapshot};
-pub use exec::{run_exec, ExecOptions, ExecResult, ExecStop, OutputFormat};
+pub use exec::{run_exec, ExecOptions, ExecResult, ExecStop, OutputFormat, EXIT_AWAITING_INPUT};
 pub use hooks::{
     HookDecision, HookEvent, HookOutcome, HookPayload, HookResponse, HookRunner, HookSpec,
     HookTrust, LoadedHooks, PayloadFormat, PendingHooks,
 };
+pub use input::{InteractiveAsker, SessionAnswerCache};
 pub use policy::{
     ApprovalMode, PolicyApprover, PolicyEngine, PolicySpec, PolicyVerdict, Rule, ShellParse,
     ShellParser,

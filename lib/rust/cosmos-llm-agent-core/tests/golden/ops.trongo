@@ -25,6 +25,16 @@
     :decision {:reason "not that file" :type "deny"}
     :op "approve"
   }
+  {
+    :answer {:type "answered" :values "dusk"}
+    :op "respond_input"
+    :request_id "call_4"
+  }
+  {
+    :answer {:reason "later" :type "declined"}
+    :op "respond_input"
+    :request_id "call_5"
+  }
   {:model "claude-sonnet-4" :op "set_model"}
   {:mode "auto_edit" :op "set_mode"}
   {

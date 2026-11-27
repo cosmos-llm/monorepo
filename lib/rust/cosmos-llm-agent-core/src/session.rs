@@ -22,6 +22,7 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, Utc};
 use cosmos_llm::{ContentBlock, ImageSource, Message, Role};
 use cosmos_llm_context::PlanDigest;
+use cosmos_llm_tool::human_input::CacheKey;
 use cosmos_llm_tool::{validate_history, HistoryError, Thread, ThreadId, TokenUsage};
 use fs4::fs_std::FileExt;
 use serde_json::Value;
@@ -321,6 +322,9 @@ pub struct LoadedSession {
     pub file_changes: Vec<(u32, Vec<FileChange>)>,
     /// The last `PromptDigest` record, to report cache drift on resume.
     pub prompt_digest: Option<PlanDigest>,
+    /// Answers to `ask_user` questions scoped beyond one run, oldest first,
+    /// to seed the answer cache on resume.
+    pub answers: Vec<(CacheKey, Value)>,
     /// Torn lines, unknown records, missing blobs, repaired history.
     pub warnings: Vec<String>,
 }
@@ -373,6 +377,7 @@ struct Folded {
     next_id: MsgId,
     file_changes: Vec<(u32, Vec<FileChange>)>,
     prompt_digest: Option<PlanDigest>,
+    answers: Vec<(CacheKey, Value)>,
 }
 
 fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
@@ -384,6 +389,7 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
     let mut next_id = 1;
     let mut file_changes = Vec::new();
     let mut prompt_digest = None;
+    let mut answers = Vec::new();
 
     for r in records {
         match r {
@@ -463,6 +469,7 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
             }
             Record::FileChanges { turn, files } => file_changes.push((*turn, files.clone())),
             Record::PromptDigest { digest, .. } => prompt_digest = Some(digest.clone()),
+            Record::InputAnswered { key, values } => answers.push((key.clone(), values.clone())),
         }
     }
 
@@ -513,6 +520,7 @@ fn fold(records: &[Record], log: &Path, warnings: &mut Vec<String>) -> Folded {
         next_id,
         file_changes,
         prompt_digest,
+        answers,
     }
 }
 
@@ -586,6 +594,7 @@ impl SessionLog {
             next_id: f.next_id,
             file_changes: f.file_changes,
             prompt_digest: f.prompt_digest,
+            answers: f.answers,
             warnings,
         })
     }
