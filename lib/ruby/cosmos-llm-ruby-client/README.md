@@ -68,6 +68,41 @@ response = client.chat(
 puts response.choices.first.message.content
 ```
 
+### Messages and Content Blocks
+
+`Cosmos::Llm::Message` is a provider-neutral message: a role and an ordered
+list of content blocks (`Cosmos::Llm::Block::Text`, `Image`, `Document`,
+`Audio`, `Thinking`, `RedactedThinking`, `ToolUse`, `ToolResult`). Pass
+messages in `messages:` and the provider lowers them to its own wire format.
+Plain hashes still work as before.
+
+```ruby
+B = Cosmos::Llm::Block
+client = Cosmos::Llm.new(:anthropic, model: 'claude-sonnet-4-5')
+
+history = [
+  Cosmos::Llm::Message.system('You are a careful assistant.'),
+  Cosmos::Llm::Message.user([B::Text.new(text: 'What is in this chart?'),
+                             B::Image.base64('image/png', File.binread('chart.png'))])
+]
+reply = client.chat(messages: history).to_message
+reply.text        # => the assistant's text
+reply.tool_calls  # => [Cosmos::Llm::Block::ToolUse, ...]
+
+history << reply
+reply.tool_calls.each do |call|
+  history << Cosmos::Llm::Message.tool_result(call.id, run_tool(call.name, call.input))
+end
+```
+
+- `to_h` / `Message.from_h` use the same JSON shape as the Rust client, so
+  messages can be stored and shared between the two.
+- `to_message` is available on Anthropic, Google and every chat-completions
+  response. Tool calls get our own ids (`call.id`); the provider's id is kept
+  as `call.provider_id`.
+- Thinking blocks record the model that wrote them and are replayed only to
+  that model.
+
 ### Streaming Responses
 
 ```ruby

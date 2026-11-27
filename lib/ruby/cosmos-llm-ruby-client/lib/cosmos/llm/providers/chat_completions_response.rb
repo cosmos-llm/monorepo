@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'cosmos/llm/wire'
 
 module Cosmos
   module Llm
@@ -32,6 +33,14 @@ module Cosmos
           end
         end
 
+        # The response as a provider-neutral assistant message. Tool calls get
+        # our own ids, with the provider's kept as +provider_id+.
+        #
+        # @return [Cosmos::Llm::Message]
+        def to_message
+          @to_message ||= Cosmos::Llm::Wire::ChatCompletions.parse(@raw_response, provider: provider_slug)
+        end
+
         # @return [Hash, nil] the provider's +usage+ block
         #   (+prompt_tokens+, +completion_tokens+, +total_tokens+)
         def usage
@@ -39,6 +48,11 @@ module Cosmos
         end
 
         private
+
+        # The slug of the provider class this response class is nested in.
+        def provider_slug
+          self.class.name.to_s.split('::')[-2]&.downcase
+        end
 
         def message
           @raw_response.dig('choices', 0, 'message') || {}

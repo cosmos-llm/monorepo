@@ -229,6 +229,8 @@ end
 Cosmos::Llm.configure do
 end
 
+require 'cosmos/llm/message'
+require 'cosmos/llm/wire'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/client'
 require 'cosmos/llm/response_helpers'

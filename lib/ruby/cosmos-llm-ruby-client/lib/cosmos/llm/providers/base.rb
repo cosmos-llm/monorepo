@@ -162,6 +162,20 @@ module Cosmos
           false
         end
 
+        # Whether this provider lowers {Cosmos::Llm::Message} values in
+        # +messages+ itself. When false, {Cosmos::Llm::Client} lowers them to
+        # chat-completions hashes before calling the provider.
+        #
+        # @return [Boolean]
+        def self.renders_messages?
+          false
+        end
+
+        # @return [String] the provider's slug, e.g. +"openai"+
+        def self.slug
+          name.split('::').last.downcase
+        end
+
         # Checks if this provider instance supports streaming
         #
         # @return [Boolean] True if streaming is supported, false otherwise

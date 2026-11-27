@@ -1,0 +1,62 @@
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "What does this chart show?"
+        },
+        {
+          "inlineData": {
+            "mimeType": "image/png",
+            "data": "AQID"
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "text": "Let me look it up."
+        },
+        {
+          "functionCall": {
+            "name": "lookup",
+            "args": {
+              "series": "q3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "lookup",
+            "response": {
+              "result": "Q3 revenue, by region"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "text": "It shows Q3 revenue by region."
+        }
+      ]
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "You are a careful assistant."
+      }
+    ]
+  }
+}
