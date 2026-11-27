@@ -134,6 +134,7 @@ pub mod definition;
 pub mod error;
 pub mod executor;
 pub mod fs;
+pub mod loop_guard;
 pub mod output_limit;
 pub mod parameter;
 pub mod preset;
@@ -159,12 +160,13 @@ pub use context::{ProgressSink, ToolContext};
 pub use definition::{Handler, ToolDefinition};
 pub use error::ToolError;
 pub use executor::Executor;
+pub use loop_guard::{LoopGuard, LoopGuardMode, LoopPolicy};
 pub use output_limit::{limit_output, LimitedOutput, OutputLimit, SpillStore, Truncate};
 pub use parameter::ParameterType;
 pub use progress::Progress;
 pub use registry::Registry;
 pub use session::Session;
-pub use spec::{ToolHints, ToolSpec};
+pub use spec::{ToolEffect, ToolHints, ToolSpec};
 
 #[cfg(feature = "agent")]
 pub use agent::{

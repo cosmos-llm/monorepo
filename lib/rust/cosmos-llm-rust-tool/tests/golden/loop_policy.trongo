@@ -1,0 +1,1 @@
+{:consecutive_halt 10 :consecutive_warn 5 :mode "halt" :repeat_halt 8 :repeat_warn 3}

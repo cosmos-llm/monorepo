@@ -37,11 +37,12 @@ fn output_limit_trongo_golden() {
 #[cfg(feature = "agent")]
 mod loop_irs {
     use cosmos_llm::ContentBlock;
+    use cosmos_llm_tool::loop_guard::{LoopAction, LoopDetection, LoopTrigger};
     use cosmos_llm_tool::parameter::ParameterDef;
     use cosmos_llm_tool::{
-        AgentEvent, ApprovalRequest, ApprovalScope, Decision, OutputLimit, ParameterType,
-        ThreadStatus, TokenUsage, ToolDefinition, ToolHints, ToolOutcome, ToolSpec, TurnStop,
-        UserInput,
+        AgentEvent, ApprovalRequest, ApprovalScope, Decision, LoopGuardMode, LoopPolicy,
+        OutputLimit, ParameterType, ThreadStatus, TokenUsage, ToolDefinition, ToolEffect,
+        ToolHints, ToolOutcome, ToolSpec, TurnStop, UserInput,
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
@@ -56,6 +57,7 @@ mod loop_irs {
                     .with_default(json!(200)),
             )
             .read_only(true)
+            .effect(ToolEffect::ReadOnly)
             .timeout(Duration::from_secs(5))
             .output_limit(OutputLimit::new().max_lines(500))
             .spec()
@@ -64,6 +66,31 @@ mod loop_irs {
     pub fn tool_outcome() -> ToolOutcome {
         ToolOutcome::text("edited src/lib.rs (+2 -1)")
             .with_display(json!({"path": "src/lib.rs", "added": 2, "removed": 1}))
+    }
+
+    pub fn loop_policy() -> LoopPolicy {
+        let mut p = LoopPolicy::with_mode(LoopGuardMode::Halt);
+        p.repeat_warn = 3;
+        p
+    }
+
+    pub fn loop_detections() -> Vec<LoopDetection> {
+        vec![
+            LoopDetection::new(
+                LoopTrigger::RepeatedFailure,
+                LoopAction::Warn,
+                4,
+                "bash",
+                "bash: cargo test",
+            ),
+            LoopDetection::new(
+                LoopTrigger::ConsecutiveFailures,
+                LoopAction::Halt,
+                10,
+                "edit",
+                "edit: src/lib.rs: fn old()",
+            ),
+        ]
     }
 
     pub fn approval_request() -> ApprovalRequest {
@@ -149,6 +176,16 @@ mod loop_irs {
                 turn: 1,
                 stop: TurnStop::ToolUse,
             },
+            AgentEvent::LoopWarned {
+                detection: loop_detections()[0].clone(),
+            },
+            AgentEvent::LoopHalted {
+                detection: loop_detections()[1].clone(),
+            },
+            AgentEvent::TurnFinished {
+                turn: 2,
+                stop: TurnStop::LoopDetected,
+            },
             AgentEvent::Error {
                 message: "rate limited".into(),
                 retryable: true,
@@ -226,6 +263,8 @@ mod loop_golden {
     golden!(agent_event_golden, "agent_event", events());
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
+    golden!(loop_policy_golden, "loop_policy", loop_policy());
+    golden!(loop_detection_golden, "loop_detection", loop_detections());
 
     /// Regenerates the golden files: `UPDATE_GOLDEN=1 cargo test --all-features
     /// --test golden_ir regenerate`. Review the diff before committing.
@@ -251,5 +290,7 @@ mod loop_golden {
         write(dir, "agent_event", &events());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
+        write(dir, "loop_policy", &loop_policy());
+        write(dir, "loop_detection", &loop_detections());
     }
 }

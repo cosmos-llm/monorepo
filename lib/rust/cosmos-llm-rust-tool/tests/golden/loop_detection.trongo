@@ -1,0 +1,4 @@
+[
+  {:action "warn" :call "bash: cargo test" :count 4 :tool "bash" :trigger "repeated_failure"}
+  {:action "halt" :call "edit: src/lib.rs: fn old()" :count 10 :tool "edit" :trigger "consecutive_failures"}
+]

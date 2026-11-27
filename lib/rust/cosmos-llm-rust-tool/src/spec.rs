@@ -72,6 +72,49 @@ impl ToolHints {
     }
 }
 
+/// What one call can change, for progress tracking.
+///
+/// Separate from [`ToolHints::read_only`]: approvers treat that flag as
+/// permission to run without asking, while this only tells the
+/// [`LoopGuard`](crate::loop_guard::LoopGuard) whether a success counts as
+/// progress. A shell tool can report `ReadOnly` for `cat` here without
+/// claiming that every shell call is safe.
+///
+/// # Examples
+///
+/// ```rust
+/// use cosmos_llm_tool::{ToolEffect, ToolHints};
+///
+/// assert_eq!(ToolEffect::from_hints(&ToolHints::new().read_only(true)), ToolEffect::ReadOnly);
+/// assert_eq!(ToolEffect::from_hints(&ToolHints::new().destructive(true)), ToolEffect::Mutating);
+/// assert_eq!(ToolEffect::from_hints(&ToolHints::new()), ToolEffect::Unknown);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum ToolEffect {
+    /// Only reads: `read`, `grep`, `cat`, `git status`.
+    ReadOnly,
+    /// Changes files or other state: `write`, `edit`.
+    Mutating,
+    /// Not known; treated as a change.
+    #[default]
+    Unknown,
+}
+
+impl ToolEffect {
+    /// The effect implied by `hints`: `read_only` wins, then `destructive`.
+    pub fn from_hints(hints: &ToolHints) -> Self {
+        if hints.read_only {
+            Self::ReadOnly
+        } else if hints.destructive {
+            Self::Mutating
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
 /// A tool's name, description, parameters and static metadata.
 ///
 /// Plain data: it loads from JSON or a `.trongo` file, renders to any
@@ -109,6 +152,9 @@ pub struct ToolSpec {
     /// Per-tool cap on what a result adds to the model's context.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_limit: Option<OutputLimit>,
+    /// The static [`ToolEffect`], when it is not what `hints` imply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<ToolEffect>,
 }
 
 impl ToolSpec {
@@ -121,7 +167,15 @@ impl ToolSpec {
             hints: ToolHints::default(),
             timeout_ms: None,
             output_limit: None,
+            effect: None,
         }
+    }
+
+    /// The effect of a call before its arguments are known: [`effect`](Self::effect)
+    /// if set, else what [`hints`](Self::hints) imply.
+    pub fn static_effect(&self) -> ToolEffect {
+        self.effect
+            .unwrap_or_else(|| ToolEffect::from_hints(&self.hints))
     }
 
     /// The timeout as a [`Duration`].

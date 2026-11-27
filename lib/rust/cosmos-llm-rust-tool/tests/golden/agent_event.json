@@ -116,6 +116,33 @@
     }
   },
   {
+    "type": "loop_warned",
+    "detection": {
+      "trigger": "repeated_failure",
+      "action": "warn",
+      "count": 4,
+      "tool": "bash",
+      "call": "bash: cargo test"
+    }
+  },
+  {
+    "type": "loop_halted",
+    "detection": {
+      "trigger": "consecutive_failures",
+      "action": "halt",
+      "count": 10,
+      "tool": "edit",
+      "call": "edit: src/lib.rs: fn old()"
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 2,
+    "stop": {
+      "type": "loop_detected"
+    }
+  },
+  {
     "type": "error",
     "message": "rate limited",
     "retryable": true

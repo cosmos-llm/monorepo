@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
+use crate::loop_guard::LoopDetection;
 
 /// Text shown to the model for a call that was cut short by an interrupt.
 pub const INTERRUPTED_TEXT: &str = "Interrupted by user";
@@ -90,6 +91,33 @@ impl ToolOutcome {
         self
     }
 
+    /// Whether the call failed, for progress tracking: an error, or a
+    /// `display` object whose integer `exit_code` is not zero.
+    ///
+    /// A shell tool reports a non-zero exit as a normal result the model can
+    /// read, not an error, but a failing `cargo test` run eight times is still
+    /// eight failures.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cosmos_llm_tool::ToolOutcome;
+    /// use serde_json::json;
+    ///
+    /// assert!(ToolOutcome::error("boom").failed());
+    /// assert!(ToolOutcome::text("[exit code: 1]").with_display(json!({"exit_code": 1})).failed());
+    /// assert!(!ToolOutcome::text("ok").with_display(json!({"exit_code": 0})).failed());
+    /// ```
+    pub fn failed(&self) -> bool {
+        self.is_error
+            || self
+                .display
+                .as_ref()
+                .and_then(|d| d.get("exit_code"))
+                .and_then(Value::as_i64)
+                .is_some_and(|code| code != 0)
+    }
+
     /// The text blocks of `content`, concatenated.
     pub fn as_text(&self) -> String {
         self.content
@@ -123,6 +151,8 @@ pub enum TurnStop {
     Aborted,
     /// The cancellation token fired.
     Interrupted,
+    /// The loop guard halted a run that was repeating failing calls.
+    LoopDetected,
 }
 
 /// One thing that happened during a run, in order.
@@ -223,6 +253,18 @@ pub enum AgentEvent {
         turn: TokenUsage,
         /// The run so far.
         total: TokenUsage,
+    },
+    /// The loop guard saw calls failing without progress and told the model
+    /// to change approach.
+    LoopWarned {
+        /// What was seen.
+        detection: LoopDetection,
+    },
+    /// The loop guard ended the run; a `TurnFinished` with
+    /// [`TurnStop::LoopDetected`] follows.
+    LoopHalted {
+        /// What was seen.
+        detection: LoopDetection,
     },
     /// A turn ended.
     TurnFinished {
