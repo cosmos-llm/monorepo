@@ -102,8 +102,11 @@ pub struct ExecResult {
     pub session_id: String,
     /// Model turns taken.
     pub turns: u32,
-    /// Tokens used.
+    /// Tokens used, subagents included.
     pub usage: TokenUsage,
+    /// The part of `usage` that subagents used. Absent when none ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherited_usage: Option<TokenUsage>,
     /// Dollars charged, when the provider reports a price.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
@@ -126,6 +129,7 @@ impl ExecResult {
             session_id: String::new(),
             turns: 0,
             usage: TokenUsage::default(),
+            inherited_usage: None,
             cost: None,
             stop_reason,
             error: None,
@@ -379,9 +383,12 @@ pub async fn run_exec<W: Write, E: Write>(
                 reason,
                 steps,
                 usage,
+                inherited_usage,
+                ..
             } => {
                 result.turns = steps;
                 result.usage = usage;
+                result.inherited_usage = inherited_usage;
                 result.stop_reason = match reason {
                     Some(StopReason::Finished) => ExecStop::Finished,
                     Some(StopReason::Steps) => ExecStop::MaxTurns,

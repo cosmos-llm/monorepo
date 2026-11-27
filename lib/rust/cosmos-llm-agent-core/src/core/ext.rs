@@ -12,7 +12,7 @@ use crate::hooks::{HookEvent, HookRunner, HookSpec};
 use crate::subagent::{AgentSet, SubagentHost, SubagentOptions};
 
 use cosmos_llm::ContentBlock;
-use cosmos_llm_tool::StopReason;
+use cosmos_llm_tool::{StopReason, UsageLedger};
 
 /// How many times a `stop` hook may ask the agent to keep going per input.
 pub(super) const MAX_STOP_CONTINUATIONS: usize = 3;
@@ -67,13 +67,38 @@ impl Ext {
         false
     }
 
-    /// Adds what subagents used during the run to the run's own usage.
-    pub fn rollup(&self, mut usage: TokenUsage) -> TokenUsage {
+    /// Adds what subagents used during the run to the run's own usage, and
+    /// their requests to its ledger, marked inherited.
+    ///
+    /// `usage` comes back including the children, as it always has; the
+    /// children's share is kept apart in `inherited` so the run's own total
+    /// stays recoverable.
+    pub fn rollup(&self, mut usage: TokenUsage, mut ledger: UsageLedger) -> Rollup {
+        let mut inherited = None;
         if let Some(h) = &self.subagents {
-            usage.add(&h.take_usage());
+            let children = h.take_usage();
+            if children != TokenUsage::default() {
+                usage.add(&children);
+                inherited = Some(children);
+            }
+            ledger.inherit("", &h.take_ledger());
         }
-        usage
+        Rollup {
+            usage,
+            inherited,
+            ledger,
+        }
     }
+}
+
+/// A run's usage with its subagents' folded in. See `Ext::rollup`.
+pub(crate) struct Rollup {
+    /// Own plus inherited.
+    pub usage: TokenUsage,
+    /// The subagents' share, when any reported.
+    pub inherited: Option<TokenUsage>,
+    /// Own requests, then inherited ones.
+    pub ledger: UsageLedger,
 }
 
 fn text_of(blocks: &[ContentBlock]) -> String {
@@ -148,6 +173,8 @@ pub(super) async fn hooked_turn(
                     reason: None,
                     steps: 0,
                     usage: TokenUsage::default(),
+                    inherited_usage: None,
+                    ledger: None,
                 })
                 .await;
             return o;
@@ -166,6 +193,10 @@ pub(super) async fn hooked_turn(
     // With a stop hook, hold each run's `RunFinished` until the hook has had
     // its say, and report one for the whole input.
     let mut total = TokenUsage::default();
+    let mut inherited_total: Option<TokenUsage> = None;
+    // Each round's ledger, appended, and the sum of the rounds' own
+    // aggregates (`None` once a round has none).
+    let mut ledger_total: Option<(UsageLedger, Option<TokenUsage>)> = None;
     let mut steps = 0u32;
     let mut next = blocks;
     let mut round = 0;
@@ -186,11 +217,27 @@ pub(super) async fn hooked_turn(
             reason: r,
             steps: s,
             usage: u,
+            inherited_usage,
+            ledger,
         }) = held
         {
             reason = r;
             usage = u;
             steps += s;
+            if let Some(i) = inherited_usage {
+                inherited_total
+                    .get_or_insert_with(TokenUsage::default)
+                    .add(&i);
+            }
+            if let Some(l) = ledger {
+                let (acc, own) = ledger_total
+                    .get_or_insert_with(|| (UsageLedger::new(), Some(TokenUsage::default())));
+                *own = own.zip(l.aggregate).map(|(mut a, b)| {
+                    a.add(&b);
+                    a
+                });
+                acc.append(l);
+            }
         }
         total.add(&usage);
 
@@ -224,6 +271,13 @@ pub(super) async fn hooked_turn(
                 reason,
                 steps,
                 usage: total,
+                inherited_usage: inherited_total,
+                ledger: ledger_total.map(|(mut l, own)| {
+                    if let Some(own) = own {
+                        l.close(own);
+                    }
+                    l
+                }),
             })
             .await;
         return o;

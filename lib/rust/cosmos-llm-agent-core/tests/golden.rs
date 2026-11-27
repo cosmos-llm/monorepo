@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use cosmos_llm::{ContentBlock, Message, Reasoning, ReasoningEffort};
+use cosmos_llm::{ContentBlock, Message, Reasoning, ReasoningEffort, Usage};
 use cosmos_llm_agent_core::trongo::{from_trongo, to_trongo};
 use cosmos_llm_agent_core::{
     ApprovalMode, BlobRef, CompactionPlan, CoreConfig, DisplayItem, Envelope, Event, FileChange,
@@ -17,6 +17,7 @@ use cosmos_llm_coding_tools::diff::ChangeKind;
 use cosmos_llm_coding_tools::FileDiff;
 use cosmos_llm_tool::{
     AgentEvent, ApprovalScope, Decision, StopReason, TokenUsage, ToolHints, ToolOutcome, TurnStop,
+    UsageLedger,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::json;
@@ -194,6 +195,36 @@ fn events() {
                 reason: Some(StopReason::Finished),
                 steps: 3,
                 usage,
+                inherited_usage: None,
+                ledger: None,
+            },
+            Event::RunFinished {
+                reason: Some(StopReason::Finished),
+                steps: 1,
+                usage: TokenUsage {
+                    prompt_tokens: 1240,
+                    completion_tokens: 90,
+                    total_tokens: 1330,
+                    steps: 2,
+                    ..TokenUsage::default()
+                },
+                inherited_usage: Some(TokenUsage {
+                    prompt_tokens: 40,
+                    completion_tokens: 10,
+                    total_tokens: 50,
+                    steps: 1,
+                    ..TokenUsage::default()
+                }),
+                ledger: Some({
+                    let mut own = UsageLedger::new();
+                    own.record(Some("msg_01".into()), 1, Some(Usage::from_tokens(1200, 80)));
+                    let mut child = UsageLedger::new();
+                    child.record(None, 1, Some(Usage::from_tokens(40, 10)));
+                    own.inherit("call_1/", &child);
+                    let aggregate = own.total();
+                    own.close(aggregate);
+                    own
+                }),
             },
             Event::Warning {
                 message: "careful".into(),

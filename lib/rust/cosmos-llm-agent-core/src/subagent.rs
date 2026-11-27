@@ -33,7 +33,10 @@
 //! - **Hooks.** The child's tools are the parent's wrapped tools, so tool hooks
 //!   run for them too.
 //! - **Usage.** Rolls up into [`Event::RunFinished`](crate::Event) of the run
-//!   that started the child.
+//!   that started the child. `usage` there includes it, as it always has;
+//!   `inherited_usage` says how much of it was the children's, and the
+//!   `ledger` lists their requests marked `inherited: true`, outside the
+//!   ledger's own `total()`.
 //! - **Events.** Forwarded as [`Event::Subagent`](crate::Event), not mixed into
 //!   the parent's stream. Child approval prompts arrive as ordinary
 //!   `ApprovalRequested` events.
@@ -49,7 +52,7 @@ use std::sync::{Arc, Mutex};
 use cosmos_llm::{CompletionRequest, CompletionResponse, CosmosError, Message};
 use cosmos_llm_tool::{
     AgentEvent, AgentLoop, ApprovalRequest, Approver, Completer, Decision, ParameterType, Registry,
-    RunHandles, StopReason, TokenUsage, ToolContext, ToolDefinition,
+    RunHandles, StopReason, TokenUsage, ToolContext, ToolDefinition, UsageLedger,
 };
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -385,6 +388,9 @@ pub(crate) struct SubagentHost {
     pub prefix: String,
     /// Shared by the whole tree.
     pub usage: Arc<Mutex<TokenUsage>>,
+    /// Children's requests, marked inherited. Shared by the whole tree, so a
+    /// grandchild's land here directly and are never counted twice.
+    pub ledger: Arc<Mutex<UsageLedger>>,
     /// `<parent session dir>/subagents`, when the parent logs.
     pub log_root: Option<PathBuf>,
     pub cwd: PathBuf,
@@ -406,6 +412,7 @@ impl SubagentHost {
             max_depth: self.max_depth,
             prefix: format!("{key}{SUBAGENT_ID_SEP}"),
             usage: Arc::clone(&self.usage),
+            ledger: Arc::clone(&self.ledger),
             log_root: self.log_root.clone(),
             cwd: self.cwd.clone(),
             default_max_steps: self.default_max_steps,
@@ -415,6 +422,11 @@ impl SubagentHost {
     /// Takes the usage children have reported since the last call.
     pub fn take_usage(&self) -> TokenUsage {
         std::mem::take(&mut *self.usage.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Takes the ledger of children's requests since the last call.
+    pub fn take_ledger(&self) -> UsageLedger {
+        std::mem::take(&mut *self.ledger.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     /// The `task` tool.
@@ -569,6 +581,10 @@ impl SubagentHost {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .add(&out.usage);
+                self.ledger
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .inherit(&format!("{key}{SUBAGENT_ID_SEP}"), &out.ledger);
                 ctx.set_display(json!({
                     "type": "subagent",
                     "agent": spec.name,

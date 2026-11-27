@@ -77,6 +77,39 @@
     :steps 3
     :usage {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 80 :prompt_tokens 1200 :reasoning_tokens 0 :steps 1 :total_tokens 1280}
   }
+  {
+    :event "run_finished"
+    :inherited_usage {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 10 :prompt_tokens 40 :reasoning_tokens 0 :steps 1 :total_tokens 50}
+    :ledger {
+      :aggregate {
+        :cache_read_tokens 0
+        :cache_write_tokens 0
+        :completion_tokens 80
+        :cost_status {:reason "not_reported" :type "unpriced"}
+        :prompt_tokens 1200
+        :reasoning_tokens 0
+        :steps 1
+        :total_tokens 1280
+      }
+      :reconciles true
+      :requests [
+        {
+          :request_id "msg_01"
+          :turn 1
+          :usage {:completion_tokens 80 :prompt_tokens 1200 :total_tokens 1280}
+        }
+        {
+          :inherited true
+          :request_id "call_1/1"
+          :turn 1
+          :usage {:completion_tokens 10 :prompt_tokens 40 :total_tokens 50}
+        }
+      ]
+    }
+    :reason {:type "finished"}
+    :steps 1
+    :usage {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 90 :prompt_tokens 1240 :reasoning_tokens 0 :steps 2 :total_tokens 1330}
+  }
   {:event "warning" :message "careful"}
   {:event "error" :fatal false :message "boom"}
   {:event "shutdown_complete"}

@@ -36,7 +36,7 @@ use cosmos_llm_context::{
 use cosmos_llm_tool::fs::ToolFs;
 use cosmos_llm_tool::{
     event_channel, AgentEvent, AgentLoop, ApprovalRequest, Approver, Completer, Decision,
-    InputQueue, Registry, RunHandles, SpillStore, Thread, TokenUsage, UserInput,
+    InputQueue, Registry, RunHandles, SpillStore, Thread, TokenUsage, UsageLedger, UserInput,
 };
 use futures_util::future::BoxFuture;
 use tokio::sync::mpsc;
@@ -432,6 +432,7 @@ impl CoreBuilder {
                 max_depth: sub_opts.max_depth,
                 prefix: String::new(),
                 usage: Arc::new(Mutex::new(TokenUsage::default())),
+                ledger: Arc::new(Mutex::new(UsageLedger::new())),
                 log_root: writer
                     .as_ref()
                     .map(|w| crate::session::aux_dir(w.path()).join("subagents")),
@@ -1147,6 +1148,8 @@ async fn run_turn(
                 reason: None,
                 steps: 0,
                 usage: TokenUsage::default(),
+                inherited_usage: None,
+                ledger: None,
             })
             .await;
         return o;
@@ -1212,11 +1215,14 @@ async fn run_turn(
 
     match result {
         Ok(out) => {
+            let rolled = shared.ext.rollup(out.usage, out.ledger);
             shared
                 .emit(Event::RunFinished {
                     reason: Some(out.reason),
                     steps: out.steps_taken,
-                    usage: shared.ext.rollup(out.usage),
+                    usage: rolled.usage,
+                    inherited_usage: rolled.inherited,
+                    ledger: Some(rolled.ledger),
                 })
                 .await;
         }
@@ -1227,6 +1233,8 @@ async fn run_turn(
                     reason: None,
                     steps: 0,
                     usage: TokenUsage::default(),
+                    inherited_usage: None,
+                    ledger: None,
                 })
                 .await;
         }

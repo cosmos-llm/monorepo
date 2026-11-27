@@ -127,11 +127,34 @@ async fn usage_rolls_up_into_the_parents_run() {
     h.user_text("go").await.unwrap();
     let ev = until(&mut rx, run_finished).await;
     match ev.last().unwrap() {
-        Event::RunFinished { usage, steps, .. } => {
+        Event::RunFinished {
+            usage,
+            steps,
+            inherited_usage,
+            ledger,
+            ..
+        } => {
             // Two parent turns plus the child's one.
             assert_eq!(*steps, 2);
             assert_eq!(usage.steps, 3);
             assert!(usage.total_tokens > 0);
+
+            // The child's share is kept apart, and the ledger lists its
+            // request as inherited, outside the parent's own total.
+            let inherited = inherited_usage.expect("the child reported usage");
+            assert_eq!(inherited.steps, 1);
+            let ledger = ledger.as_ref().unwrap();
+            assert_eq!(ledger.requests.iter().filter(|e| e.inherited).count(), 1);
+            assert_eq!(ledger.requests.iter().filter(|e| !e.inherited).count(), 2);
+            assert_eq!(
+                ledger.total().total_tokens + inherited.total_tokens,
+                usage.total_tokens
+            );
+            assert_eq!(
+                ledger.total_with_inherited().total_tokens,
+                usage.total_tokens
+            );
+            assert_eq!(ledger.reconciles, Some(true));
         }
         _ => unreachable!(),
     }
