@@ -3,6 +3,7 @@
 require 'json'
 require 'cosmos/llm/chat_state'
 require 'cosmos/llm/tool_schema'
+require 'cosmos/llm/response_schema'
 
 module Cosmos
   module Llm
@@ -34,6 +35,27 @@ module Cosmos
       # @param choice [String, Hash] provider-shaped, sent as it is
       # @return [self]
       def with_tool_choice(choice) = update_settings(tool_choice: choice)
+
+      # Asks for replies that match a JSON Schema, until changed. Each
+      # protocol lowers it to its native structured output (OpenAI
+      # +response_format+, Anthropic +output_config.format+, Gemini
+      # +responseSchema+); one that has none raises
+      # {UnsupportedParameterError} when the request is made. Read a reply
+      # with {Message#parsed}.
+      #
+      # @param schema [Hash, #output_json_schema, #to_json_schema, ResponseSchema, nil]
+      #   a JSON Schema, a +Cosmos::Llm::Signature+ (its output fields), or
+      #   anything {ResponseSchema.coerce} takes; nil removes it
+      # @param name [String, nil] the schema's name, where the API wants one
+      # @param strict [Boolean, nil] OpenAI's +strict+ (default true)
+      # @return [self]
+      # @example
+      #   chat.with_schema({ type: 'object', properties: { city: { type: 'string' } }, required: ['city'],
+      #                      additionalProperties: false })
+      #   chat.ask('Where is the Louvre?').parsed # => { "city" => "Paris" }
+      def with_schema(schema, name: nil, strict: nil)
+        update_settings(schema: ResponseSchema.coerce(schema, name: name, strict: strict))
+      end
 
       # Provider fields sent verbatim, merged into earlier ones.
       #

@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/block'
+require 'cosmos/llm/errors'
 require 'cosmos/llm/usage'
 
 module Cosmos
@@ -139,6 +140,19 @@ module Cosmos
           when Block::ToolResult then block.text
           end
         end.join
+      end
+
+      # The reply's text parsed as JSON: what a request made with a schema
+      # ({Chat#with_schema}) comes back as. Parsed on each call; nothing is
+      # stored on the message.
+      #
+      # @return [Object] usually a Hash
+      # @raise [ParseError] when the text is not JSON; +raw+ holds it
+      def parsed
+        raw = text
+        JSON.parse(raw)
+      rescue JSON::ParserError => e
+        raise ParseError.new("reply is not valid JSON: #{e.message.lines.first&.strip}", raw: raw)
       end
 
       # @return [Array<Block::ToolUse>] the tool calls this message requested, in order

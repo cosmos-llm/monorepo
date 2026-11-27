@@ -124,6 +124,36 @@ end
 - Thinking blocks record the model that wrote them and are replayed only to
   that model.
 
+### Structured Output
+
+`with_schema` asks for a reply that matches a JSON Schema. It takes a schema
+hash, a `Cosmos::Llm::Signature` (its output fields), or anything with
+`to_json_schema`; `with_schema(nil)` removes it. On a `Chat` it sticks for
+every turn; on a `Client` it applies to the next request, like the other
+`with_*` setters. Read the reply with `Message#parsed`, which raises
+`Cosmos::Llm::ParseError` (with the text in `raw`) when the reply is not JSON.
+
+```ruby
+schema = { type: 'object', properties: { city: { type: 'string' } }, required: ['city'],
+           additionalProperties: false }
+chat = Cosmos::Llm.chat(provider: :anthropic, model: 'claude-sonnet-4-6').with_schema(schema, name: 'place')
+chat.ask('Where is the Louvre?').parsed # => { "city" => "Paris" }
+```
+
+The request carries the schema as an OpenAI-shaped `response_format`
+(`CompletionRequest#schema` reads it back), the same JSON the Rust client
+uses. Each protocol lowers it:
+
+| Protocol | Sent as |
+|---|---|
+| Chat completions (OpenAI and compatible) | `response_format: { type: 'json_schema', json_schema: { name, strict, schema } }` |
+| Anthropic Messages | `output_config: { format: { type: 'json_schema', schema } }` |
+| Gemini | `generationConfig: { responseMimeType: 'application/json', responseSchema }` |
+| Cohere, Hugging Face | raises `UnsupportedParameterError` |
+
+`client.structured_output?` tells whether the provider's format has
+structured output. It does not know whether a particular model supports it.
+
 ### Streaming Responses
 
 ```ruby

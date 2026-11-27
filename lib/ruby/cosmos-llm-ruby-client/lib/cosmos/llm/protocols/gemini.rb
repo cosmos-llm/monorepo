@@ -27,6 +27,10 @@ module Cosmos
       # keys Gemini accepts; sampling options go in +generationConfig+. Other
       # options are not sent, and +stop+ and +tool_choice+, which the
       # request has no field for here, raise {UnsupportedParameterError}.
+      #
+      # A +response_format+ becomes +generationConfig.responseMimeType+
+      # (+application/json+) plus, for +json_schema+, +responseSchema+, with
+      # the schema trimmed as tool schemas are. Other types raise.
       class Gemini < Protocol
         PROVIDER = 'google'
         SCHEMA_KEYS = %w[type description properties required items enum format nullable].freeze
@@ -39,6 +43,8 @@ module Cosmos
         end
 
         # --- instance seams ------------------------------------------------
+
+        def accepts_response_format?(format) = %w[json_schema json_object].include?(format['type'])
 
         # @return [Hash]
         def render_chat(request, **)
@@ -54,9 +60,23 @@ module Cosmos
           body[:tools] = tools if tools
 
           config = { temperature: request.temperature, maxOutputTokens: request.max_tokens, topP: request.top_p,
-                     topK: request.extra['top_k'] }.compact
+                     topK: request.extra['top_k'] }.compact.merge(output_format(request))
           body[:generationConfig] = config unless config.empty?
           body
+        end
+
+        # The +generationConfig+ fields for the request's +response_format+.
+        #
+        # @param request [CompletionRequest]
+        # @return [Hash]
+        def output_format(request)
+          format = request.response_format
+          return {} unless format.is_a?(Hash) && accepts_response_format?(format)
+
+          schema = request.schema
+          out = { responseMimeType: 'application/json' }
+          out[:responseSchema] = sanitize_schema(schema.schema) if schema
+          out
         end
 
         def chat_path(model, stream: false)
@@ -476,17 +496,30 @@ module Cosmos
         def sanitize_schema(schema)
           return schema unless schema.is_a?(Hash)
 
-          schema.each_with_object({}) do |(k, v), out|
+          out = schema.each_with_object({}) do |(k, v), kept|
             key = k.to_s
             next unless SCHEMA_KEYS.include?(key)
 
-            out[key] =
+            kept[key] =
               case key
               when 'properties' then (v || {}).transform_values { |sub| sanitize_schema(sub) }
               when 'items' then sanitize_schema(v)
               else v
               end
           end
+          nullable_type(out)
+        end
+
+        # Gemini takes one +type+ and a +nullable+ flag, not a type list:
+        # +["string", "null"]+ becomes +"string"+, nullable.
+        def nullable_type(schema)
+          types = schema['type']
+          return schema unless types.is_a?(Array)
+
+          rest = types - ['null']
+          out = schema.merge('type' => rest.size == 1 ? rest.first : rest)
+          out['nullable'] = true if rest.size < types.size
+          out
         end
       end
     end

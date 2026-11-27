@@ -4,6 +4,7 @@ require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
+require 'cosmos/llm/response_schema'
 require 'cosmos/llm/stream_chunk'
 require 'cosmos/llm/stream_accumulator'
 
@@ -38,6 +39,8 @@ module Cosmos
     #     def wrap_chat(body, provider:) = MyResponse.new(body)
     #   end
     class Protocol
+      include ResponseSchema::ProtocolSupport
+
       # @return [Array<Symbol>] the operations this protocol serves
       def self.operations = []
 
@@ -85,7 +88,7 @@ module Cosmos
       # @return [void]
       def check_options!(operation, request, provider: nil)
         bad = (rejected_options(operation) & request.to_options.keys).first
-        bad ||= UNLOWERED.find { |f| request.public_send(f) }
+        bad ||= rejected_response_format(request) || UNLOWERED.find { |f| request.public_send(f) }
         raise UnsupportedParameterError.new(bad, provider: provider, operation: operation) if bad
       end
 

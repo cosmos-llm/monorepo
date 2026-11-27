@@ -1,0 +1,43 @@
+{
+  "model": "claude-sonnet-4-5",
+  "messages": [
+    {
+      "role": "user",
+      "content": "The Louvre is in Paris."
+    }
+  ],
+  "max_tokens": 256,
+  "system": "Extract the city.",
+  "output_config": {
+    "format": {
+      "type": "json_schema",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City name"
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "landmarks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "city",
+          "country",
+          "landmarks"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
