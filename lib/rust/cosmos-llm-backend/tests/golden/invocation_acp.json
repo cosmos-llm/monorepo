@@ -1,0 +1,14 @@
+{
+  "backend": "acp",
+  "program": "/usr/local/bin/acp-agent",
+  "args": ["--acp"],
+  "cwd": "/src/app",
+  "prompt_method": "protocol",
+  "protocol": {
+    "prompt": "make the tests pass",
+    "model": "fast",
+    "images": ["shot.png"],
+    "resume_session_id": "sess-1",
+    "posture": "supervised"
+  }
+}

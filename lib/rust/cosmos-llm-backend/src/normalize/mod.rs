@@ -13,9 +13,13 @@
 //!   names are mapped by a [`ToolNameMap`];
 //! - `Usage` comes before the last `TurnFinished`.
 //!
-//! There are no approval events: the backend decides, under the posture it
-//! was launched with.
+//! There are no approval events from the CLI formats: the backend decides,
+//! under the posture it was launched with. ACP is the exception; its client
+//! (`acp`, behind the `acp` feature) asks our approver and sends `ApprovalRequested` and
+//! `ApprovalResolved` between a call's `ToolCallReady` and `ToolStarted`.
 
+#[cfg(feature = "acp")]
+pub(crate) mod acp;
 mod claude;
 mod codex;
 mod gemini;
@@ -97,8 +101,10 @@ pub struct Unsupported(pub StreamFormat);
 ///
 /// # Errors
 ///
-/// [`Unsupported`] for [`StreamFormat::AcpJsonRpc`], which needs the ACP
-/// client rather than a frame parser.
+/// [`Unsupported`] for [`StreamFormat::AcpJsonRpc`] without the `acp`
+/// feature. With it, the ACP normalizer reads a recorded agent's stdout
+/// (JSON-RPC messages, one per frame) for replay and fixtures; a live run
+/// needs the client, which [`crate::run()`] uses for ACP specs.
 ///
 /// # Examples
 ///
@@ -125,6 +131,9 @@ pub fn for_format(
         StreamFormat::OpencodeJson => Box::new(Driver::new(opencode::OpenCode, out)),
         StreamFormat::GeminiStreamJson => Box::new(Driver::new(gemini::Gemini, out)),
         StreamFormat::Plain => Box::new(Driver::new(plain::Plain, out)),
+        #[cfg(feature = "acp")]
+        StreamFormat::AcpJsonRpc => Box::new(acp::AcpStream::from_emitter(out)),
+        #[allow(unreachable_patterns)]
         other => return Err(Unsupported(other)),
     })
 }
@@ -394,6 +403,51 @@ impl Emitter {
         }
     }
 
+    /// The call's arguments are known, but it waits (for approval) before
+    /// the backend runs it: no `ToolStarted` yet.
+    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
+    pub(crate) fn tool_ready_waiting(&mut self, id: &str, raw: &str, input: Value) {
+        self.tool_started(id, raw);
+        let call = self.calls.entry(id.to_owned()).or_default();
+        if call.ready {
+            return;
+        }
+        call.ready = true;
+        let (name, origin) = (self.name(raw), self.origin(raw));
+        self.push(AgentEvent::ToolCallReady {
+            call_id: id.into(),
+            name,
+            input,
+            origin,
+        });
+    }
+
+    /// The backend began running a call: `ToolStarted` once its arguments
+    /// are known, `ToolInFlight` before.
+    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
+    pub(crate) fn tool_running(&mut self, id: &str, raw: &str) {
+        let ready = self.calls.get(id).is_some_and(|c| c.ready);
+        if !ready {
+            self.tool_in_flight(id, raw);
+            return;
+        }
+        let call = self.calls.entry(id.to_owned()).or_default();
+        if call.running {
+            return;
+        }
+        call.running = true;
+        self.push(AgentEvent::ToolStarted { call_id: id.into() });
+    }
+
+    /// `(ready, finished)` for a call that was started, or `None`.
+    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
+    pub(crate) fn call_state(&self, id: &str) -> Option<(bool, bool)> {
+        self.calls
+            .get(id)
+            .filter(|c| c.started)
+            .map(|c| (c.ready, c.finished))
+    }
+
     pub(crate) fn tool_finished(&mut self, id: &str, result: ToolOutcome) {
         let call = self.calls.entry(id.to_owned()).or_default();
         if call.finished {
@@ -419,10 +473,14 @@ impl Emitter {
     }
 
     pub(crate) fn error(&mut self, message: impl Into<String>) {
+        self.error_with(message, false);
+    }
+
+    pub(crate) fn error_with(&mut self, message: impl Into<String>, retryable: bool) {
         self.errored = true;
         self.push(AgentEvent::Error {
             message: message.into(),
-            retryable: false,
+            retryable,
         });
     }
 

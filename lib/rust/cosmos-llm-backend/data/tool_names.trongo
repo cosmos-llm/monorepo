@@ -34,7 +34,7 @@
     }
     {
       :canonical "web_fetch"
-      :names ["webfetch" "web_fetch"]
+      :names ["webfetch" "web_fetch" "fetch"]
     }
     {
       :canonical "web_search"

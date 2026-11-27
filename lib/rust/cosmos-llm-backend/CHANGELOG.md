@@ -40,3 +40,27 @@
   `scripts/record-fixtures.sh` to record new ones from installed CLIs.
 - `spawn`: starts an `Invocation`, writes stdin in the background and keeps
   the stderr tail.
+- `acp` feature: an Agent Client Protocol client. `run` drives an
+  `acp_json_rpc` spec through `initialize`, `session/load` (when resuming
+  and the agent can) or `session/new`, model selection
+  (`session/set_config_option`, then `session/set_model`), and
+  `session/prompt` with `resource_link` images; cancellation sends
+  `session/cancel` and kills after a grace period. Permission requests go to
+  `RunOptions::approver` as `ApprovalRequest`s with `ToolOrigin::Backend`
+  and the usual approval events; `choose_option` maps the `Decision` onto
+  the agent's options, `AllowAlways` grants are remembered, and a request
+  no option fits fails the run instead of hanging. With no approver,
+  `Posture::Unattended` uses `UnattendedApprover` and supervised runs deny.
+  Every answer is a `PermissionRecord` on `RunOutcome::approvals`. Tool
+  calls the agent never closes are closed by the host
+  (`display.host_synthesized`). A silence watchdog (`AcpSettings`, 10
+  minutes, reset by every line, paused while the approver decides) and
+  request timeouts fail the run as retryable; agent errors are classified
+  by the provider-error pattern table. Fake-agent tests in
+  `tests/acp_fake.rs`; golden files for `AcpSettings`, `PermissionRecord`
+  and an ACP `Invocation`.
+- `PromptMethod::Protocol` and `Invocation::protocol` (`ProtocolTurn`): the
+  prompt travels over the backend's protocol and stdin stays open.
+  `BackendProcess::take_stdin` and `wait_or_kill`.
+- `RunOutcome::resumed`. `RunOutcome` is now `PartialEq` only.
+- The ACP tool kind `fetch` maps to `web_fetch`.

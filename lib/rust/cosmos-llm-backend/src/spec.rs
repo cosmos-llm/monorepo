@@ -220,6 +220,21 @@ impl BackendSpec {
                 ));
             }
         }
+        let protocol = self
+            .prompt_delivery
+            .methods
+            .contains(&PromptMethod::Protocol);
+        let acp = self.stream_format == StreamFormat::AcpJsonRpc;
+        if acp && self.prompt_delivery.methods != [PromptMethod::Protocol] {
+            errors.push(
+                "stream_format acp_json_rpc needs prompt_delivery.methods [protocol]".to_owned(),
+            );
+        } else if protocol && !acp {
+            errors.push(format!(
+                "prompt_delivery allows Protocol but stream_format {:?} has no protocol",
+                self.stream_format
+            ));
+        }
         if errors.is_empty() {
             Ok(())
         } else {
@@ -449,6 +464,10 @@ pub enum PromptMethod {
     Arg,
     /// Written to a temporary file substituted for `{prompt_file}`.
     File,
+    /// Sent over the stream protocol once the process is up (ACP
+    /// `session/prompt`). Stdin stays open as the protocol channel. Only
+    /// valid, and required, for [`StreamFormat::AcpJsonRpc`].
+    Protocol,
 }
 
 /// What goes on stdin.

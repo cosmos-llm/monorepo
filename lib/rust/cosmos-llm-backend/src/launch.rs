@@ -171,6 +171,30 @@ pub struct Invocation {
     /// For [`PromptMethod::File`]: where to write the prompt before spawning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_file: Option<PromptFile>,
+    /// For [`PromptMethod::Protocol`]: what to send once the protocol is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ProtocolTurn>,
+}
+
+/// The parts of a [`Turn`] a protocol backend (ACP) receives over its
+/// protocol rather than on the command line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ProtocolTurn {
+    /// The prompt.
+    pub prompt: String,
+    /// The model to select, or `None` for the agent's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Images, sent as `resource_link` blocks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PathBuf>,
+    /// A stored session to load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_session_id: Option<String>,
+    /// Who answers the agent's permission requests when no approver is set.
+    #[serde(default)]
+    pub posture: Posture,
 }
 
 /// A prompt file to write before spawning, and remove afterwards.
@@ -292,7 +316,11 @@ pub fn plan(
         _ => return Err(LaunchError::Unavailable(spec.id.clone())),
     };
     check_posture(spec, turn)?;
-    if !turn.images.is_empty() && !spec.args.iter().any(|r| uses(r, "image")) {
+    let protocol_images = spec
+        .prompt_delivery
+        .methods
+        .contains(&PromptMethod::Protocol);
+    if !turn.images.is_empty() && !protocol_images && !spec.args.iter().any(|r| uses(r, "image")) {
         return Err(LaunchError::ImagesUnsupported(spec.id.clone()));
     }
 
@@ -302,6 +330,17 @@ pub fn plan(
         .unwrap_or_else(default_max_arg_bytes);
     for method in &spec.prompt_delivery.methods {
         let inv = match method {
+            PromptMethod::Protocol => {
+                let mut inv = build(spec, detected, turn, &program, *method, None, None, None);
+                inv.protocol = Some(ProtocolTurn {
+                    prompt: turn.prompt.clone(),
+                    model: model_of(turn).map(str::to_owned),
+                    images: turn.images.clone(),
+                    resume_session_id: turn.resume_session_id.clone(),
+                    posture: turn.posture,
+                });
+                inv
+            }
             PromptMethod::Stdin => {
                 let payload = match spec.prompt_delivery.stdin_format {
                     StdinFormat::Text => turn.prompt.clone(),
@@ -380,10 +419,7 @@ fn build(
     let file_path = prompt_file
         .as_ref()
         .map(|f| f.path.to_string_lossy().into_owned());
-    let model = turn
-        .model
-        .as_deref()
-        .filter(|m| !m.is_empty() && *m != "default");
+    let model = model_of(turn);
     let cwd = turn.cwd.to_string_lossy().into_owned();
     let dirs: Vec<String> = turn
         .extra_dirs
@@ -464,7 +500,15 @@ fn build(
         prompt_method: method,
         stdin,
         prompt_file,
+        protocol: None,
     }
+}
+
+/// The turn's model, unless absent or `default`.
+fn model_of(turn: &Turn) -> Option<&str> {
+    turn.model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default")
 }
 
 fn uses(rule: &crate::spec::ArgRule, name: &str) -> bool {
@@ -601,6 +645,49 @@ mod tests {
 
     fn detected(id: &str) -> Detected {
         Detected::assume(id, format!("/bin/{id}"))
+    }
+
+    fn acp_spec() -> BackendSpec {
+        serde_json::from_value(json!({
+            "id": "acp",
+            "bins": ["acp-agent"],
+            "args": [{"args": ["--acp"]}, {"args": ["--model", "{model}"]}],
+            "prompt_delivery": {"methods": ["protocol"]},
+            "stream_format": "acp_json_rpc",
+            "approvals": "routed"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_protocol_prompt_rides_on_the_invocation() {
+        let spec = acp_spec();
+        spec.validate().unwrap();
+        let turn = Turn::new("hi", "/tmp")
+            .model("m")
+            .image("a.png")
+            .resume("s1");
+        // Supervised and tool-using is fine: approvals are routed.
+        let inv = plan(&spec, &detected("acp"), &turn, &PlanOptions::default()).unwrap();
+        assert_eq!(inv.args, ["--acp", "--model", "m"]);
+        assert_eq!(inv.prompt_method, PromptMethod::Protocol);
+        assert!(inv.stdin.is_none() && inv.prompt_file.is_none());
+        let p = inv.protocol.unwrap();
+        assert_eq!(p.prompt, "hi");
+        assert_eq!(p.model.as_deref(), Some("m"));
+        assert_eq!(p.images, [PathBuf::from("a.png")]);
+        assert_eq!(p.resume_session_id.as_deref(), Some("s1"));
+        assert_eq!(p.posture, Posture::Supervised);
+    }
+
+    #[test]
+    fn protocol_delivery_and_the_acp_format_go_together() {
+        let mut spec = acp_spec();
+        spec.prompt_delivery.methods = vec![PromptMethod::Stdin];
+        assert!(spec.validate().is_err());
+        let mut plain = acp_spec();
+        plain.stream_format = crate::spec::StreamFormat::Plain;
+        assert!(plain.validate().is_err());
     }
 
     #[test]

@@ -17,6 +17,9 @@ default = ["trongo"]
 # `from_trongo`/`to_trongo` for the serde IRs and `Registry::load_trongo`.
 # The IR types themselves never depend on it.
 trongo = ["dep:trongoscript"]
+# The ACP client (`acp`): drive any Agent Client Protocol agent over stdio,
+# with its permission requests routed to a `cosmos_llm_tool::Approver`.
+acp = []
 
 [dependencies]
 # `AgentEvent`, the stream every normalizer produces, and the client crate's
@@ -33,3 +36,8 @@ trongoscript = { version = "0.1", optional = true }
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "fs"] }
+
+[[test]]
+name = "acp_fake"
+harness = false
+required-features = ["acp"]

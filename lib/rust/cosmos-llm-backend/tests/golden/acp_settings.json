@@ -1,0 +1,5 @@
+{
+  "silence_limit_ms": 600000,
+  "request_timeout_ms": 120000,
+  "cancel_grace_ms": 5000
+}

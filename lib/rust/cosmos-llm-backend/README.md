@@ -98,7 +98,8 @@ each CLI's "don't ask" flags with the `unattended` condition, and they are
 
 `denies` means the CLI's non-interactive mode refuses calls that need
 approval on its own; `none` means it may act without asking, or wait on a
-prompt. No built-in spec routes approvals yet; that is the ACP client.
+prompt. `routed` is for ACP agents (the `acp` feature): their permission
+requests come back to our approver.
 
 ## Running a turn and normalizing events
 
@@ -117,7 +118,7 @@ let outcome = run(spec, detected, &turn, RunOptions::default(), tx).await?;
   each absorbed line is replayed on its own, so a valid frame is never lost.
 - One `Normalizer` per stream format: Claude Code stream-json, Codex
   `exec --json`, OpenCode `run --format json`, Gemini CLI stream-json, and
-  plain text. ACP (`acp_json_rpc`) needs the ACP client and is not here yet.
+  plain text. ACP (`acp_json_rpc`) is driven by the ACP client below.
 - A turn is one model call where the stream shows it (Claude Code messages,
   OpenCode steps), otherwise the backend's whole turn. Tool calls go
   `ToolCallStarted` → `ToolCallArgsDelta`s → `ToolCallReady` → `ToolStarted`
@@ -142,11 +143,66 @@ produce next to them. `scripts/record-fixtures.sh` records new streams from
 the installed CLIs (it spends tokens); `UPDATE_FIXTURES=1 cargo test --test
 fixtures` rewrites the expected events for review.
 
+## ACP agents
+
+With the `acp` feature, any Agent Client Protocol agent is one spec away:
+
+```json
+{"id": "my-acp-agent", "bins": ["my-agent"],
+ "args": [{"args": ["--acp"]}],
+ "prompt_delivery": {"methods": ["protocol"]},
+ "stream_format": "acp_json_rpc", "approvals": "routed"}
+```
+
+`run` speaks JSON-RPC on the agent's stdin and stdout: `initialize`,
+`session/load` (when the turn resumes and the agent can load sessions;
+`RunOutcome::resumed` says whether it did) or `session/new`, the model by
+`session/set_config_option` with a `session/set_model` fallback, then
+`session/prompt` with the text and a `resource_link` per image. Cancelling
+sends `session/cancel` and kills the agent if it has not stopped within
+`AcpSettings::cancel_grace_ms`.
+
+Permission requests are real approvals:
+
+```rust
+let approver = Arc::new(FnApprover::new(|req| {
+    if req.hints.destructive { Decision::deny("read-only today") } else { Decision::Allow }
+}));
+let outcome = run(spec, detected, &turn, RunOptions::default().approver(approver), tx).await?;
+for record in &outcome.approvals { println!("{record:?}"); }
+```
+
+- Each `session/request_permission` becomes an `ApprovalRequest` with
+  `ToolOrigin::Backend`, between the call's `ToolCallReady` and
+  `ToolStarted`, with `ApprovalRequested`/`ApprovalResolved` events.
+- `acp::choose_option` sends the decision back as one of the agent's
+  options: `Allow` as `allow_once`; `AllowAlways` as `approve_for_session`,
+  `allow_always` or `allow_once`; `Deny` as `reject_once` or
+  `reject_always`; `Abort` cancels the turn. When nothing fits, the run
+  fails instead of guessing or hanging.
+- `AllowAlways` grants are remembered for the run, so calls they cover are
+  answered without asking again.
+- With no approver, `Posture::Unattended` allows (`acp::UnattendedApprover`)
+  and `Posture::Supervised` denies.
+- Every answer is a `PermissionRecord` on `RunOutcome::approvals`.
+
+Every tool row that was shown gets a `ToolFinished`; one the agent never
+closes is closed at turn end with `display.host_synthesized`. A silence
+watchdog (`AcpSettings::silence_limit_ms`, 10 minutes, reset by every line,
+not counting time the approver takes, 0 to disable) and request timeouts
+fail the run as retryable, and an agent error is retryable when the
+provider-error pattern table calls it transient. The client offers no file
+system or terminal methods, and passes no MCP servers yet.
+
+`tests/acp_fake.rs` runs the client against a scripted fake agent: the test
+binary itself, started with `FAKE_ACP_SCENARIO` set.
+
 ## Features
 
 | Feature | Default | Adds |
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo`, `Registry::load_trongo` |
+| `acp` | no | the ACP client (`acp` module), `RunOptions::approver` and `RunOptions::acp`, `RunOutcome::approvals` |
 
 ## License
 

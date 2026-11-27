@@ -1,0 +1,12 @@
+{
+  "call_id": "t1",
+  "tool": "bash",
+  "options": [
+    {"option_id": "once", "name": "Allow", "kind": "allow_once"},
+    {"option_id": "always", "name": "Always allow", "kind": "allow_always"},
+    {"option_id": "reject", "name": "Reject", "kind": "reject_once"}
+  ],
+  "decision": {"type": "deny", "reason": "not on main"},
+  "asked": true,
+  "outcome": {"type": "selected", "option_id": "reject"}
+}

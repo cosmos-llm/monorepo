@@ -18,6 +18,8 @@
 //! - [`run`] does all of that and turns the CLI's stream into our
 //!   `AgentEvent`s through a per-format [`Normalizer`] and a data-driven
 //!   [`ToolNameMap`].
+//! - With the `acp` feature, `acp` is a client for any Agent Client
+//!   Protocol agent, whose permission requests go to our approver.
 //!
 //! ## Posture
 //!
@@ -43,6 +45,8 @@
 //! assert!(inv.args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
 //! ```
 
+#[cfg(feature = "acp")]
+pub mod acp;
 pub mod detect;
 mod exec;
 pub mod framer;
@@ -60,7 +64,8 @@ pub use detect::{
     AuthStatus, DetectOptions, Detected, Detector, Diagnostic, DiagnosticCode, ModelsSource,
 };
 pub use launch::{
-    check_posture, plan, Invocation, LaunchError, PlanOptions, Posture, PromptFile, Turn,
+    check_posture, plan, Invocation, LaunchError, PlanOptions, Posture, PromptFile, ProtocolTurn,
+    Turn,
 };
 pub use normalize::{for_format, NormalizeOptions, Normalizer};
 pub use process::{spawn, BackendProcess, ExitInfo, SpawnError};

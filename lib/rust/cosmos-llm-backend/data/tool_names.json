@@ -9,7 +9,7 @@
     {"canonical": "grep", "names": ["grep", "search", "search_file_content", "rg"]},
     {"canonical": "glob", "names": ["glob", "find_files"]},
     {"canonical": "ls", "names": ["ls", "list", "list_directory"]},
-    {"canonical": "web_fetch", "names": ["webfetch", "web_fetch"]},
+    {"canonical": "web_fetch", "names": ["webfetch", "web_fetch", "fetch"]},
     {"canonical": "web_search", "names": ["websearch", "web_search", "google_web_search"]},
     {"canonical": "todo_write", "names": ["todowrite", "todo_write", "write_todos", "update_plan"]}
   ]

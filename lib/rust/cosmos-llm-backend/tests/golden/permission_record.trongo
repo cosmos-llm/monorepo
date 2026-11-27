@@ -1,0 +1,12 @@
+{
+  :asked true
+  :call_id "t1"
+  :decision {:reason "not on main" :type "deny"}
+  :options [
+    {:kind "allow_once" :name "Allow" :option_id "once"}
+    {:kind "allow_always" :name "Always allow" :option_id "always"}
+    {:kind "reject_once" :name "Reject" :option_id "reject"}
+  ]
+  :outcome {:option_id "reject" :type "selected"}
+  :tool "bash"
+}
