@@ -28,7 +28,7 @@ module Cosmos
                                     :tool_choice, :extra, :reasoning, :cache_tools) do
       def initialize(model: nil, messages: [], temperature: nil, max_tokens: nil, top_p: nil, stop: nil, tools: nil,
                      tool_choice: nil, extra: {}, reasoning: nil, cache_tools: nil)
-        super(model: model, messages: Array(messages).freeze, temperature: temperature, max_tokens: max_tokens,
+        super(model: model, messages: Array(messages).dup.freeze, temperature: temperature, max_tokens: max_tokens,
               top_p: top_p, stop: stop, tools: tools, tool_choice: tool_choice,
               extra: (extra || {}).transform_keys(&:to_s).freeze, reasoning: reasoning,
               cache_tools: cache_tools && Block.cache_hint(cache_tools))
