@@ -73,6 +73,29 @@
   non-streaming POST is not replayed after a read or write timeout, since the provider
   may already have run and billed it (`stopped_because: :sent_request_timed_out`);
   connect failures and retryable statuses are still retried, and GET is retried as before.
+- Added `Cosmos::Llm::Chat`, a conversation object. `Cosmos::Llm.chat(provider:, model:)`
+  (no messages) returns one. Settings set with `with_instructions`, `with_temperature`,
+  `with_max_tokens`, `with_top_p`, `with_stop`, `with_tool_choice`, `with_params` and
+  `with_tools` stick for every turn. `ask(text) { |chunk| }` appends the user message and
+  returns the assistant `Message` (streamed when a block is given); tools that respond to
+  `call` are run and the model asked again, up to `max_steps` requests. `with_model(id,
+  provider:)` switches model or provider mid-conversation. `usage` sums every request.
+  `before_request { |body| }` changes the rendered request body; the egress policy is
+  checked again afterwards. `truncate_to(index)` drops a turn for edit-and-resend.
+- Added `Cosmos::Llm::ChatState` / `ChatSettings`, the chat as data (`to_h` / `from_h`,
+  versioned with `v`). A restored chat sends the same request body. Keys, the egress
+  policy and transport settings are not stored in it.
+- Added `Cosmos::Llm::ToolSchema` (tool schemas in the Rust client's `name` /
+  `description` / `input_schema` shape, lowered to OpenAI functions for chat-completions
+  protocols) and `Cosmos::Llm::History.validate!` / `HistoryError` (the Rust
+  `validate_history` checks).
+- Added `Client#reply(params) { |chunk| }`, which returns the assistant `Message` from a
+  completion or a stream. `completion` and `chat` still return the response objects.
+  `Provider#completion` / `#stream` take a `before_send:` hook.
+- Fixed: `Client#clone_with(model:)` ignored the model it was given. It now also keeps
+  the provider options (`api_key:`, `base_url:`) on the same provider, and takes
+  `provider:` to switch provider while keeping the egress policy and transport settings.
+  Added `Client#provider_slug`.
 
 ## [0.1.4] - 2024-10-13
 

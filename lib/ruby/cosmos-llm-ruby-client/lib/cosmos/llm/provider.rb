@@ -207,11 +207,13 @@ module Cosmos
       # Sends a chat request and returns the protocol's response object.
       #
       # @param options [Hash, CompletionRequest]
+      # @param before_send [#call, nil] gets the rendered body and returns
+      #   the body to send (see {Client#reply})
       # @return [Object] e.g. {Protocols::ChatCompletions::Response}
       # @raise [UnsupportedParameterError] for an option the protocol cannot carry
-      def completion(options)
-        request, protocol = chat_request(options, :chat)
-        body = finalize_body(:chat, protocol.render_chat(request, provider: slug), request)
+      def completion(options = {}, before_send: nil, **more)
+        request, protocol = chat_request(Provider.merge_options(options, more), :chat)
+        body = rendered_body(:chat, protocol.render_chat(request, provider: slug), request, before_send)
         path = endpoint(:chat, protocol.chat_path(request.model), protocol.chat_query)
         response = connection_for(request.model).post(path) do |req|
           req.headers.merge!(headers(:chat))
@@ -230,16 +232,27 @@ module Cosmos
       # returns what arrived, with +meta[:finish_reason]+ nil.
       #
       # @param options [Hash, CompletionRequest]
+      # @param before_send [#call, nil] as for {#completion}
       # @yield [StreamChunk]
       # @return [Message]
       # @raise [ToolCallParseError, ToolCallTruncatedError] for tool
       #   arguments that are not valid JSON once the stream ends
-      def stream(options, &block)
-        request, protocol = chat_request(options, :stream)
+      def stream(options = {}, before_send: nil, **more, &block)
+        request, protocol = chat_request(Provider.merge_options(options, more), :stream)
         acc = StreamAccumulator.new
         state = protocol.stream_state
-        response = open_stream(request, protocol) { |event| stream_event(protocol, state, acc, event, &block) }
+        response = open_stream(request, protocol, before_send) do |event|
+          stream_event(protocol, state, acc, event, &block)
+        end
         handle_response(response, protocol) { protocol.stream_message(acc, state, provider: slug) }
+      end
+
+      # Options given as keywords (+completion(model: ..., messages: ...)+)
+      # land in +more+ once the method takes a keyword of its own.
+      #
+      # @api private
+      def self.merge_options(options, more)
+        more.empty? ? options : (options || {}).to_h.merge(more)
       end
 
       # @return [Object] the protocol's embedding response
@@ -290,8 +303,8 @@ module Cosmos
       end
 
       # Posts a streamed request, handing each parsed event to the block.
-      def open_stream(request, protocol, &on_event)
-        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
+      def open_stream(request, protocol, before_send = nil, &on_event)
+        body = rendered_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request, before_send)
         path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
         connection_for(request.model).post_stream(path) do |stream|
           stream.on_chunk(&on_event)
@@ -299,6 +312,13 @@ module Cosmos
           stream.headers['Accept'] = 'text/event-stream'
           stream.body = body
         end
+      end
+
+      # The body to send: the protocol's rendering, finalized by the
+      # provider, then handed to the caller's +before_send+ hook if any.
+      def rendered_body(operation, body, request, before_send)
+        body = finalize_body(operation, body, request)
+        before_send ? before_send.call(body) : body
       end
 
       # Parses one event, folds its chunks into +acc+ and yields the ones

@@ -68,6 +68,27 @@ response = client.chat(
 puts response.choices.first.message.content
 ```
 
+`Cosmos::Llm.chat` without messages returns a `Chat`, which keeps the history
+and settings between turns and returns a `Message` from `ask`:
+
+```ruby
+chat = Cosmos::Llm.chat(provider: :anthropic, model: 'claude-sonnet-4-6')
+                  .with_instructions('You are terse.')
+                  .with_temperature(0.2)       # settings stick for every turn
+                  .with_tools(calculator)      # a Tool::Definition is run when called
+reply = chat.ask('2+2?') { |chunk| print chunk.text }  # streams when given a block
+chat.with_model('gpt-4o', provider: :openai).ask('and 3+3?')  # same history
+chat.usage                                    # summed Usage
+chat.before_request { |body| body['metadata'] = { 'trace' => 'abc' } }
+
+saved = chat.to_h                             # ChatState: messages, settings, tools, usage
+Cosmos::Llm::Chat.from_h(saved, api_key: ENV['ANTHROPIC_API_KEY']).ask('go on')
+```
+
+Keys, the egress policy and transport settings belong to the client and are
+not saved in `to_h`; a provider switch keeps the egress policy and timeouts.
+`client.reply(messages: [...])` is the one-shot call that returns a `Message`.
+
 ### Messages and Content Blocks
 
 `Cosmos::Llm::Message` is a provider-neutral message: a role and an ordered

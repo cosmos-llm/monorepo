@@ -182,25 +182,31 @@ module Cosmos
       client.complete(text)
     end
 
-    # Creates a chat completion with minimal setup.
+    # Starts a {Chat}, or, given messages, sends one chat completion.
     #
-    # This is a convenience method for quick chat interactions that automatically
-    # creates a client and performs the chat completion.
+    # Without +messages+ it returns a {Chat} on a new client: the
+    # conversation object, whose settings stick and whose {Chat#ask} returns
+    # a {Message}. With +messages+ it keeps its older behaviour: one
+    # request, returning the provider's response object.
     #
-    # @param messages [Array<Hash>] Array of message hashes with :role and :content
+    # @param messages [Array<Hash>, nil] Array of message hashes with :role and :content
     # @param provider [Symbol] The provider to use (default: :openai)
-    # @param model [String] The model to use (required)
+    # @param model [String] The model to use (required with +messages+)
     # @param options [Hash] Additional options for the client and request
-    # @return [Object] The chat response object
+    # @return [Chat, Object] a chat, or the chat response object
     # @raise [ArgumentError] If required parameters are missing
+    # @example A conversation
+    #   chat = Cosmos::Llm.chat(provider: :anthropic, model: 'claude-sonnet-4-6')
+    #   chat.ask('Hello!').text
     # @example Simple chat
     #   response = Cosmos::Llm.chat(
     #     [{ role: 'user', content: 'Hello!' }],
     #     model: 'gpt-4'
     #   )
     #   puts response.choices.first.message.content
-    def self.chat(messages, provider: :openai, model: nil, **options)
-      raise ArgumentError, 'messages are required' if messages.nil? || messages.empty?
+    def self.chat(messages = nil, provider: :openai, model: nil, **options)
+      return Chat.new(provider: provider, model: model, **options) if messages.nil?
+      raise ArgumentError, 'messages are required' if messages.empty?
       raise ArgumentError, 'model is required' if model.nil? || model.to_s.strip.empty?
 
       request_keys = %i[temperature max_tokens top_p frequency_penalty presence_penalty]
@@ -237,6 +243,7 @@ require 'cosmos/llm/provider'
 require 'cosmos/llm/wire'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/client'
+require 'cosmos/llm/chat'
 require 'cosmos/llm/response_helpers'
 require 'cosmos/llm/provider_utilities'
 
