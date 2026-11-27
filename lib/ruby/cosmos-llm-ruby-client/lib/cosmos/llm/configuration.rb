@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'ostruct'
+require 'cosmos/llm/transport'
 
 module Cosmos
   module Llm
@@ -68,6 +69,22 @@ module Cosmos
       # @return [String] The default provider name to use when none is specified
       attr_accessor :default_provider
 
+      # Timeouts and retries for every provider, unless a client overrides
+      # them (see {Transport::Settings#merge} for the options).
+      #
+      # @example
+      #   Cosmos::Llm.configure do |config|
+      #     config.transport = { timeout: 120, max_retries: 5 }
+      #   end
+      #
+      # @return [Transport::Settings]
+      def transport = @transport ||= Transport::Settings.new
+
+      # @param value [Transport::Settings, Hash, nil] +nil+ restores the defaults
+      def transport=(value)
+        @transport = value.nil? ? nil : Transport::Settings.coerce(value)
+      end
+
       # @return [Hash<Symbol, OpenStruct>] Hash of provider configurations keyed by provider name
       attr_reader :providers
 
@@ -91,6 +108,7 @@ module Cosmos
       # @return [void]
       def clear
         @providers.clear
+        @transport = nil
         @default_provider = 'openai'
         load_from_env
       end

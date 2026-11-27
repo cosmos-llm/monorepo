@@ -148,7 +148,8 @@ class TestHttpClient < Minitest::Test
     faraday_error = Faraday::TooManyRequestsError.new('Too Many Requests')
     faraday_error.stubs(:response_body).returns(error_body)
 
-    stub_conn.expects(:post).raises(faraday_error)
+    # Retryable, and no stream bytes arrived: the default policy tries three times.
+    stub_conn.expects(:post).raises(faraday_error).times(3)
 
     response = @client.post_stream('/stream') do |stream|
       stream.headers['Authorization'] = 'Bearer token'
@@ -188,7 +189,8 @@ class TestHttpClient < Minitest::Test
     faraday_error.stubs(:response_status).returns(500)
     faraday_error.stubs(:response_body).returns(error_body)
 
-    stub_conn.expects(:post).raises(faraday_error)
+    # Retryable, and no stream bytes arrived: the default policy tries three times.
+    stub_conn.expects(:post).raises(faraday_error).times(3)
 
     response = @client.post_stream('/stream') do |stream|
       stream.headers['Authorization'] = 'Bearer token'
