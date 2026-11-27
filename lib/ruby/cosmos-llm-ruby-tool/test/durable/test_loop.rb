@@ -2,12 +2,15 @@
 
 require 'test_helper'
 require 'cosmos/llm'
+require 'cosmos/llm/test_helper'
 %w[openai groq anthropic google].each { |p| require "cosmos/llm/providers/#{p}" }
 
 module Cosmos
   module Llm
     module Tool
       class TestLoop < Minitest::Test
+        include Cosmos::Llm::TestHelper
+
         FakeResponse = Struct.new(:text, :tool_use, :raw_tool_calls) do
           def tool_use?
             tool_use
@@ -50,24 +53,29 @@ module Cosmos
           assert_equal 1, client.requests.length
         end
 
+        # Scripted replies through a real client: the tool really runs, and
+        # its result goes back in the chat-completions history.
         def test_dispatches_tool_calls_through_registry_by_name
-          responses = [
-            FakeResponse.new('', true, [{ 'id' => 'call_1', 'name' => 'echo', 'input' => { 'value' => 'hello' } }]),
-            FakeResponse.new('done', false, [])
-          ]
-          client = FakeClient.new { |_params, n| responses[n - 1] }
+          script = stub_replies tool_call(:echo, value: 'hello'), 'done'
 
-          result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+          result = Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'), tools: [@echo_tool], user: 'hi',
+                            max_steps: 5)
 
           assert_equal 'done', result[:text]
           assert_equal 2, result[:steps_taken]
 
-          # Second request should carry the tool_result with the dispatched value
-          second_request = client.requests[1]
-          tool_result_block = second_request[:messages].last[:content].first
-          assert_equal 'tool_result', tool_result_block['type']
-          assert_equal 'call_1', tool_result_block['tool_use_id']
-          assert_equal 'echoed:hello', tool_result_block['content']
+          # Second request should carry the tool result with the dispatched value
+          tool_message = script.requests[1].messages.last
+          assert_equal({ role: 'tool', tool_call_id: 'call_1', content: 'echoed:hello' }, tool_message)
+        end
+
+        def test_a_rate_limited_turn_is_retried_and_the_run_goes_on
+          script = stub_replies error(Cosmos::Llm::RateLimitError), tool_call(:echo, value: 'x'), 'done'
+
+          result = Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'), tools: [@echo_tool], user: 'hi')
+
+          assert_equal ['done', 2, :finished], result.values_at(:text, :steps_taken, :reason)
+          assert_equal 3, script.requests.size
         end
 
         def test_accepts_a_registry_directly
@@ -318,14 +326,11 @@ module Cosmos
         end
 
         def test_usage_accumulates_across_turns
-          call = { 'id' => 'call_1', 'name' => 'echo', 'input' => { 'value' => 'x' } }
-          responses = [
-            UsageResponse.new('', true, [call], FakeUsage.new(10, 5, 15)),
-            UsageResponse.new('done', false, [], FakeUsage.new(20, 4, 24))
-          ]
-          client = FakeClient.new { |_params, n| responses[n - 1] }
+          stub_replies reply(tool_call(:echo, value: 'x'), usage(prompt_tokens: 10, completion_tokens: 5)),
+                       reply('done', usage(prompt_tokens: 20, completion_tokens: 4))
 
-          result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
+          result = Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'), tools: [@echo_tool], user: 'hi',
+                            max_steps: 5)
 
           assert_equal 30, result[:usage][:prompt_tokens]
           assert_equal 9, result[:usage][:completion_tokens]

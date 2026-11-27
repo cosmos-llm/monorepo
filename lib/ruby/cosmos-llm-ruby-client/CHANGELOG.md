@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added the `:scripted` provider (`Cosmos::Llm::Providers::Scripted`) and
+  `Cosmos::Llm::TestHelper` (`require 'cosmos/llm/test_helper'`): `stub_replies` scripts
+  what the model replies, with `reply`, `tool_call`, `thinking`, `usage`, `error` and
+  `chunks`, so code that uses the client can be tested through the real client, tool loop
+  and streaming without HTTP fixtures. Replies stream as `StreamChunk`s that add up to the
+  non-streamed message; scripted errors (any error class, or a failure category) are
+  retried under the transport retry policy as the HTTP transport would; a request past the
+  last reply raises `Scripted::ExhaustedError`. While stubbed, every provider slug answers
+  from the script unless `intercept: false`.
+- Fixed: `CompletionRequest` froze the caller's `messages` array, so `Tool::Loop` raised
+  `FrozenError` on its second turn against any real provider.
 - Added `Cosmos::Llm::Message` and `Cosmos::Llm::Block` content blocks (text, image,
   document, audio, thinking, redacted thinking, tool use, tool result). `to_h`/`from_h`
   match the Rust client's JSON shape; older hash shapes are still read.

@@ -63,4 +63,14 @@ class TestCompletionRequest < Minitest::Test
     assert R.new(messages: [M.user('hi')]).ir_messages?
     refute R.new(messages: [{ role: 'user', content: 'hi' }]).ir_messages?
   end
+
+  # The tool loop appends to the array it passed; the request must not
+  # freeze it.
+  def test_from_options_leaves_the_callers_messages_unfrozen
+    messages = [{ role: 'user', content: 'hi' }]
+    request = R.from_options(messages: messages)
+
+    refute_predicate messages, :frozen?
+    assert_predicate request.messages, :frozen?
+  end
 end
