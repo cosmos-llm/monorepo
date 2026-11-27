@@ -12,7 +12,7 @@ use cosmos_llm::{
     Reasoning, ReasoningEffort,
 };
 use futures_util::StreamExt;
-use retry_policy::RetryPolicy;
+use retry_policy::{Jitter, RetryPolicy};
 
 fn req(token: &CancellationToken) -> CompletionRequest {
     CompletionRequest::new("mock-model", vec![Message::user("hi")]).with_cancel(token.clone())
@@ -65,7 +65,10 @@ async fn a_cancel_during_backoff_starts_no_second_attempt() {
     let client = Client::from_provider(Box::new(SharedMock(provider.clone()))).with_retry(
         RetryPolicy::new()
             .max_attempts(3)
-            .initial_backoff(Duration::from_secs(30)),
+            .initial_backoff(Duration::from_secs(30))
+            // No jitter: full jitter could draw a backoff under 5 s, and the
+            // retry would then start before the cancel below.
+            .jitter(Jitter::None),
     );
     let token = CancellationToken::new();
 
