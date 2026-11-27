@@ -14,7 +14,7 @@ use cosmos_llm_backend::resume::RejectionSignal;
 use cosmos_llm_backend::trongo::{from_trongo, to_trongo};
 use cosmos_llm_backend::{
     plan, BackendSet, Detected, Invalidation, Invocation, PlanOptions, Posture, Registry,
-    ResumeRecord, ResumeReport, ResumeVerdict, ToolNameMap, Turn,
+    ResumeRecord, ResumeReport, ResumeVerdict, SteerRefused, Steering, ToolNameMap, Turn,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -112,6 +112,14 @@ fn resume_verdicts() {
     let v: Vec<ResumeVerdict> = check("tests/golden/resume_verdicts");
     assert_eq!(v[0], ResumeVerdict::Resume);
     assert_eq!(v[2].reasons(), [Invalidation::ResumeRejected]);
+}
+
+#[test]
+fn steering() {
+    let s: Vec<Steering> = check("tests/golden/steering");
+    assert_eq!(s[1], Steering::StdinJsonl);
+    let r: Vec<SteerRefused> = check("tests/golden/steer_refused");
+    assert_eq!(r[0], SteerRefused::RuntimeUnsupported);
 }
 
 #[test]

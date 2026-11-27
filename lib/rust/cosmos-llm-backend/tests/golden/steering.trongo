@@ -1,0 +1,5 @@
+[
+  {:type "none"}
+  {:type "stdin_jsonl"}
+  {:method "session/steer" :type "rpc"}
+]

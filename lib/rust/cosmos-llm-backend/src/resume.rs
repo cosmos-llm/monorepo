@@ -38,7 +38,7 @@ use tokio::sync::mpsc;
 
 use crate::detect::Detected;
 use crate::launch::{plan, Turn};
-use crate::run::{run_invocation, BackendError, RunOptions, RunOutcome};
+use crate::run::{run_invocation, steered, BackendError, RunOptions, RunOutcome};
 use crate::spec::{BackendSpec, ResumeMode, StreamFormat};
 
 /// What is stored after a turn on a backend, one per (conversation,
@@ -738,7 +738,7 @@ pub async fn run_resumable(
     let (outcome, tap) = if let Some(id) = resume_id {
         report.attempted = true;
         let resumed = reseed_prompt(conversation, &turn.prompt, include_stable, false);
-        let mut t = turn.clone();
+        let mut t = steered(turn, &options);
         t.prompt.clone_from(&resumed.text);
         t.resume_session_id = Some(id);
         let mut inv = plan(spec, detected, &t, &options.plan)?;
@@ -833,7 +833,7 @@ fn fresh_invocation(
     prompt: &str,
     options: &RunOptions,
 ) -> Result<crate::launch::Invocation, BackendError> {
-    let mut t = turn.clone();
+    let mut t = steered(turn, options);
     t.prompt = prompt.to_owned();
     t.resume_session_id = None;
     Ok(plan(spec, detected, &t, &options.plan)?)

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Mid-turn steering
+
+- `Steering` (`none`, `stdin_jsonl`, `rpc { method }`) on
+  `BackendSpec::steering`, checked by `validate`; the built-in Claude Code
+  spec has `stdin_jsonl` and adds `--input-format stream-json` under the
+  new `Condition::Steering`.
+- `SteerHandle` in `RunOptions::steer`: `inject(message)` delivers into the
+  running turn or returns `SteerRefused` (`runtime_unsupported`,
+  `run_terminal`, `stdin_closed`, `not_started`); `check` says which without
+  sending. Each delivered message is followed by `AgentEvent::InputDelivered`.
+- A steered `stdin_jsonl` turn sends its prompt as a stream-json line and
+  keeps stdin open (`Turn::steer`, `Invocation::steering`,
+  `BackendProcess::write_line`/`close_stdin`/`stdin_open`). The run closes
+  stdin after the turn-ending `result` frame, never on a `tool_use` stop.
+- ACP: with `rpc`, each message is sent as that request while
+  `session/prompt` runs.
+- Golden files for `Steering` and `SteerRefused`.
+
 ### Resume guard and reseed
 
 - `resume` module. `ResumeRecord` (session id, model, cwd, message cursor,

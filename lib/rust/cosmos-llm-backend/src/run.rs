@@ -11,10 +11,12 @@ use tokio::sync::mpsc;
 
 use crate::detect::Detected;
 use crate::framer::{Frame, JsonLines};
+use crate::launch::stream_json_user_message;
 use crate::launch::{plan, Invocation, LaunchError, PlanOptions, Turn};
 use crate::normalize::{for_format, NormalizeOptions, Normalizer, Unsupported};
 use crate::process::{spawn, ExitInfo, SpawnError};
 use crate::spec::{BackendSpec, StreamFormat};
+use crate::steer::{next_message, SteerHandle, Steering};
 use crate::tool_names::ToolNameMap;
 
 /// Settings for [`run`].
@@ -30,6 +32,9 @@ pub struct RunOptions {
     /// Stops the run: the process is killed and the open turn ends with
     /// `TurnStop::Interrupted`.
     pub cancel: Option<CancellationToken>,
+    /// Takes more user messages while the turn runs (`-1131`). The turn
+    /// keeps the backend's input channel open, when its spec has one.
+    pub steer: Option<SteerHandle>,
     /// Answers an ACP agent's permission requests. Without one,
     /// `Posture::Unattended` allows (see
     /// [`UnattendedApprover`](crate::acp::UnattendedApprover)) and
@@ -47,7 +52,8 @@ impl std::fmt::Debug for RunOptions {
         d.field("plan", &self.plan)
             .field("tool_names", &self.tool_names)
             .field("emit_raw", &self.emit_raw)
-            .field("cancel", &self.cancel);
+            .field("cancel", &self.cancel)
+            .field("steer", &self.steer.as_ref().map(SteerHandle::check));
         #[cfg(feature = "acp")]
         d.field("approver", &self.approver.as_ref().map(|_| "<approver>"))
             .field("acp", &self.acp);
@@ -67,6 +73,13 @@ impl RunOptions {
     #[must_use]
     pub fn emit_raw(mut self, on: bool) -> Self {
         self.emit_raw = on;
+        self
+    }
+
+    /// Sets the steering handle.
+    #[must_use]
+    pub fn steer(mut self, handle: SteerHandle) -> Self {
+        self.steer = Some(handle);
         self
     }
 
@@ -170,8 +183,32 @@ pub async fn run(
     options: RunOptions,
     events: mpsc::Sender<AgentEvent>,
 ) -> Result<RunOutcome, BackendError> {
-    let inv = plan(spec, detected, turn, &options.plan)?;
+    let inv = plan(spec, detected, &steered(turn, &options), &options.plan)?;
     run_invocation(&inv, spec.stream_format, options, events).await
+}
+
+/// The turn, asking for an input channel when a steering handle is given.
+pub(crate) fn steered(turn: &Turn, options: &RunOptions) -> Turn {
+    let mut t = turn.clone();
+    t.steer |= options.steer.is_some();
+    t
+}
+
+/// Marks the steering handle's run over however the run ends.
+pub(crate) struct SteerDone(pub(crate) Option<SteerHandle>);
+
+impl Drop for SteerDone {
+    fn drop(&mut self) {
+        if let Some(h) = &self.0 {
+            h.finish();
+        }
+    }
+}
+
+enum Wake {
+    Read(usize),
+    Cancel,
+    Steer(Option<String>),
 }
 
 /// Like [`run`], for an [`Invocation`] already planned.
@@ -185,6 +222,7 @@ pub async fn run_invocation(
     options: RunOptions,
     events: mpsc::Sender<AgentEvent>,
 ) -> Result<RunOutcome, BackendError> {
+    let _done = SteerDone(options.steer.clone());
     #[cfg(feature = "acp")]
     if format == StreamFormat::AcpJsonRpc {
         return crate::acp::run(inv, options, events).await;
@@ -198,20 +236,47 @@ pub async fn run_invocation(
     let cancel = options.cancel.unwrap_or_default();
     let mut buf = vec![0u8; 16 * 1024];
     let mut interrupted = false;
+    let mut steer = match &options.steer {
+        Some(h) if inv.steering == Steering::StdinJsonl && process.stdin_open() => Some(h.open()),
+        Some(h) => {
+            h.unsupported();
+            None
+        }
+        None => None,
+    };
 
     loop {
-        let n = tokio::select! {
-            r = process.read(&mut buf) => r?,
-            () = cancel.cancelled() => {
+        let woke = tokio::select! {
+            r = process.read(&mut buf) => Wake::Read(r?),
+            () = cancel.cancelled() => Wake::Cancel,
+            m = next_message(&mut steer) => Wake::Steer(m),
+        };
+        match woke {
+            Wake::Cancel => {
                 interrupted = true;
                 break;
             }
-        };
-        if n == 0 {
-            break;
+            Wake::Read(0) => break,
+            Wake::Read(n) => {
+                for frame in reader.push(&buf[..n]) {
+                    send(&events, normalizer.feed(frame)).await;
+                }
+            }
+            Wake::Steer(Some(text)) => {
+                if process.write_line(stream_json_user_message(&text)) {
+                    send(&events, vec![AgentEvent::InputDelivered { text }]).await;
+                }
+            }
+            Wake::Steer(None) => steer = None,
         }
-        for frame in reader.push(&buf[..n]) {
-            send(&events, normalizer.feed(frame)).await;
+        // The turn is over: close stdin so the CLI can exit. Never on a
+        // `tool_use` stop, which is not the end of the backend's turn.
+        if normalizer.ended() && process.stdin_open() {
+            process.close_stdin();
+            if let Some(h) = &options.steer {
+                h.close();
+            }
+            steer = None;
         }
     }
 

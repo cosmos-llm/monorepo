@@ -183,6 +183,35 @@ let ran = run_resumable(spec, &detected, &turn, &conv, stored, RunOptions::defau
   rejection was recognized, and `auto_reseeded`; session ids appear in it
   only as `handle_digest` (`sha256:` and 16 hex digits).
 
+## Steering a running turn
+
+A backend whose spec has `steering` takes more user messages while its turn
+runs, the way our own loop takes queued input:
+
+```rust
+let handle = SteerHandle::new();
+let opts = RunOptions::default().steer(handle.clone());
+// From another task, while `run` is going:
+match handle.inject("also update the changelog") {
+    Ok(()) => {}                                   // an `InputDelivered` event follows
+    Err(SteerRefused::RuntimeUnsupported) => {}    // no channel: queue it for the next turn
+    Err(SteerRefused::StdinClosed | SteerRefused::RunTerminal | SteerRefused::NotStarted) => {}
+    Err(_) => {}
+}
+```
+
+- `steering: {"type": "stdin_jsonl"}` (built in for Claude Code): the turn
+  adds the rules under the `steering` condition (`--input-format
+  stream-json`), sends the prompt as the first stream-json user line, and
+  keeps stdin open. Each injected message is one more line. Stdin is
+  closed when the CLI reports the end of its turn (its `result` frame),
+  never on a `tool_use` stop, when the model is paused and still reading.
+- `steering: {"type": "rpc", "method": "..."}` (ACP specs): each message is
+  that request, with `{"sessionId", "prompt": [text block]}`, while
+  `session/prompt` runs. Its answer is not waited for.
+- `SteerHandle::check` is the one decision point; `inject` refuses with
+  `runtime_unsupported`, `run_terminal`, `stdin_closed` or `not_started`.
+
 ## ACP agents
 
 With the `acp` feature, any Agent Client Protocol agent is one spec away:

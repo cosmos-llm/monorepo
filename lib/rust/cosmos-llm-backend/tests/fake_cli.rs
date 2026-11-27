@@ -617,3 +617,130 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}}}
         assert_eq!(ran.record.unwrap().session_id, "thr_new");
     }
 }
+
+// ------------------------------------------------------- mid-turn steering
+
+mod steering {
+    use super::write_script;
+    use cosmos_llm_backend::launch::stream_json_user_message;
+    use cosmos_llm_backend::{
+        run, Detected, Posture, Registry, RunOptions, SteerHandle, SteerRefused, Turn,
+    };
+    use cosmos_llm_tool::AgentEvent;
+    use std::path::Path;
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    /// A fake Claude Code in `--input-format stream-json` mode: it reads the
+    /// prompt line, pauses on a tool call reading the next line, finishes
+    /// the turn, then waits for stdin to close before exiting.
+    fn fake_claude(dir: &Path) -> std::path::PathBuf {
+        let d = dir.display();
+        write_script(
+            dir,
+            "claude",
+            &format!(
+                r#"echo "$*" > {d}/args
+read -r first; echo "$first" > {d}/first
+echo '{{"type":"system","subtype":"init","session_id":"st-1"}}'
+echo '{{"type":"assistant","message":{{"id":"m1","content":[{{"type":"tool_use","id":"t1","name":"Bash","input":{{"command":"make"}}}}],"stop_reason":"tool_use"}}}}'
+read -r injected; echo "$injected" > {d}/injected
+echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t1","content":"built","is_error":false}}]}}}}'
+echo '{{"type":"assistant","message":{{"id":"m2","content":[{{"type":"text","text":"steered"}}],"stop_reason":"end_turn"}}}}'
+echo '{{"type":"result","subtype":"success","is_error":false,"num_turns":2,"duration_api_ms":9,"usage":{{"input_tokens":4,"output_tokens":2}}}}'
+cat > /dev/null
+echo closed > {d}/closed"#
+            ),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_message_injected_during_a_tool_pause_reaches_the_cli() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_claude(dir.path());
+        let reg = Registry::builtin();
+        let handle = SteerHandle::new();
+        assert_eq!(handle.check(), Err(SteerRefused::NotStarted));
+        let (tx, mut rx) = mpsc::channel(8);
+        let steerer = handle.clone();
+        let collector = tokio::spawn(async move {
+            let mut out = Vec::new();
+            while let Some(e) = rx.recv().await {
+                if matches!(e, AgentEvent::ToolCallReady { .. }) {
+                    steerer.inject("also check the README").unwrap();
+                }
+                out.push(e);
+            }
+            out
+        });
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(10),
+            run(
+                reg.get("claude").unwrap(),
+                &Detected::assume("claude", bin),
+                &Turn::new("build it", dir.path()).posture(Posture::Unattended),
+                RunOptions::default().steer(handle.clone()),
+                tx,
+            ),
+        )
+        .await
+        .expect("stdin is closed after the result, so the CLI exits")
+        .unwrap();
+        let events = collector.await.unwrap();
+
+        assert!(outcome.completed && !outcome.failed, "{events:#?}");
+        let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
+        assert!(read("args").contains("--input-format stream-json"));
+        assert_eq!(read("first"), stream_json_user_message("build it"));
+        assert_eq!(
+            read("injected"),
+            stream_json_user_message("also check the README")
+        );
+        assert_eq!(read("closed"), "closed\n");
+        assert!(events.contains(&AgentEvent::InputDelivered {
+            text: "also check the README".into()
+        }));
+        assert!(events.contains(&AgentEvent::TextDelta {
+            text: "steered".into()
+        }));
+        assert_eq!(handle.inject("late"), Err(SteerRefused::RunTerminal));
+    }
+
+    #[tokio::test]
+    async fn a_backend_without_a_channel_is_runtime_unsupported() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = write_script(
+            dir.path(),
+            "codex",
+            r#"cat > /dev/null
+echo '{"type":"thread.started","thread_id":"t"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'"#,
+        );
+        let reg = Registry::builtin();
+        let handle = SteerHandle::new();
+        let (tx, mut rx) = mpsc::channel(8);
+        let steerer = handle.clone();
+        let during = tokio::spawn(async move {
+            let mut seen = None;
+            while rx.recv().await.is_some() {
+                seen.get_or_insert_with(|| steerer.inject("x"));
+            }
+            seen
+        });
+        let outcome = run(
+            reg.get("codex").unwrap(),
+            &Detected::assume("codex", bin),
+            &Turn::new("go", dir.path()).posture(Posture::Unattended),
+            RunOptions::default().steer(handle.clone()),
+            tx,
+        )
+        .await
+        .unwrap();
+        assert!(outcome.completed);
+        assert_eq!(
+            during.await.unwrap(),
+            Some(Err(SteerRefused::RuntimeUnsupported))
+        );
+        assert_eq!(handle.inject("x"), Err(SteerRefused::RuntimeUnsupported));
+    }
+}

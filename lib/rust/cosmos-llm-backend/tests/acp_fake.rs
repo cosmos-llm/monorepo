@@ -17,7 +17,7 @@ use cosmos_llm_backend::acp::{AcpSettings, PermissionOutcome};
 use cosmos_llm_backend::resume::RejectionSignal;
 use cosmos_llm_backend::{
     run, run_resumable, BackendSpec, Conversation, Detected, Posture, ResumeRecord, ResumeRun,
-    ResumeVerdict, RunOptions, RunOutcome, Turn,
+    ResumeVerdict, RunOptions, RunOutcome, SteerHandle, SteerRefused, Steering, Turn,
 };
 use cosmos_llm_tool::{
     AgentEvent, ApprovalScope, Decision, FnApprover, ToolOrigin, ToolOutcome, TurnStop,
@@ -222,6 +222,20 @@ impl Agent {
                 "jsonrpc": "2.0", "id": id,
                 "error": {"code": -32603, "message": "Overloaded"}
             })),
+            "steer" => {
+                say("waiting");
+                loop {
+                    let m = self.next().expect("client went away");
+                    if m["method"] == "session/steer" {
+                        assert_eq!(m["params"]["sessionId"], "new-1");
+                        let text = m["params"]["prompt"][0]["text"].as_str().unwrap();
+                        say(&format!(" steered: {text}"));
+                        respond(&m["id"], json!({}));
+                        break;
+                    }
+                }
+                respond(id, end);
+            }
             "crash" => {
                 eprintln!("boom: out of cheese");
                 std::process::exit(3);
@@ -485,6 +499,59 @@ async fn a_loaded_session_gets_only_the_new_message() {
         .starts_with("prompt=do it model=default session=old-9"));
 }
 
+async fn a_steering_request_reaches_the_agent_mid_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = spec("steer");
+    s.steering = Steering::Rpc {
+        method: "session/steer".into(),
+    };
+    s.validate().unwrap();
+    let handle = SteerHandle::new();
+    let steerer = handle.clone();
+    let (tx, mut rx) = mpsc::channel(16);
+    let collector = tokio::spawn(async move {
+        let mut out = Vec::new();
+        while let Some(e) = rx.recv().await {
+            if e == (AgentEvent::TextDelta {
+                text: "waiting".into(),
+            }) {
+                steerer.inject("use tabs").unwrap();
+            }
+            out.push(e);
+        }
+        out
+    });
+    let outcome = run(
+        &s,
+        &Detected::assume("fake-acp", std::env::current_exe().unwrap()),
+        &turn(dir.path()),
+        RunOptions::default().steer(handle.clone()),
+        tx,
+    )
+    .await
+    .unwrap();
+    let ran = Ran {
+        outcome,
+        events: collector.await.unwrap(),
+    };
+    assert!(ran.outcome.completed && !ran.outcome.failed);
+    assert_eq!(ran.text(), "waiting steered: use tabs");
+    assert!(ran.events.contains(&AgentEvent::InputDelivered {
+        text: "use tabs".into()
+    }));
+    assert_eq!(handle.inject("late"), Err(SteerRefused::RunTerminal));
+
+    // Without a steering method the agent takes nothing mid-turn.
+    let handle = SteerHandle::new();
+    go(
+        "echo",
+        turn(dir.path()),
+        RunOptions::default().steer(handle.clone()),
+    )
+    .await;
+    assert_eq!(handle.inject("x"), Err(SteerRefused::RuntimeUnsupported));
+}
+
 async fn the_model_falls_back_to_set_model() {
     let dir = tempfile::tempdir().unwrap();
     let ran = go(
@@ -743,6 +810,7 @@ fn main() {
         an_agent_that_cannot_load_gets_a_new_session,
         a_session_that_cannot_be_loaded_gets_the_transcript,
         a_loaded_session_gets_only_the_new_message,
+        a_steering_request_reaches_the_agent_mid_prompt,
         the_model_falls_back_to_set_model,
         a_permission_request_reaches_the_approver,
         a_denial_is_sent_as_the_reject_option,

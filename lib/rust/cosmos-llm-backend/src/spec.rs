@@ -30,6 +30,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::steer::Steering;
+
 /// Version of the backend-file envelope ([`BackendSet`]) this crate reads.
 pub const BACKEND_SET_V: u32 = 1;
 
@@ -134,6 +136,9 @@ pub struct BackendSpec {
     /// How the CLI continues an earlier session.
     #[serde(default, skip_serializing_if = "ResumeSpec::is_none")]
     pub resume: ResumeSpec,
+    /// How the CLI takes more input while a turn runs (`-1131`).
+    #[serde(default, skip_serializing_if = "Steering::is_none")]
+    pub steering: Steering,
     /// Extra environment variables for every spawn.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
@@ -235,6 +240,30 @@ impl BackendSpec {
                 self.stream_format
             ));
         }
+        match &self.steering {
+            Steering::StdinJsonl
+                if acp || !self.prompt_delivery.methods.contains(&PromptMethod::Stdin) =>
+            {
+                errors.push(
+                    "steering stdin_jsonl needs prompt_delivery.methods to allow stdin".to_owned(),
+                );
+            }
+            Steering::Rpc { .. } if !acp => {
+                errors.push("steering rpc needs stream_format acp_json_rpc".to_owned());
+            }
+            Steering::Rpc { method } if method.trim().is_empty() => {
+                errors.push("steering rpc has no method".to_owned());
+            }
+            _ => {}
+        }
+        if self.steering.is_none()
+            && self
+                .args
+                .iter()
+                .any(|r| r.when.contains(&Condition::Steering))
+        {
+            errors.push("a rule uses the steering condition but steering is none".to_owned());
+        }
         if errors.is_empty() {
             Ok(())
         } else {
@@ -318,6 +347,10 @@ pub enum Condition {
     Resuming,
     /// The turn starts a new session.
     Fresh,
+    /// The turn keeps an input channel open for steering (`-1131`): the
+    /// caller passed a [`SteerHandle`](crate::SteerHandle) and the spec
+    /// has [`Steering`].
+    Steering,
 }
 
 /// The `auth_probe` of a [`BackendSpec`].

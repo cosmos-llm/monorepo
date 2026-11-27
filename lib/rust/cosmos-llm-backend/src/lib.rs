@@ -24,6 +24,8 @@
 //!   [`ResumeGuard`] says it matches the conversation, and reseeds a new
 //!   one with the transcript when it does not or the backend rejects it
 //!   ([`resume`]).
+//! - A [`SteerHandle`] pushes more user messages into a running turn on a
+//!   backend that keeps an input channel open ([`steer`]).
 //!
 //! ## Posture
 //!
@@ -61,6 +63,7 @@ pub mod registry;
 pub mod resume;
 pub mod run;
 pub mod spec;
+pub mod steer;
 pub mod tool_names;
 #[cfg(feature = "trongo")]
 pub mod trongo;
@@ -85,4 +88,5 @@ pub use spec::{
     McpInjection, ModelListFormat, ModelOption, ModelSource, ProbeMethod, PromptDelivery,
     PromptMethod, ResumeMode, ResumeSpec, StdinFormat, StreamFormat, BACKEND_SET_V,
 };
+pub use steer::{SteerHandle, SteerRefused, Steering};
 pub use tool_names::{ToolNameMap, ToolNameRule};
