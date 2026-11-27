@@ -55,6 +55,7 @@ truncation) are functions IR → IR.
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
 | `IntentSignal`, `Detector`, `SectionKey`, `Utterance`, `SignalLatch` | `cosmos-llm-context` | config; host (messages lowered to utterances); `SignalLatch::update` | `RunProfile::signals`, `PromptPlan::gate_on_signals`, conversation store | ../TODO/-1102 |
 | `Catalog`, `CatalogEntry`, `BodyRef` | `cosmos-llm-context` | config, skill/reference loaders | `Catalog::lower` → `PromptSection`; `catalog_fetch` (`cosmos-llm-tool`) | ../TODO/-1103 |
+| `RulePack`, `CheckRef`, `RuleSet`, `RuleRequest`, `ResolvedRules` | `cosmos-llm-context` | `<root>/<slug>.md` files, config | `ResolvedRules::to_section` → `PromptSection` (kind `rule_pack`); strict mode for a repo lint | ../TODO/-1104 |
 | `TaggedGrammar`, `TaggedEvent`, `ParserWarning` | `cosmos-llm-adapter` | grammar files; `TaggedStreamParser` | predict adapters (`TaggedAdapter`), critique consumers | ../TODO/-1111 |
 | `Panel`, `Judgment`, `Round`, `CritiqueReport` | `cosmos-llm-evaluate` | panel files; `Panel::close_round`, `Panel::conclude` | predict's `Critique`, `metrics::critique_*` | ../TODO/-1110 |
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |

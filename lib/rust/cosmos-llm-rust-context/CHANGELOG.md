@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Rule packs
+
+Added:
+
+- `RulePack { slug, body, checks, source }` with `CheckRef { id }`:
+  reusable rule fragments, distinct from `cosmos-llm-evaluate`'s lint packs.
+  `RulePack::parse` reads an optional `checks:` frontmatter key.
+- `RuleSet { packs, roots, future }`: in-memory packs first, then
+  `<root>/<slug>.md` in root order. `RuleRequest { requires, applies,
+  invariants, exemptions }`.
+- `RuleSet::resolve(&request, mode) -> ResolvedRules { packs, missing,
+  exempted, invalid }`: `(requires ∪ applies ∪ invariants) − exemptions`,
+  slugs trimmed, lowercased, checked against `^[a-z0-9][a-z0-9-]*$` and
+  deduplicated. `RuleMode::Lenient` reports what is missing;
+  `RuleMode::Strict` fails with `RuleError::Unresolved` listing every
+  missing slug (except `future` ones) and every malformed one.
+- `ResolvedRules::to_section`: one `rule_pack` section labelled
+  `rule-packs`, each pack as `### slug` joined by `---`, with
+  `DEFAULT_RULE_PRECEDENCE` as its first line. `ResolvedRules::checks` lists
+  the attached checks.
+- Golden files `rule_set`, `rule_request`, `resolved_rules`.
+
 ### Catalogs
 
 Added:

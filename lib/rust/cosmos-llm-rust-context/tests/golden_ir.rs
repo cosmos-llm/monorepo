@@ -6,9 +6,10 @@
 use std::fmt::Debug;
 
 use cosmos_llm_context::{
-    BodyRef, CacheDrift, CacheHint, Catalog, CatalogEntry, Detector, DriftReason, InlineBodies,
-    IntentSignal, Position, ProfilePredicate, PromptPlan, PromptSection, RunProfile, SectionKey,
-    SectionKind, SignalLatch, Speaker, Stability, TokenCounts, Utterance,
+    BodyRef, CacheDrift, CacheHint, Catalog, CatalogEntry, CheckRef, Detector, DriftReason,
+    InlineBodies, IntentSignal, Position, ProfilePredicate, PromptPlan, PromptSection, RuleMode,
+    RulePack, RuleRequest, RuleSet, RunProfile, SectionKey, SectionKind, SignalLatch, Speaker,
+    Stability, TokenCounts, Utterance,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -339,4 +340,56 @@ fn catalog_golden() {
             .len(),
         1
     );
+}
+
+fn rule_set() -> RuleSet {
+    RuleSet::new()
+        .with_pack(RulePack::new("typography", "Use a modular scale."))
+        .with_pack(
+            RulePack::new("anti-slop", "No emoji as icons.")
+                .with_check(CheckRef::new("anti-slop/p0")),
+        )
+        .with_pack(RulePack::new("contrast", "Keep body text at 4.5:1."))
+        .with_root("/repo/.cosmos/rules")
+        .with_future("motion")
+}
+
+fn rule_request() -> RuleRequest {
+    RuleRequest::new()
+        .requires(["typography", "motion"])
+        .applies(["contrast", "anti-slop"])
+        .invariants(["typography"])
+        .exempt(["contrast"])
+}
+
+#[test]
+fn rule_pack_golden() {
+    check(
+        "rule_set",
+        include_str!("golden/rule_set.json"),
+        include_str!("golden/rule_set.trongo"),
+        &rule_set(),
+    );
+    check(
+        "rule_request",
+        include_str!("golden/rule_request.json"),
+        include_str!("golden/rule_request.trongo"),
+        &rule_request(),
+    );
+    // The root does not exist, so `motion` is missing but listed as future.
+    let resolved = rule_set()
+        .resolve(&rule_request(), RuleMode::Strict)
+        .unwrap();
+    check(
+        "resolved_rules",
+        include_str!("golden/resolved_rules.json"),
+        include_str!("golden/resolved_rules.trongo"),
+        &resolved,
+    );
+    let plan = PromptPlan::new()
+        .with_section(PromptSection::text(SectionKind::Base, "Base."))
+        .with_section(resolved.to_section().unwrap());
+    let ordered = plan.prepare(&RunProfile::with_tools()).unwrap();
+    assert_eq!(ordered.sections[1].kind, SectionKind::RulePack);
+    assert_eq!(ordered.sections[1].stability, Stability::Static);
 }

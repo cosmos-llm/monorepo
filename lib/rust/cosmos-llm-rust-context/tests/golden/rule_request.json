@@ -1,0 +1,6 @@
+{
+  "requires": ["typography", "motion"],
+  "applies": ["contrast", "anti-slop"],
+  "invariants": ["typography"],
+  "exemptions": ["contrast"]
+}
