@@ -59,6 +59,7 @@ truncation) are functions IR → IR.
 | `Panel`, `Judgment`, `Round`, `CritiqueReport` | `cosmos-llm-evaluate` | panel files; `Panel::close_round`, `Panel::conclude` | predict's `Critique`, `metrics::critique_*` | ../TODO/-1110 |
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
+| `Rubric`, `RubricRule`, `Scorecard`, `Coverage` | `cosmos-llm-evaluate` | rubric files; memory's `rubric_from_snapshot`; `rubric::split` (from a reply) | `Rubric::prompt_text` → memory's `rubric_section`; `rubric::check`, `metrics::rubric_adherence` | ../TODO/-1109 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |

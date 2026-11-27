@@ -31,6 +31,8 @@ extract = [
 [dependencies]
 # `PromptSection`, which `render` produces.
 cosmos-llm-context = { path = "../cosmos-llm-rust-context", default-features = false }
+# `Rubric`, which `rubric_from_snapshot` produces. Pure: no client or predictor.
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", default-features = false }
 # The VFS backend.
 cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
 humantime = "2"

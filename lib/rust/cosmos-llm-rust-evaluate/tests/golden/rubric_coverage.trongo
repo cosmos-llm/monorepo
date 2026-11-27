@@ -1,0 +1,10 @@
+{
+  :status "fail"
+  :rules 3
+  :covered 3
+  :failed ["cite-numbers"]
+  :fixed ["contrast"]
+  :rows 3
+  :failed_rows 1
+  :claimed "partial"
+}

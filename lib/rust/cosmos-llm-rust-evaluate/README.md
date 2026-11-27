@@ -40,11 +40,14 @@ Mirrors the Ruby `cosmos-llm-evaluate` gem.
   evaluator does not know or care how a program is built, so this crate does
   not depend on the predictor, adapter, or client crates.
 - **`Metric`** — any function from an example and a prediction to a score.
-  Built in: `exact_match`, `f1`, `contains`, `set_overlap`, `grounded`, and
-  `lint`, plus the `all_of` and `average` combinators.
+  Built in: `exact_match`, `f1`, `contains`, `set_overlap`, `grounded`,
+  `lint`, `rubric_adherence`, `critique_composite`, and
+  `critique_no_blockers`, plus the `all_of` and `average` combinators.
 - **`Evaluator`** — runs a program over a devset concurrently and scores it.
 - **`score_predictions`** — scores predictions produced somewhere else.
 - **`evidence`** — verifies quotes against a source document.
+- **`lint`**, **`panel`**, **`rubric`** — rule lint, judge panels, and the
+  rule self-check scorecard, below.
 
 ## Why it behaves the way it does
 
@@ -143,6 +146,46 @@ assert_eq!(round.decision, Decision::Revise);   // 8.6, but a blocker is left
   judge's, ignoring case and whitespace, is a `weak_debate` warning.
 - `metrics::critique_composite` and `metrics::critique_no_blockers` score a
   recorded `CritiqueReport`, separately.
+
+## Rule self-check
+
+`rubric` asks the model to check its own output against a list of rules and
+report a scorecard, then audits the card with a pure function.
+
+```rust
+use cosmos_llm_evaluate::rubric::{check_output, CoverageStatus, Rubric, RubricRule};
+
+let rubric = Rubric::new(vec![
+    RubricRule::new("no-filler", "No placeholder copy").check("No lorem ipsum."),
+    RubricRule::new("cite-numbers", "Every statistic cites its source"),
+]);
+let system_tail = rubric.prompt_text();     // or rubric.scorecard_schema() for structured output
+
+let coverage = check_output(&rubric, Some(&reply));
+match coverage.status {
+    CoverageStatus::Pass => {}
+    CoverageStatus::Fail => eprintln!("uncovered {:?}, failed {:?}", coverage.uncovered, coverage.failed),
+    CoverageStatus::Missing => eprintln!("no scorecard"),
+    _ => {}                                   // skipped: no rules, or no output
+}
+```
+
+- The card is `<scorecard>{json}</scorecard>` in the reply. `split` cuts a
+  reply into prose and cards; a malformed or unclosed card stays in the
+  prose. The first well-formed card is the one checked.
+- `fail` means a row said `fail` or a rule went uncovered. The card's own
+  `status` is reported as `claimed` and ignored.
+- A row covers a rule when it names the rule's id, when either text
+  contains the other (assertion at least 5 characters, check at least 8),
+  or when they share two significant words (4+ characters, stopwords
+  dropped). This is open-design's rule, ported as is.
+- `metrics::rubric_adherence` scores the fraction of rules covered by a
+  row that did not fail, or with `gate` 1.0 only on `pass`.
+
+This measures what the model **reported**, not whether it complied: a
+model can mark a rule `pass` that it broke. Pair it with a judge panel or a
+lint pack for that question. `cosmos-llm-memory` builds a rubric from the
+active `rule` entries and renders it as a tail prompt section.
 
 ## Adding or replacing a metric
 

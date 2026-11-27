@@ -1,0 +1,8 @@
+{
+  :v 1
+  :rules [
+    {:id "no-filler" :assertion "No placeholder copy" :check "No lorem ipsum or sample content anywhere on the page."}
+    {:id "contrast" :assertion "Body text meets contrast requirements" :check "Body text contrast ratio is at least 4.5:1."}
+    {:id "cite-numbers" :assertion "Every statistic cites its source"}
+  ]
+}

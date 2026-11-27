@@ -60,6 +60,15 @@
 //! round converges, and the weak-debate check. [`metrics::critique_composite`]
 //! and [`metrics::critique_no_blockers`] score a recorded run.
 //!
+//! ## Rule self-check
+//!
+//! The [`rubric`] module lowers a [`Rubric`](rubric::Rubric) to prompt
+//! text asking the model to check its own output and emit a scorecard,
+//! splits the scorecard out of the reply, and audits it with
+//! [`rubric::check`]: every rule covered, no row failed.
+//! [`metrics::rubric_adherence`] scores it. That is what the model
+//! *reported*; pair it with a judge or lint for what it did.
+//!
 //! ## Command line
 //!
 //! With the `cli` feature this crate builds `cosmos-llm-evaluate`, which
@@ -77,6 +86,7 @@ mod metric;
 pub mod metrics;
 pub mod panel;
 mod report;
+pub mod rubric;
 
 #[cfg(feature = "cli")]
 pub mod cli;

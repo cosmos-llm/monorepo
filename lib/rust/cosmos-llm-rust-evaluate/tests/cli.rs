@@ -198,6 +198,7 @@ fn plugins_lists_the_builtin_metrics() {
             "f1",
             "grounded",
             "lint",
+            "rubric_adherence",
             "set_overlap"
         ]
     );

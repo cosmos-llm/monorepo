@@ -4,6 +4,18 @@
 
 ### Added
 
+- `rubric` module: a versioned `Rubric` of `RubricRule`s (id, assertion,
+  check) that lowers to self-check prompt text and a scorecard JSON schema;
+  the `Scorecard` IR (claimed status, summary, `pass | fail | fixed` rows);
+  `split`, which cuts a reply into prose and `<scorecard>` cards and keeps
+  malformed or unclosed cards as prose; and `check`, a pure audit returning
+  `Coverage` (`pass | fail | missing | skipped`, uncovered, failed and fixed
+  rule ids). Rows match rules by id or by open-design's substring and
+  shared-significant-word rule. JSON and trongo golden files for `Rubric`,
+  `Scorecard` and `Coverage`.
+- `metrics::rubric_adherence` and the registered `rubric_adherence` metric
+  (params `rules`, `gate`): the fraction of rules a self-reported scorecard
+  covers without a failing row.
 - `panel` module: a weighted judge `Panel` (roles, weights, dimensions,
   rubrics, threshold, scale, max rounds, fallback), `Judgment`, `Round`, and
   `CritiqueReport`, all versioned serde IRs with golden files. Pure
