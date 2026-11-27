@@ -32,14 +32,22 @@ prediction.values["severity"]; // already an integer
    and the inputs.
 3. **Adapter request parameters** (such as `json_schema`'s `response_format`)
    fill gaps in the call options. An option you set by name wins.
-4. **The model answers,** through the cache when one is set.
+4. **The model answers,** through the cache when one is set. A reply that did
+   not finish normally is an error, not an answer: cut off at the token limit
+   (`length`, `max_tokens`, `MAX_TOKENS`) is `PredictError::Truncated`, carrying
+   the `max_tokens` in effect and the partial text; withheld or declined
+   (`content_filter`, `refusal`, `SAFETY`, ...) is `PredictError::Refused`; and a
+   provider failure mid-reply (`error`) is `PredictError::Model`. None of these
+   is parsed, retried as a parse failure, or cached, so a rerun asks the model
+   again instead of replaying the bad reply. Any other finish reason is a normal
+   finish and is reported as `prediction.finish_reason`.
 5. **The reply is parsed.** If parsing fails, the model is shown its own reply and
    the parse error and asked again: once by default, `max_parse_retries(n)` to
    change it. Models usually fix a format mistake once shown it, and one extra
    call is cheaper than a failed run.
 
 A `Prediction` keeps the coerced `values` apart from the bookkeeping:
-`completion`, `usage`, `cached`, `attempts`, and `meta`. A metric comparing
+`completion`, `usage`, `cached`, `attempts`, `finish_reason`, and `meta`. A metric comparing
 outputs to labels never trips over it. `prediction.deserialize::<T>()` gives
 you your own struct.
 

@@ -114,6 +114,14 @@ pub struct Completion {
     /// What the call cost, if reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
+    /// Why the model stopped, as the provider reported it (e.g. `"stop"`,
+    /// `"end_turn"`). `None` when the backend does not say.
+    ///
+    /// A backend should return an error rather than a completion for a reply
+    /// that did not finish normally — cut off, refused, or failed — so that
+    /// it is neither parsed nor cached. The `cosmos_llm::Client` backend does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
 }
 
 /// Anything that turns messages into a reply.
@@ -122,7 +130,10 @@ pub trait LanguageModel: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Returns [`PredictError::Model`] for any backend failure.
+    /// Returns [`PredictError::Model`] for any backend failure,
+    /// [`PredictError::Truncated`] for a reply cut off by the token limit, and
+    /// [`PredictError::Refused`] for a reply the provider withheld or the
+    /// model declined to give.
     fn complete<'a>(
         &'a self,
         messages: &'a [Message],
@@ -168,7 +179,7 @@ pub struct BackendOptions {
 ///         -> BoxFuture<'a, Result<Completion, PredictError>>
 ///     {
 ///         let text = messages.last().map(|m| m.content.clone()).unwrap_or_default();
-///         Box::pin(async move { Ok(Completion { text, usage: None }) })
+///         Box::pin(async move { Ok(Completion { text, ..Completion::default() }) })
 ///     }
 ///
 ///     fn identity(&self) -> String {
@@ -245,20 +256,72 @@ mod client {
                 for (key, value) in &options.extra {
                     request.extra.insert(key.clone(), value.clone());
                 }
+                // `extra` is sent last and so overrides the typed field.
+                let max_tokens = request
+                    .extra
+                    .get("max_tokens")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .or(request.max_tokens);
                 let response = self.completion(request).await?;
+                let finish_reason = response
+                    .choices
+                    .first()
+                    .and_then(|c| c.finish_reason.clone());
+                let text = response.text();
+                check_finish(finish_reason.as_deref(), max_tokens, &text)?;
                 Ok(Completion {
-                    text: response.text(),
+                    text,
                     usage: response.usage.as_ref().map(|u| Usage {
                         prompt_tokens: u.prompt_tokens,
                         completion_tokens: u.completion_tokens,
                         cost: u.cost,
                     }),
+                    finish_reason,
                 })
             })
         }
 
         fn identity(&self) -> String {
             self.provider_name().to_owned()
+        }
+    }
+
+    /// Turns a finish reason that means the reply is not a whole answer into
+    /// an error, so that it is neither parsed nor cached.
+    ///
+    /// The client passes each provider's own value through unchanged, so this
+    /// matches all of them, case-insensitively: OpenAI-compatible servers
+    /// (OpenAI, OpenRouter, Isoquant, Gemini's compatible endpoint) report
+    /// `length` / `content_filter` / `error`; Anthropic reports `max_tokens`,
+    /// `model_context_window_exceeded` and `refusal`; Gemini's native API
+    /// reports `MAX_TOKENS`, `SAFETY`, `RECITATION` and the like. Anything
+    /// else — `stop`, `end_turn`, `tool_calls`, a value newer than this code —
+    /// is a normal finish.
+    fn check_finish(
+        finish_reason: Option<&str>,
+        max_tokens: Option<u32>,
+        text: &str,
+    ) -> Result<(), PredictError> {
+        let Some(reason) = finish_reason else {
+            return Ok(());
+        };
+        match reason.to_ascii_lowercase().as_str() {
+            "length" | "max_tokens" | "model_context_window_exceeded" => {
+                Err(PredictError::Truncated {
+                    max_tokens,
+                    completion: text.to_owned(),
+                })
+            }
+            "content_filter" | "refusal" | "safety" | "recitation" | "blocklist"
+            | "prohibited_content" | "spii" | "image_safety" => Err(PredictError::Refused {
+                reason: reason.to_owned(),
+            }),
+            "error" => Err(PredictError::Model(
+                format!("the provider reported an error mid-reply (finish_reason '{reason}')")
+                    .into(),
+            )),
+            _ => Ok(()),
         }
     }
 
