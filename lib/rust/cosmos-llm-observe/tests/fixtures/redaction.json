@@ -1,0 +1,158 @@
+{
+  "v": 1,
+  "rules_version": "2026-11-27.1",
+  "cases": [
+    {
+      "name": "langfuse secret key is langfuse, not openai",
+      "input": "LANGFUSE_SECRET_KEY=sk-lf-1a2b3c4d5e6f7a8b9c0d",
+      "output": "LANGFUSE_SECRET_KEY=[REDACTED:langfuse]",
+      "counts": {"langfuse": 1}
+    },
+    {
+      "name": "langfuse public key",
+      "input": "pk-lf-0123456789abcdef",
+      "output": "[REDACTED:langfuse]",
+      "counts": {"langfuse": 1}
+    },
+    {
+      "name": "openai project key",
+      "input": "OPENAI_API_KEY=sk-proj-AbCdEfGhIjKlMnOpQrStUvWx",
+      "output": "OPENAI_API_KEY=[REDACTED:openai]",
+      "counts": {"openai": 1}
+    },
+    {
+      "name": "anthropic key",
+      "input": "key: sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345",
+      "output": "key: [REDACTED:anthropic]",
+      "counts": {"anthropic": 1}
+    },
+    {
+      "name": "github classic and fine-grained tokens",
+      "input": "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz",
+      "output": "[REDACTED:github] [REDACTED:github]",
+      "counts": {"github": 2}
+    },
+    {
+      "name": "aws access key id",
+      "input": "aws_access_key_id = AKIAIOSFODNN7EXAMPLE",
+      "output": "aws_access_key_id = [REDACTED:aws_access_key]",
+      "counts": {"aws_access_key": 1}
+    },
+    {
+      "name": "google api key",
+      "input": "GOOGLE=AIzaSyA-1234567890abcdefghijklmnopqrstu",
+      "output": "GOOGLE=[REDACTED:google_api_key]",
+      "counts": {"google_api_key": 1}
+    },
+    {
+      "name": "slack bot token",
+      "input": "SLACK_TOKEN xoxb-123456789012-abcdefABCDEF",
+      "output": "SLACK_TOKEN [REDACTED:slack]",
+      "counts": {"slack": 1}
+    },
+    {
+      "name": "stripe live key",
+      "input": "stripe sk_live_4eC39HqLyjWDarjtT1zdp7dc",
+      "output": "stripe [REDACTED:stripe]",
+      "counts": {"stripe": 1}
+    },
+    {
+      "name": "jwt",
+      "input": "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U end",
+      "output": "token [REDACTED:jwt] end",
+      "counts": {"jwt": 1}
+    },
+    {
+      "name": "bearer token keeps the scheme",
+      "input": "Authorization: Bearer abcDEF123456ghiJKL789",
+      "output": "Authorization: Bearer [REDACTED:bearer]",
+      "counts": {"bearer": 1}
+    },
+    {
+      "name": "bearer jwt is reported as jwt",
+      "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.dozjgNryP4J3jVmNHl0w5N",
+      "output": "Authorization: Bearer [REDACTED:jwt]",
+      "counts": {"jwt": 1}
+    },
+    {
+      "name": "api key header in a curl command",
+      "input": "curl -H \"x-api-key: 0123456789abcdef\" https://api.example.com",
+      "output": "curl -H \"x-api-key: [REDACTED:api_key_header]\" https://api.example.com",
+      "counts": {"api_key_header": 1}
+    },
+    {
+      "name": "api key field in json",
+      "input": "{\"api_key\": \"abc123secret\"}",
+      "output": "{\"api_key\": \"[REDACTED:api_key_header]\"}",
+      "counts": {"api_key_header": 1}
+    },
+    {
+      "name": "api key in a query string",
+      "input": "GET https://maps.example.com/api?key=abc123&q=x",
+      "output": "GET https://maps.example.com/api?key=[REDACTED:api_key_query]&q=x",
+      "counts": {"api_key_query": 1}
+    },
+    {
+      "name": "email",
+      "input": "contact jane.doe+test@mail.example.co.uk today",
+      "output": "contact [REDACTED:email] today",
+      "counts": {"email": 1}
+    },
+    {
+      "name": "luhn-valid card with dashes",
+      "input": "card 4242-4242-4242-4242 exp 12/30",
+      "output": "card [REDACTED:card] exp 12/30",
+      "counts": {"card": 1}
+    },
+    {
+      "name": "sixteen digits failing luhn are kept",
+      "input": "ref 4242424242424241",
+      "output": "ref 4242424242424241",
+      "counts": {}
+    },
+    {
+      "name": "ipv4",
+      "input": "server at 192.168.10.254:8080",
+      "output": "server at [REDACTED:ipv4]:8080",
+      "counts": {"ipv4": 1}
+    },
+    {
+      "name": "phone numbers",
+      "input": "call (415) 555-0134 or +1 415.555.0199",
+      "output": "call [REDACTED:phone] or [REDACTED:phone]",
+      "counts": {"phone": 2}
+    },
+    {
+      "name": "placeholders are left alone",
+      "input": "already [REDACTED:openai] and [REDACTED:tool_input:mcp]",
+      "output": "already [REDACTED:openai] and [REDACTED:tool_input:mcp]",
+      "counts": {}
+    },
+    {
+      "name": "ordinary text is untouched",
+      "input": "at 2026-11-27T10:00:00Z build 12345 passed",
+      "output": "at 2026-11-27T10:00:00Z build 12345 passed",
+      "counts": {}
+    },
+    {
+      "name": "home paths are kept by plain redaction",
+      "input": "open /home/alice/notes.txt",
+      "output": "open /home/alice/notes.txt",
+      "counts": {}
+    },
+    {
+      "name": "mask hides home paths and secrets",
+      "mode": "mask",
+      "input": "cat /home/alice/.ssh/id_rsa && echo bob@example.com",
+      "output": "cat [REDACTED:local_path] && echo [REDACTED:email]",
+      "counts": {"email": 1, "local_path": 1}
+    },
+    {
+      "name": "mask hides windows home paths",
+      "mode": "mask",
+      "input": "type C:\\Users\\bob\\secrets.txt",
+      "output": "type [REDACTED:local_path]",
+      "counts": {"local_path": 1}
+    }
+  ]
+}

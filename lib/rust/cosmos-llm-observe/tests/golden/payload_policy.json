@@ -1,0 +1,15 @@
+{
+  "default": "drop",
+  "tools": {
+    "bash": "mask",
+    "edit": "mask",
+    "glob": "mask",
+    "grep": "mask",
+    "job_kill": "mask",
+    "job_output": "mask",
+    "list": "mask",
+    "multi_edit": "mask",
+    "read": "mask",
+    "write": "mask"
+  }
+}
