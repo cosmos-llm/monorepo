@@ -41,7 +41,7 @@ mod loop_irs {
     use cosmos_llm_tool::{
         AgentEvent, ApprovalRequest, ApprovalScope, Decision, OutputLimit, ParameterType,
         ThreadStatus, TokenUsage, ToolDefinition, ToolHints, ToolOutcome, ToolSpec, TurnStop,
-        UserInput,
+        UsageLedger, UserInput,
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
@@ -156,6 +156,53 @@ mod loop_irs {
         ]
     }
 
+    /// Two own requests (Anthropic-shaped, then OpenAI-shaped) and one
+    /// inherited from a subagent, with an aggregate that does not match.
+    pub fn usage_ledger() -> UsageLedger {
+        use cosmos_llm::{CostStatus, InputAccounting, UnpricedReason, Usage, UsageSource};
+
+        let unreported = CostStatus::Unpriced {
+            reason: UnpricedReason::NotReported,
+        };
+        let mut ledger = UsageLedger::new();
+        ledger.record(
+            Some("msg_01".into()),
+            1,
+            Some(
+                Usage::from_tokens(1000, 20)
+                    .with_cache(0, 800)
+                    .with_provenance(InputAccounting::Additive, UsageSource::Provider)
+                    .with_cost_status(unreported),
+            ),
+        );
+        ledger.record(
+            None,
+            2,
+            Some(
+                Usage::from_tokens(1030, 10)
+                    .with_cache(1000, 0)
+                    .with_provenance(InputAccounting::Inclusive, UsageSource::Provider)
+                    .with_cost(0.0012),
+            ),
+        );
+        let mut child = UsageLedger::new();
+        child.record(
+            None,
+            1,
+            Some(
+                Usage::from_tokens(0, 4)
+                    .with_provenance(InputAccounting::Inclusive, UsageSource::Estimated)
+                    .with_cost_status(CostStatus::NotMetered),
+            ),
+        );
+        ledger.inherit("call_7/", &child);
+        let mut aggregate = ledger.total();
+        aggregate.steps = 2;
+        aggregate.prompt_tokens += 1;
+        ledger.close(aggregate);
+        ledger
+    }
+
     pub fn user_input() -> UserInput {
         UserInput::from_blocks(vec![
             ContentBlock::text("fix the build"),
@@ -226,6 +273,18 @@ mod loop_golden {
     golden!(agent_event_golden, "agent_event", events());
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
+    golden!(usage_ledger_golden, "usage_ledger", usage_ledger());
+
+    #[test]
+    fn the_ledger_fixture_is_a_mismatch() {
+        let ledger = usage_ledger();
+        assert_eq!(ledger.reconciles, Some(false));
+        assert_eq!(ledger.total().prompt_tokens, 2030);
+        assert_eq!(ledger.total_with_inherited().completion_tokens, 34);
+        // Same uncached input whichever way the provider counted.
+        let first = ledger.requests[0].usage.as_ref().unwrap();
+        assert_eq!(first.uncached_input(), 200);
+    }
 
     /// Regenerates the golden files: `UPDATE_GOLDEN=1 cargo test --all-features
     /// --test golden_ir regenerate`. Review the diff before committing.
@@ -251,5 +310,6 @@ mod loop_golden {
         write(dir, "agent_event", &events());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
+        write(dir, "usage_ledger", &usage_ledger());
     }
 }

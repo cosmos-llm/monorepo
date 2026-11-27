@@ -8,6 +8,7 @@ use cosmos_llm::{
     CompletionResponse, CompletionStream, ContentBlock, CosmosError, Message, Role,
     StreamAccumulator, StreamChunk, ThinkingDelta, ToolCall, ToolCallDelta,
 };
+use cosmos_llm::{CostStatus, UnpricedReason, Usage};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ use tokio::sync::mpsc;
 use crate::approval::{ApprovalRequest, ApprovalScope, Approver, Decision};
 use crate::context::{ProgressSink, ToolContext};
 use crate::events::{AgentEvent, ToolOutcome, TurnStop};
+use crate::ledger::UsageLedger;
 use crate::output_limit::{OutputLimit, SpillStore};
 use crate::spec::ToolSpec;
 use crate::thread::{merge_inputs, validate_history, InputQueue, StatusCell, ThreadStatus};
@@ -227,9 +229,41 @@ pub struct TokenUsage {
     /// [`TokenUsage::total_tokens`] instead when the provider reports no price.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    /// How to read [`TokenUsage::cost`], merged across turns with
+    /// [`cosmos_llm::CostStatus::merge`]: a run where some turns were priced
+    /// and some were not is `unpriced(partial)`. `None` until a turn is added,
+    /// and on records written before the field existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_status: Option<CostStatus>,
 }
 
 impl TokenUsage {
+    /// One provider report as a one-request usage. `steps` is left at zero.
+    ///
+    /// `prompt_tokens` keeps the [`Usage`] meaning: cached input included,
+    /// whatever the provider's native accounting was.
+    pub fn from_usage(reported: &Usage) -> Self {
+        Self {
+            prompt_tokens: u64::from(reported.prompt_tokens),
+            completion_tokens: u64::from(reported.completion_tokens),
+            total_tokens: u64::from(reported.total_tokens),
+            cache_read_tokens: u64::from(reported.cache_read_tokens.unwrap_or(0)),
+            cache_write_tokens: u64::from(reported.cache_write_tokens.unwrap_or(0)),
+            reasoning_tokens: u64::from(reported.reasoning_tokens.unwrap_or(0)),
+            steps: 0,
+            cost: reported.cost,
+            cost_status: Some(reported.effective_cost_status()),
+        }
+    }
+
+    /// Prompt tokens billed at the plain input rate: prompt minus cache reads
+    /// and writes. See [`Usage::uncached_input`].
+    pub fn uncached_input(&self) -> u64 {
+        self.prompt_tokens
+            .saturating_sub(self.cache_read_tokens)
+            .saturating_sub(self.cache_write_tokens)
+    }
+
     /// Returns the accumulated cost, treating "not reported" as zero.
     ///
     /// Convenient for a budget check that would otherwise unwrap. Only use it
@@ -266,6 +300,10 @@ impl TokenUsage {
         if let Some(cost) = other.cost {
             self.cost = Some(self.cost.unwrap_or(0.0) + cost);
         }
+        self.cost_status = match (self.cost_status, other.cost_status) {
+            (Some(a), Some(b)) => Some(a.merge(b)),
+            (a, b) => a.or(b),
+        };
     }
 }
 
@@ -280,6 +318,9 @@ pub struct RunOutcome {
     pub reason: StopReason,
     /// Accumulated token usage.
     pub usage: TokenUsage,
+    /// Each request's usage, with `usage` as its aggregate. See
+    /// [`UsageLedger`] for the first request and for reconciliation.
+    pub ledger: UsageLedger,
     /// The full message history, for inspection or replay.
     pub messages: Vec<Message>,
 }
@@ -749,6 +790,7 @@ impl AgentLoop {
 
         let schemas = self.tool_schemas();
         let mut usage = TokenUsage::default();
+        let mut ledger = UsageLedger::new();
         let mut text = String::new();
         let mut steps_taken = 0;
         let mut reason = StopReason::Finished;
@@ -813,6 +855,7 @@ impl AgentLoop {
 
             let response = acc.into_response();
             let turn_usage = turn_usage(&response, turn);
+            ledger.record(response.id.clone(), turn, response.usage.clone());
             usage.add(&turn_usage);
             usage.steps = steps_taken;
             emit(
@@ -925,11 +968,13 @@ impl AgentLoop {
         }
 
         set_status(handles, ThreadStatus::Idle);
+        ledger.close(usage);
         Ok(RunOutcome {
             text,
             steps_taken,
             reason,
             usage,
+            ledger,
             messages: history.clone(),
         })
     }
@@ -1370,19 +1415,17 @@ async fn record(
 /// Cost stays `None` unless the turn reported one: the difference between
 /// "this turn was free" and "nobody told us".
 fn turn_usage(response: &CompletionResponse, step: u32) -> TokenUsage {
-    let mut usage = TokenUsage {
-        steps: step,
-        ..TokenUsage::default()
+    let mut usage = match &response.usage {
+        Some(reported) => TokenUsage::from_usage(reported),
+        // No usage block: nothing is known, a charge included.
+        None => TokenUsage {
+            cost_status: Some(CostStatus::Unpriced {
+                reason: UnpricedReason::NotReported,
+            }),
+            ..TokenUsage::default()
+        },
     };
-    if let Some(reported) = &response.usage {
-        usage.prompt_tokens = u64::from(reported.prompt_tokens);
-        usage.completion_tokens = u64::from(reported.completion_tokens);
-        usage.total_tokens = u64::from(reported.total_tokens);
-        usage.cache_read_tokens = u64::from(reported.cache_read_tokens.unwrap_or(0));
-        usage.cache_write_tokens = u64::from(reported.cache_write_tokens.unwrap_or(0));
-        usage.reasoning_tokens = u64::from(reported.reasoning_tokens.unwrap_or(0));
-        usage.cost = reported.cost;
-    }
+    usage.steps = step;
     usage
 }
 
@@ -1679,6 +1722,36 @@ mod tests {
         assert_eq!(outcome.usage.completion_tokens, 9);
         assert_eq!(outcome.usage.total_tokens, 39);
         assert_eq!(outcome.usage.steps, 2);
+    }
+
+    #[tokio::test]
+    async fn the_ledger_keeps_each_request_and_reconciles() {
+        let mut first = calls("", vec![call("c", "echo", json!({"value": "x"}))]);
+        first.usage = Some(Usage::from_tokens(10, 5));
+        let mut second = reply("done");
+        second.usage = Some(Usage::from_tokens(20, 4));
+
+        let client = ScriptedClient::new(vec![first, second]);
+        let agent = AgentLoop::new(echo_registry()).with_model("m");
+        let outcome = agent.run(&client, "hi").await.unwrap();
+
+        let ledger = &outcome.ledger;
+        assert_eq!(ledger.requests.len(), 2);
+        // The stream carries no response id, so the turn number stands in.
+        assert_eq!(ledger.first().unwrap().request_id, "1");
+        assert_eq!(
+            ledger
+                .first()
+                .unwrap()
+                .usage
+                .as_ref()
+                .unwrap()
+                .prompt_tokens,
+            10
+        );
+        assert_eq!(ledger.total().prompt_tokens, outcome.usage.prompt_tokens);
+        assert_eq!(ledger.aggregate, Some(outcome.usage));
+        assert_eq!(ledger.reconciles, Some(true));
     }
 
     #[tokio::test]

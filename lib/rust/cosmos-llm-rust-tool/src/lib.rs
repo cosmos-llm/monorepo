@@ -152,6 +152,8 @@ pub mod approval;
 #[cfg(feature = "agent")]
 pub mod events;
 #[cfg(feature = "agent")]
+pub mod ledger;
+#[cfg(feature = "agent")]
 pub mod thread;
 
 #[cfg(feature = "async")]
@@ -174,6 +176,8 @@ pub use agent::{
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};
 #[cfg(feature = "agent")]
 pub use events::{AgentEvent, ToolOutcome, TurnStop};
+#[cfg(feature = "agent")]
+pub use ledger::{LedgerEntry, UsageLedger};
 #[cfg(feature = "agent")]
 pub use thread::{
     validate_history, HistoryError, InputQueue, StatusCell, Thread, ThreadId, ThreadStatus,

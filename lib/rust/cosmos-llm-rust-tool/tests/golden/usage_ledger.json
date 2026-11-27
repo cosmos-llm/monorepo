@@ -1,0 +1,68 @@
+{
+  "requests": [
+    {
+      "request_id": "msg_01",
+      "turn": 1,
+      "usage": {
+        "prompt_tokens": 1000,
+        "completion_tokens": 20,
+        "total_tokens": 1020,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 800,
+        "accounting": "additive",
+        "source": "provider",
+        "cost_status": {
+          "type": "unpriced",
+          "reason": "not_reported"
+        }
+      }
+    },
+    {
+      "request_id": "2",
+      "turn": 2,
+      "usage": {
+        "prompt_tokens": 1030,
+        "completion_tokens": 10,
+        "total_tokens": 1040,
+        "cache_read_tokens": 1000,
+        "cache_write_tokens": 0,
+        "cost": 0.0012,
+        "accounting": "inclusive",
+        "source": "provider",
+        "cost_status": {
+          "type": "available"
+        }
+      }
+    },
+    {
+      "request_id": "call_7/1",
+      "turn": 1,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 4,
+        "total_tokens": 4,
+        "accounting": "inclusive",
+        "source": "estimated",
+        "cost_status": {
+          "type": "not_metered"
+        }
+      },
+      "inherited": true
+    }
+  ],
+  "aggregate": {
+    "prompt_tokens": 2031,
+    "completion_tokens": 30,
+    "total_tokens": 2060,
+    "cache_read_tokens": 1000,
+    "cache_write_tokens": 800,
+    "reasoning_tokens": 0,
+    "steps": 2,
+    "cost": 0.0012,
+    "cost_status": {
+      "type": "unpriced",
+      "reason": "partial"
+    }
+  },
+  "reconciles": false
+}
