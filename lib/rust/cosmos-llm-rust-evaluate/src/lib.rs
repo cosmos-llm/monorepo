@@ -45,6 +45,21 @@
 //! `grounded` are built in. Register a new name to add a metric the CLI and
 //! config files can select; register a built-in's name to replace it.
 //!
+//! ## Lint and repair
+//!
+//! The [`lint`] module runs data-defined regex rules over output text. Its
+//! findings score as a metric ([`metrics::lint`]) and render as a repair
+//! prompt ([`lint::repair_message`]) for a refinement loop to feed back.
+//!
+//! ## Judge panels
+//!
+//! The [`panel`] module holds the data and pure functions behind a critique
+//! loop: a weighted [`Panel`](panel::Panel) of judges, the composite it
+//! re-computes from their [`Judgment`](panel::Judgment)s, the ship / revise
+//! decision that blocking must-fix items override, the fallback when no
+//! round converges, and the weak-debate check. [`metrics::critique_composite`]
+//! and [`metrics::critique_no_blockers`] score a recorded run.
+//!
 //! ## Command line
 //!
 //! With the `cli` feature this crate builds `cosmos-llm-evaluate`, which
@@ -57,12 +72,16 @@
 mod error;
 mod evaluator;
 pub mod evidence;
+pub mod lint;
 mod metric;
 pub mod metrics;
+pub mod panel;
 mod report;
 
 #[cfg(feature = "cli")]
 pub mod cli;
+#[cfg(feature = "trongo")]
+pub mod trongo;
 
 pub use error::EvaluateError;
 pub use evaluator::{score_predictions, Evaluator, Program, ProgramError, DEFAULT_CONCURRENCY};

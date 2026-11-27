@@ -40,8 +40,8 @@ Mirrors the Ruby `cosmos-llm-evaluate` gem.
   evaluator does not know or care how a program is built, so this crate does
   not depend on the predictor, adapter, or client crates.
 - **`Metric`** — any function from an example and a prediction to a score.
-  Built in: `exact_match`, `f1`, `contains`, `set_overlap`, and `grounded`,
-  plus the `all_of` and `average` combinators.
+  Built in: `exact_match`, `f1`, `contains`, `set_overlap`, `grounded`, and
+  `lint`, plus the `all_of` and `average` combinators.
 - **`Evaluator`** — runs a program over a devset concurrently and scores it.
 - **`score_predictions`** — scores predictions produced somewhere else.
 - **`evidence`** — verifies quotes against a source document.
@@ -89,6 +89,60 @@ invention it exists to catch. What it does forgive is what text conversion
 rewrites: Unicode compatibility forms (NFKC), curly quotes, long dashes, line
 wrapping, and case. A prediction with no quotes scores `empty_score`, so you
 decide whether "found nothing" is a pass.
+
+## Lint and repair
+
+`lint` runs cheap regex rules over output text. Rules are data, so a pack
+loads from JSON or TrongoScript:
+
+```rust
+use cosmos_llm_evaluate::lint::{repair_message, Linter};
+
+let linter = Linter::default_pack();          // invented metrics, filler, placeholders
+let findings = linter.run(&reply);
+if !findings.is_empty() {
+    let prompt = repair_message(&findings, "landing copy");
+    // send `prompt` back to the model that wrote `reply`
+}
+```
+
+`repair_message` sorts findings P0 first, counts them per severity, clips
+each snippet to 200 characters, and asks for the corrected output with no
+commentary. `metrics::lint` scores the same findings as `1 - Σ weight`
+(P0 1.0, P1 0.25, P2 0.05), or as a gate on "no P0". `Refine` in
+`cosmos-llm-predict` is the loop that feeds the prompt back.
+
+## Judge panels
+
+`panel` is the data and arithmetic behind a critique loop; `Critique` in
+`cosmos-llm-predict` runs it.
+
+```rust
+use cosmos_llm_evaluate::panel::{Decision, JudgeSpec, Judgment, Panel};
+
+let panel = Panel::new(vec![
+    JudgeSpec::new("author", 0.0),   // heard, not scored
+    JudgeSpec::new("critic", 0.6),
+    JudgeSpec::new("copy", 0.4),
+]);
+let round = panel.close_round(1, vec![
+    Judgment::new("critic").score(9.0).must_fix(["Cite the benchmark."]),
+    Judgment::new("copy").score(8.0),
+]);
+assert_eq!(round.decision, Decision::Revise);   // 8.6, but a blocker is left
+```
+
+- The composite is re-normalized over the judges that scored, so a judge
+  whose call failed is left out rather than counted as zero.
+- A round ships only when the composite reaches the threshold (default 8 of
+  10) and no must-fix item is left. After `max_rounds` (default 3) the
+  fallback picks `ship_best` (ties to the later round), `ship_last`, or
+  `fail`.
+- A composite a model reports is recomputed; a difference over 0.01 is a
+  `composite_mismatch` warning. A judge whose must-fix list repeats another
+  judge's, ignoring case and whitespace, is a `weak_debate` warning.
+- `metrics::critique_composite` and `metrics::critique_no_blockers` score a
+  recorded `CritiqueReport`, separately.
 
 ## Adding or replacing a metric
 

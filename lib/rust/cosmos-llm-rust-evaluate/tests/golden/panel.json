@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "judges": [
+    {
+      "role": "designer",
+      "weight": 0.0
+    },
+    {
+      "role": "critic",
+      "weight": 0.4,
+      "dimensions": [
+        "hierarchy",
+        "contrast"
+      ],
+      "rubric": "Is the layout clear and legible?"
+    },
+    {
+      "role": "brand",
+      "weight": 0.2
+    },
+    {
+      "role": "a11y",
+      "weight": 0.2
+    },
+    {
+      "role": "copy",
+      "weight": 0.2
+    }
+  ],
+  "threshold": 8.0,
+  "scale": 10.0,
+  "max_rounds": 3,
+  "fallback": "ship_best"
+}

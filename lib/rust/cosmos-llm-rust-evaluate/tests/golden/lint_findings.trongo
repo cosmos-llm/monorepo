@@ -1,0 +1,6 @@
+[
+  {:id "invented-metric" :severity "p0" :message "Suspected invented metric: a number with no source behind it." :fix "Remove the claim, or mark it as a stub until a real figure is supplied." :snippet "10x faster" :start 16 :end 26 :occurrences 2}
+  {:id "filler-copy" :severity "p0" :message "Filler copy where real text belongs." :fix "Write text specific to the request, or drop the section." :snippet "Feature one" :start 47 :end 58 :occurrences 3}
+  {:id "unresolved-placeholder" :severity "p0" :message "An unresolved placeholder was left in the output." :fix "Fill the placeholder in, or remove it." :snippet "[insert" :start 97 :end 104 :occurrences 3}
+  {:id "long-line" :severity "p2" :message "A line runs past 40 characters." :fix "Break it up." :snippet "ptime." :start 40 :end 46 :occurrences 2}
+]

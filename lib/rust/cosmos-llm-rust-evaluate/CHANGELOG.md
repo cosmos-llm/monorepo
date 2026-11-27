@@ -4,6 +4,29 @@
 
 ### Added
 
+- `panel` module: a weighted judge `Panel` (roles, weights, dimensions,
+  rubrics, threshold, scale, max rounds, fallback), `Judgment`, `Round`, and
+  `CritiqueReport`, all versioned serde IRs with golden files. Pure
+  functions re-normalize the composite over the judges that scored, count
+  distinct must-fix items, ship only when the composite clears the threshold
+  with no blocker, pick a `ship_best` / `ship_last` / `fail` fallback (ties
+  go to the later round), recheck claimed composites, flag a judge whose
+  must-fix list copies another's as `weak_debate`, and render the revision
+  note for the author. `Judgment::from_values` lowers a judge's outputs.
+- `critique_composite` and `critique_no_blockers` metrics, which read a
+  recorded `CritiqueReport` so a devset can gate on blockers separately from
+  the score.
+- `lint` module: data-defined `LintRule`s (regex patterns, severity P0-P2,
+  message, fix) in a versioned `LintPack`, code checks through
+  `Linter::with_check`, `Finding`s with offsets and occurrence counts, and
+  `repair_message`, which renders findings worst first with per-severity
+  counts and snippets clipped to 200 characters. A default pack flags
+  invented metrics, filler copy, and unresolved placeholders.
+- `metrics::lint` and the registered `lint` metric: `1 - Σ weight(severity)`,
+  or a no-P0 gate, with an optional `rules` parameter.
+- A `trongo` feature, on by default, with `from_trongo`/`to_trongo` and JSON
+  and TrongoScript golden files for `LintPack` and `Finding`.
+
 - Initial release, porting the Ruby `cosmos-llm-evaluate` gem.
 - `Program` trait for anything that maps input values to output values
   asynchronously, with a blanket impl for async closures.

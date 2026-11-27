@@ -12,7 +12,10 @@ keywords = ["llm", "ai", "evaluation", "metrics", "grounding"]
 categories = ["development-tools::testing"]
 
 [features]
-default = []
+default = ["trongo"]
+# `from_trongo`/`to_trongo` for the serde IRs (`LintPack`, `Panel`, ...). The
+# IR types themselves never depend on it.
+trongo = ["dep:trongoscript"]
 # The `cosmos-llm-evaluate` binary and the `cli` module behind it. Off by
 # default so that crates scoring programs do not compile an argument parser.
 # Install with `cargo install --features cli`.
@@ -28,6 +31,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # choosing a runtime is the caller's decision.
 futures-util = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 unicode-normalization = "0.1"
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+trongoscript = { version = "0.1", optional = true }
 # Capped below 4.6, which raised its MSRV to 1.85.
 clap = { version = ">=4.5, <4.6", features = ["derive"], optional = true }
 

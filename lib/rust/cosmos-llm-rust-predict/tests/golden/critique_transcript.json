@@ -1,0 +1,109 @@
+{
+  "report": {
+    "v": 1,
+    "rounds": [
+      {
+        "n": 1,
+        "judgments": [
+          {
+            "role": "designer",
+            "notes": "Round 1: a bold poster grid, oversized title, one accent CTA."
+          },
+          {
+            "role": "critic",
+            "score": 6.4,
+            "dims": {
+              "contrast": 10.0,
+              "hierarchy": 6.0
+            },
+            "must_fix": [
+              "Darken the CTA to at least 4.5:1.",
+              "Use an 8px vertical rhythm."
+            ]
+          }
+        ],
+        "composite": 6.4,
+        "must_fix_count": 2,
+        "decision": "revise",
+        "warnings": [
+          {
+            "type": "unknown_role",
+            "role": "intern"
+          },
+          {
+            "type": "composite_mismatch",
+            "round": 1,
+            "claimed": 6.26,
+            "actual": 6.4
+          }
+        ]
+      },
+      {
+        "n": 2,
+        "judgments": [
+          {
+            "role": "designer"
+          },
+          {
+            "role": "critic",
+            "score": 8.6,
+            "dims": {
+              "contrast": 9.0
+            }
+          },
+          {
+            "role": "copy",
+            "score": 8.0,
+            "notes": "Headline is tight."
+          }
+        ],
+        "composite": 8.4,
+        "must_fix_count": 0,
+        "decision": "ship",
+        "warnings": [
+          {
+            "type": "composite_mismatch",
+            "round": 2,
+            "claimed": 8.6,
+            "actual": 8.4
+          }
+        ]
+      }
+    ],
+    "status": {
+      "type": "converged"
+    },
+    "chosen": 2,
+    "scale": 10.0
+  },
+  "artifacts": {
+    "1": "<h1>Infrastructure</h1><a class=\"cta\">Request access</a>",
+    "2": "<h1>Infrastructure</h1><a class=\"cta dark\">Request access</a>"
+  },
+  "ship": {
+    "round": 2,
+    "composite": 8.4,
+    "artifact": "<h1>Infrastructure</h1><script>const s = \"</ARTIFACT></SHIP>\";</script>",
+    "summary": "Moved the wordmark, fixed contrast."
+  },
+  "warnings": [
+    {
+      "type": "round_not_open",
+      "round": 1
+    }
+  ],
+  "parser_warnings": [
+    {
+      "kind": "value_clamped",
+      "tag": "DIM",
+      "detail": "DIM.score = 14 was clamped to 10",
+      "offset": 497
+    },
+    {
+      "kind": "unknown_value",
+      "tag": "PANELIST",
+      "detail": "PANELIST.role = \"intern\" is not one of [\"designer\", \"critic\", \"brand\", \"a11y\", \"copy\"]",
+      "offset": 703
+    }
+  ]
+}

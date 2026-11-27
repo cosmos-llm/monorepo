@@ -81,6 +81,23 @@ pub enum PredictError {
         /// The final attempt's error.
         last: Box<PredictError>,
     },
+
+    /// A critique loop ended with no draft to return: no round shipped and
+    /// the panel's fallback is `fail`.
+    #[error("the critique did not converge after {rounds} round(s); {}", best_text(*.best))]
+    NotConverged {
+        /// How many rounds were closed.
+        rounds: usize,
+        /// The highest composite any round reached.
+        best: Option<f64>,
+    },
+}
+
+fn best_text(best: Option<f64>) -> String {
+    match best {
+        Some(score) => format!("best composite {score}"),
+        None => "no round was scored".to_owned(),
+    }
 }
 
 fn limit_text(max_tokens: Option<u32>) -> String {

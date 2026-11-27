@@ -29,6 +29,7 @@ cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", default-features
 cosmos-llm-example = { path = "../cosmos-llm-rust-example", default-features = false }
 cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false }
 cosmos-llm-cache = { path = "../cosmos-llm-rust-cache", default-features = false }
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", default-features = false }
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -39,6 +40,8 @@ clap = { version = ">=4.5, <4.6", features = ["derive"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 
 [dev-dependencies]
+# For the trongo golden-file helpers only.
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", features = ["trongo"] }
 cosmos-llm = { path = "../cosmos-llm-rust", features = ["mock"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 tokio-test = "0.4"
