@@ -29,6 +29,30 @@
   completion already did. Providers no longer modify the options hash passed in.
   Error messages read the provider's error text from parsed bodies too.
 - Deprecated `Cosmos::Llm::Wire`; its modules are now aliases of the protocol classes.
+- Added `Cosmos::Llm::Usage`, the normalized usage IR, with the Rust client's JSON shape
+  (`prompt_tokens` including cached input, cache read/write and reasoning tokens, the
+  charged `cost`, and `accounting` / `source` / `cost_status` provenance). A count or
+  cost the provider did not report is nil, never 0. `response.usage` and
+  `message.meta[:usage]` now return a `Usage` for every protocol;
+  the provider's own hash is `response.raw_usage`. `Usage#[]` still
+  reads the old keys for one release. `Usage#+` and `Usage.sum` add nil-aware.
+- Added `Cosmos::Llm::Pricing` and `Cosmos::Llm::Cost`: `Cost.for(usage, pricing)` (or
+  `usage.estimate_cost(pricing)`) prices a usage per component and is nil when the
+  price or the counts are unknown. Removed `ResponseHelpers.estimate_cost` and its
+  hardcoded price table.
+- OpenRouter requests now send `usage: { include: true }`, so `usage.cost` carries the
+  charged figure.
+- Changed: streaming yields `Cosmos::Llm::StreamChunk` values (`delta` text, `thinking`
+  deltas, `tool_calls` argument fragments, `finish_reason`, `usage`; the Rust client's
+  JSON shape) for every protocol, and `stream` returns the assistant `Message`, built by
+  `StreamAccumulator` with the same blocks and `meta` a non-streamed call parses. Chunks
+  that carry nothing (an OpenAI role preamble, Anthropic `ping`) are no longer yielded.
+  `chunk.to_s` is still the text. Tool calls and thinking now stream; tool arguments that
+  are not valid JSON when the stream ends raise `ToolCallParseError`
+  (`ToolCallTruncatedError` on an early end or the output limit). A mid-stream error
+  object raises the mapped error. Chat-completions streams send
+  `stream_options: { include_usage: true }` (not Mistral), so the last chunk has usage.
+- Fixed: the CLI's streaming chat added chunk objects to a String and failed.
 - Added Isoquant provider (`:isoquant`): OpenAI-compatible chat completions, tool calls,
   streaming, and model listing; optional `zero_data_retention:` sends `Isoquant-ZDR: required`.
 - Added `Cosmos::Llm::Egress::Policy` (`mode`, `base_urls`, `models`, `deny_routes`, the

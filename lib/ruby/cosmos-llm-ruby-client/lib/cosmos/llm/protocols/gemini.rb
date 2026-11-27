@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -68,6 +69,50 @@ module Cosmos
 
         # @return [StreamResponse]
         def wrap_stream_event(event) = StreamResponse.new(event)
+
+        # Each event is a partial +generateContent+ response. Text parts are
+        # text, thought parts thinking (index 0, with +thoughtSignature+),
+        # and a +functionCall+ arrives whole, as one tool-call fragment.
+        # +usageMetadata+ is cumulative; the last one wins.
+        #
+        # @return [Array<StreamChunk>]
+        def parse_stream_event(event, state = {})
+          state[:model] ||= event['modelVersion']
+          candidate = event.dig('candidates', 0) || {}
+          chunks = Array(candidate.dig('content', 'parts')).flat_map { |part| part_chunks(part, state) }
+          finish = candidate['finishReason']
+          usage = self.class.usage(event['usageMetadata'])
+          chunks << StreamChunk.new(finish_reason: finish, usage: usage) if finish || usage
+          chunks
+        end
+
+        def stream_message(acc, state, **) = super(acc, state, provider: PROVIDER)
+
+        # @api private
+        def part_chunks(part, state)
+          return [] unless part.is_a?(Hash)
+          return [call_chunk(part['functionCall'], state)] if part['functionCall']
+          return thought_chunks(part) if part['thought'] && part['text']
+
+          [StreamChunk.text(part['text'].to_s)].reject(&:empty?)
+        end
+
+        # A +functionCall+ arrives whole: one fragment with all the arguments.
+        #
+        # @api private
+        def call_chunk(call, state)
+          index = state[:tools] = state.fetch(:tools, -1) + 1
+          StreamChunk.new(tool_calls: [ToolCallDelta.new(index: index, id: call['id'], name: call['name'],
+                                                         arguments: JSON.generate(call['args'] || {}))])
+        end
+
+        # @api private
+        def thought_chunks(part)
+          out = [StreamChunk.new(thinking: ThinkingDelta::Text.new(index: 0, text: part['text']))]
+          signature = part['thoughtSignature']
+          out << StreamChunk.new(thinking: ThinkingDelta::Signature.new(index: 0, signature: signature)) if signature
+          out
+        end
 
         def render_embed(input:, **) = { content: { parts: [{ text: input }] } }
 
@@ -195,8 +240,30 @@ module Cosmos
             end
           end
           Message.new(role: :assistant, content: content,
-                      meta: { finish_reason: candidate['finishReason'], usage: body['usageMetadata'],
+                      meta: { finish_reason: candidate['finishReason'], usage: usage(body['usageMetadata']),
                               model: body['modelVersion'], provider: PROVIDER, raw: body }.compact)
+        end
+
+        # Maps +usageMetadata+ to {Usage}.
+        #
+        # +promptTokenCount+ includes cached content (inclusive accounting),
+        # and tool-use prompt tokens are added to it. Gemini counts thoughts
+        # apart from +candidatesTokenCount+; they are added back, so
+        # +completion_tokens+ includes reasoning as it does elsewhere.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash) && !raw.empty?
+
+          prompt = raw['promptTokenCount']
+          output = raw.values_at('candidatesTokenCount', 'thoughtsTokenCount')
+          thoughts = output.last
+          Usage.new(prompt_tokens: prompt && (prompt + raw['toolUsePromptTokenCount'].to_i),
+                    completion_tokens: (output.sum(&:to_i) if output.any?),
+                    total_tokens: raw['totalTokenCount'], cache_read_tokens: raw['cachedContentTokenCount'],
+                    reasoning_tokens: thoughts, accounting: :inclusive, source: :provider,
+                    cost_status: CostStatus.unpriced(:not_reported))
         end
 
         # --- response objects ----------------------------------------------
@@ -223,9 +290,13 @@ module Cosmos
             parts.any? { |p| p.is_a?(Hash) && p['functionCall'] }
           end
 
-          # @return [Hash, nil] Gemini's +usageMetadata+ (+promptTokenCount+,
-          #   +candidatesTokenCount+, +totalTokenCount+)
+          # @return [Usage, nil] the normalized usage
           def usage
+            Gemini.usage(raw_usage)
+          end
+
+          # @return [Hash, nil] Gemini's own +usageMetadata+
+          def raw_usage
             @raw_response['usageMetadata']
           end
 

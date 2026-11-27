@@ -15,12 +15,12 @@ module Cosmos
       #   prediction = predictor.call(question: 'What is 2+2?')
       #   prediction.answer      # => '4'
       #   prediction[:answer]    # => '4'
-      #   prediction.usage       # => { 'input_tokens' => 34, ... }
+      #   prediction.usage       # => #<data Cosmos::Llm::Usage prompt_tokens=34, ...>
       class Prediction < Example
         # @return [String] the raw text the model returned
         attr_accessor :completion
 
-        # @return [Hash, nil] provider-reported token usage, if available
+        # @return [Cosmos::Llm::Usage, nil] provider-reported token usage, if available
         attr_accessor :usage
 
         # @return [Class, nil] the signature this prediction satisfies

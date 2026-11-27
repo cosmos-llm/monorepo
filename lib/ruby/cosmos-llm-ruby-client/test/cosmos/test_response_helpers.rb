@@ -187,122 +187,14 @@ class TestResponseHelpers < Minitest::Test
     assert_nil model
   end
 
-  def test_estimate_cost_for_gpt_4
-    response = OpenStruct.new(
-      model: 'gpt-4',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
+  def test_token_usage_reads_an_anthropic_hash_with_cache_tokens
+    response = OpenStruct.new(usage: { 'input_tokens' => 10, 'output_tokens' => 5, 'cache_read_input_tokens' => 90 })
+    usage = Cosmos::Llm::ResponseHelpers.token_usage(response)
 
-    # Cost = (1000 * 0.03/1000) + (500 * 0.06/1000) = 0.03 + 0.03 = 0.06
-    assert_in_delta 0.06, cost, 0.001
+    assert_equal({ prompt_tokens: 100, completion_tokens: 5, total_tokens: 105 }, usage)
   end
 
-  def test_estimate_cost_for_gpt_4_turbo
-    response = OpenStruct.new(
-      model: 'gpt-4-turbo',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-
-    # Cost = (1000 * 0.01/1000) + (500 * 0.03/1000) = 0.01 + 0.015 = 0.025
-    assert_in_delta 0.025, cost, 0.001
-  end
-
-  def test_estimate_cost_for_gpt_35_turbo
-    response = OpenStruct.new(
-      model: 'gpt-3.5-turbo',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-
-    # Cost = (1000 * 0.0015/1000) + (500 * 0.002/1000) = 0.0015 + 0.001 = 0.0025
-    assert_in_delta 0.0025, cost, 0.0001
-  end
-
-  def test_estimate_cost_for_claude_3_opus
-    response = OpenStruct.new(
-      model: 'claude-3-opus-20240229',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-
-    # Cost = (1000 * 0.015/1000) + (500 * 0.075/1000) = 0.015 + 0.0375 = 0.0525
-    assert_in_delta 0.0525, cost, 0.001
-  end
-
-  def test_estimate_cost_for_claude_3_sonnet
-    response = OpenStruct.new(
-      model: 'claude-3-sonnet-20240229',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-
-    # Cost = (1000 * 0.003/1000) + (500 * 0.015/1000) = 0.003 + 0.0075 = 0.0105
-    assert_in_delta 0.0105, cost, 0.001
-  end
-
-  def test_estimate_cost_with_explicit_model_parameter
-    response = OpenStruct.new(
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response, 'gpt-4')
-
-    assert_in_delta 0.06, cost, 0.001
-  end
-
-  def test_estimate_cost_returns_nil_for_unknown_model
-    response = OpenStruct.new(
-      model: 'unknown-model',
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-    assert_nil cost
-  end
-
-  def test_estimate_cost_returns_nil_without_usage
-    response = OpenStruct.new(model: 'gpt-4')
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-    assert_nil cost
-  end
-
-  def test_estimate_cost_returns_nil_without_model
-    response = OpenStruct.new(
-      usage: OpenStruct.new(
-        prompt_tokens: 1000,
-        completion_tokens: 500,
-        total_tokens: 1500
-      )
-    )
-    cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-    assert_nil cost
+  def test_estimate_cost_is_gone
+    refute_respond_to Cosmos::Llm::ResponseHelpers, :estimate_cost
   end
 end

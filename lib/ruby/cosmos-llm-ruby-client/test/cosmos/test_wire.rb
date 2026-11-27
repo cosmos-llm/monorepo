@@ -255,7 +255,8 @@ class TestWire < Minitest::Test
     assert_equal 'ok', msg.text
     assert_equal [{ 'a' => 1 }], msg.tool_calls.map(&:input)
     assert_equal 'call_x', msg.tool_calls[0].provider_id
-    assert_equal({ 'total_tokens' => 9 }, msg.meta[:usage])
+    assert_equal 9, msg.meta[:usage].total_tokens
+    assert_nil msg.meta[:usage].prompt_tokens, 'an unreported count is nil, not 0'
   end
 
   def test_gemini_parse

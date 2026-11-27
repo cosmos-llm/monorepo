@@ -40,9 +40,13 @@ module Cosmos
           @to_message ||= Cosmos::Llm::Protocols::ChatCompletions.parse(@raw_response, provider: provider_slug)
         end
 
-        # @return [Hash, nil] the provider's +usage+ block
-        #   (+prompt_tokens+, +completion_tokens+, +total_tokens+)
+        # @return [Cosmos::Llm::Usage, nil] the normalized usage
         def usage
+          Cosmos::Llm::Protocols::ChatCompletions.usage(raw_usage)
+        end
+
+        # @return [Hash, nil] the provider's own +usage+ block
+        def raw_usage
           @raw_response['usage']
         end
 

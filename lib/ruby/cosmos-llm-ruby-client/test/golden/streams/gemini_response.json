@@ -1,0 +1,24 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          { "text": "Comparing the two.", "thought": true, "thoughtSignature": "sig-g" },
+          { "text": "Checking both." },
+          { "functionCall": { "name": "get_weather", "args": { "city": "Boston" } } },
+          { "functionCall": { "name": "get_weather", "args": { "city": "Zürich" } } }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 20,
+    "candidatesTokenCount": 15,
+    "thoughtsTokenCount": 8,
+    "totalTokenCount": 43
+  },
+  "modelVersion": "gemini-2.5-flash"
+}

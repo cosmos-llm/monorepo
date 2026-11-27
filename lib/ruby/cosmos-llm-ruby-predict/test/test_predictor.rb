@@ -28,7 +28,9 @@ class TestPredictor < Minitest::Test
     prediction = predictor.call(question: 'What is 2+2?')
 
     assert_includes prediction.completion, '[[ ## answer ## ]]'
-    assert_equal 10, prediction.usage['input_tokens']
+    assert_instance_of Cosmos::Llm::Usage, prediction.usage
+    assert_equal 15, prediction.usage.total_tokens
+    assert_equal 10, prediction.usage['input_tokens'], 'the legacy reader still works'
     refute prediction.cached?
   end
 

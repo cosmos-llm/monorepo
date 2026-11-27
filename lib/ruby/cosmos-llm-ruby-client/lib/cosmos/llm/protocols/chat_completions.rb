@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
@@ -31,6 +32,14 @@ module Cosmos
         def self.operations = %i[chat stream embed models]
         def self.label = PROTOCOL
 
+        # @param stream_usage [Boolean] whether a stream asks for usage on its
+        #   last chunk (+stream_options: { include_usage: true }+). Mistral
+        #   rejects the option, so it turns this off.
+        def initialize(stream_usage: true, **options)
+          super(**options)
+          @stream_usage = stream_usage
+        end
+
         # --- instance seams ------------------------------------------------
 
         # @return [Hash]
@@ -42,6 +51,7 @@ module Cosmos
           return body unless stream
 
           body['stream'] = true
+          body['stream_options'] = { 'include_usage' => true } if @stream_usage && !body.key?('stream_options')
           body['temperature'] = body['temperature'].to_f if body['temperature']
           body
         end
@@ -56,6 +66,30 @@ module Cosmos
         # @return [StreamResponse]
         def wrap_stream_event(event) = StreamResponse.new(event)
 
+        # One chunk per event: +delta.content+, reasoning
+        # (+reasoning_content+ / +reasoning+) as thinking index 0,
+        # +delta.tool_calls+ fragments and +finish_reason+. A usage-only
+        # event (+choices: []+) gives a chunk with just +usage+.
+        #
+        # @return [Array<StreamChunk>]
+        def parse_stream_event(event, state = {})
+          state[:model] ||= event['model']
+          usage = self.class.usage(event['usage'] || event.dig('x_groq', 'usage'))
+          choice = Array(event['choices']).first
+          return usage ? [StreamChunk.new(usage: usage)] : [] unless choice
+
+          [choice_chunk(choice, usage, state)]
+        end
+
+        # @api private
+        def choice_chunk(choice, usage, state)
+          delta = choice['delta'] || {}
+          content = delta['content']
+          StreamChunk.new(delta: content.is_a?(String) ? content : '', finish_reason: choice['finish_reason'],
+                          usage: usage, tool_calls: tool_call_deltas(delta['tool_calls'], state),
+                          thinking: reasoning_delta(delta))
+        end
+
         def render_embed(model:, input:, **options) = { model: model, input: input, **options }
 
         def embed_path(_model) = 'embeddings'
@@ -66,6 +100,23 @@ module Cosmos
         def models_path = 'models'
 
         def parse_models(body) = Array(body['data']).map { |model| model['id'] }
+
+        # @api private
+        def tool_call_deltas(calls, state)
+          Array(calls).map do |call|
+            fn = call['function'] || {}
+            args = fn['arguments']
+            index = call['index'] || (state[:next_tool] = state.fetch(:next_tool, -1) + 1)
+            ToolCallDelta.new(index: index, id: call['id'], name: fn['name'],
+                              arguments: args.is_a?(Hash) ? JSON.generate(args) : args)
+          end
+        end
+
+        # @api private
+        def reasoning_delta(delta)
+          text = delta['reasoning_content'] || delta['reasoning']
+          ThinkingDelta::Text.new(index: 0, text: text) if text.is_a?(String) && !text.empty?
+        end
 
         # --- lowering ------------------------------------------------------
 
@@ -209,9 +260,42 @@ module Cosmos
                                           provider_id: call['id'])
           end
           Message.new(role: :assistant, content: content,
-                      meta: { finish_reason: choice['finish_reason'], usage: body['usage'], model: body['model'],
+                      meta: { finish_reason: choice['finish_reason'], usage: usage(body['usage']), model: body['model'],
                               provider: provider, raw: body }.compact)
         end
+
+        # Maps a chat-completions +usage+ block to {Usage}.
+        #
+        # +prompt_tokens+ already includes cached input here (inclusive
+        # accounting). Cache reads come from +prompt_tokens_details+ (or
+        # DeepSeek's +prompt_cache_hit_tokens+), reasoning from
+        # +completion_tokens_details+. The charged cost is OpenRouter's
+        # +cost+ or xAI's +cost_in_usd_ticks+; absent, it is nil.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash) && !raw.empty?
+
+          input = raw['prompt_tokens_details'] || {}
+          cost = charged_cost(raw)
+          Usage.new(prompt_tokens: raw['prompt_tokens'], completion_tokens: raw['completion_tokens'],
+                    total_tokens: raw['total_tokens'],
+                    cache_read_tokens: input['cached_tokens'] || raw['prompt_cache_hit_tokens'],
+                    cache_write_tokens: input['cache_write_tokens'],
+                    reasoning_tokens: raw.dig('completion_tokens_details', 'reasoning_tokens'),
+                    cost: cost, accounting: :inclusive, source: :provider,
+                    cost_status: cost ? CostStatus.available : CostStatus.unpriced(:not_reported))
+        end
+
+        # @api private
+        def self.charged_cost(raw)
+          ticks = raw['cost_in_usd_ticks']
+          raw['cost'] || (ticks && (ticks * XAI_USD_PER_TICK))
+        end
+
+        # xAI reports its charge in ticks of 1e-10 USD.
+        XAI_USD_PER_TICK = 1e-10
 
         # --- response objects ----------------------------------------------
 

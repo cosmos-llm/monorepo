@@ -19,7 +19,9 @@ module Cosmos
         BASE_URL = 'https://api.mistral.ai/v1'
 
         api_key_env 'MISTRAL_API_KEY'
-        protocol :chat_completions, Protocols::ChatCompletions
+        # Mistral rejects +stream_options+, and sends usage on the last
+        # chunk anyway.
+        protocol :chat_completions, Protocols::ChatCompletions, stream_usage: false
         legacy_constants 'Mistral'
       end
     end

@@ -282,9 +282,10 @@ module Cosmos
 
           seen = []
           result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 10,
-                            budget: lambda { |usage|
-                              seen << usage[:steps]
-                              usage[:steps] < 2
+                            budget: lambda { |usage, steps|
+                              assert_instance_of Cosmos::Llm::Usage, usage
+                              seen << steps
+                              steps < 2
                             })
 
           assert_equal :budget, result[:reason]
@@ -329,7 +330,19 @@ module Cosmos
           assert_equal 30, result[:usage][:prompt_tokens]
           assert_equal 9, result[:usage][:completion_tokens]
           assert_equal 39, result[:usage][:total_tokens]
-          assert_equal 2, result[:usage][:steps]
+          assert_equal :derived, result[:usage].source
+          assert_equal 2, result[:steps_taken]
+        end
+
+        def test_budget_with_one_argument_receives_the_usage_so_far
+          call = { 'id' => 'call_1', 'name' => 'echo', 'input' => { 'value' => 'x' } }
+          client = FakeClient.new { |_params, _n| UsageResponse.new('', true, [call], FakeUsage.new(10, 5, 15)) }
+
+          result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 10,
+                            budget: ->(usage) { usage.total_tokens.to_i < 30 })
+
+          assert_equal :budget, result[:reason]
+          assert_equal 30, result[:usage].total_tokens
         end
 
         def test_usage_tolerates_a_provider_that_reports_none
@@ -337,8 +350,9 @@ module Cosmos
 
           result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
 
-          assert_equal 0, result[:usage][:total_tokens]
-          assert_equal 1, result[:usage][:steps]
+          assert_nil result[:usage].total_tokens, 'an unreported count is nil, not 0'
+          assert result[:usage].empty?
+          assert_equal 1, result[:steps_taken]
         end
 
         def test_usage_reads_a_hash_shaped_usage_block
@@ -359,7 +373,7 @@ module Cosmos
 
           result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
 
-          assert_equal 12, result[:usage][:prompt_tokens]
+          assert_equal 12, result[:usage].prompt_tokens
           assert_equal 4, result[:usage][:completion_tokens]
           assert_equal 16, result[:usage][:total_tokens]
         end

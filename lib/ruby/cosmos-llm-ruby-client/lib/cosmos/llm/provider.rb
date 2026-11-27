@@ -5,6 +5,7 @@ require 'cosmos/llm/errors'
 require 'cosmos/llm/http_client'
 require 'cosmos/llm/completion_request'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/stream_accumulator'
 require 'cosmos/llm/providers/base'
 
 module Cosmos
@@ -220,23 +221,25 @@ module Cosmos
         handle_response(response, protocol) { |b| protocol.wrap_chat(b, provider: slug) }
       end
 
-      # Streams a chat request, yielding the protocol's chunk objects.
+      # Streams a chat request, yielding a {StreamChunk} for every event that
+      # carries something, and returns the assistant {Message} the stream
+      # amounts to (the same blocks and +meta+ a non-streamed call parses).
+      #
+      # An event that is a bare error object raises mid-stream, after the
+      # block has seen the chunks before it. A stream that ends early
+      # returns what arrived, with +meta[:finish_reason]+ nil.
       #
       # @param options [Hash, CompletionRequest]
-      # @yield [Object] one chunk per server-sent event
-      # @return [Object] the protocol's response object for the final body
+      # @yield [StreamChunk]
+      # @return [Message]
+      # @raise [ToolCallParseError, ToolCallTruncatedError] for tool
+      #   arguments that are not valid JSON once the stream ends
       def stream(options, &block)
         request, protocol = chat_request(options, :stream)
-        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
-        path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
-        response = connection_for(request.model).post_stream(path) do |stream|
-          stream.on_chunk { |chunk| block.call(protocol.wrap_stream_event(chunk)) }
-          stream.headers.merge!(headers(:stream))
-          stream.headers['Accept'] = 'text/event-stream'
-          stream.body = body
-        end
-
-        handle_response(response, protocol) { |b| protocol.wrap_chat(b, provider: slug) }
+        acc = StreamAccumulator.new
+        state = protocol.stream_state
+        response = open_stream(request, protocol) { |event| stream_event(protocol, state, acc, event, &block) }
+        handle_response(response, protocol) { protocol.stream_message(acc, state, provider: slug) }
       end
 
       # @return [Object] the protocol's embedding response
@@ -285,6 +288,51 @@ module Cosmos
         protocol.check_options!(operation, request, provider: slug)
         [request, protocol]
       end
+
+      # Posts a streamed request, handing each parsed event to the block.
+      def open_stream(request, protocol, &on_event)
+        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
+        path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
+        connection_for(request.model).post_stream(path) do |stream|
+          stream.on_chunk(&on_event)
+          stream.headers.merge!(headers(:stream))
+          stream.headers['Accept'] = 'text/event-stream'
+          stream.body = body
+        end
+      end
+
+      # Parses one event, folds its chunks into +acc+ and yields the ones
+      # that carry something. An error event raises.
+      def stream_event(protocol, state, acc, event)
+        if (error = protocol.stream_error(event))
+          raise stream_error_class(error), "Stream error: #{error['message'] || error}"
+        end
+
+        protocol.parse_stream_event(event, state).each do |chunk|
+          acc.push(chunk)
+          yield chunk if block_given? && !chunk.empty?
+        end
+      end
+
+      # The error class for a mid-stream error object, from its numeric
+      # +code+ or its +type+ / +status+ name.
+      def stream_error_class(error)
+        code = error['code']
+        return error_class_for(code) if code.is_a?(Integer) && code >= 400
+
+        name = [error['type'], error['status'], code].join(' ').downcase
+        status = STREAM_ERROR_STATUSES.find { |pattern, _| pattern.match?(name) }&.last
+        status ? error_class_for(status) : StreamingError
+      end
+
+      # Error names providers send mid-stream, and the status each means.
+      STREAM_ERROR_STATUSES = [
+        [/rate_limit|resource_exhausted|too_many/, 429],
+        [/authentication|unauthenticated|permission/, 401],
+        [/overloaded|server_error|api_error|internal|unavailable/, 500],
+        [/invalid_request|invalid_argument|not_found/, 400]
+      ].freeze
+      private_constant :STREAM_ERROR_STATUSES
 
       def connection(url)
         settings = transport

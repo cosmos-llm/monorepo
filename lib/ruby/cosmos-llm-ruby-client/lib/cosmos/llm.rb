@@ -229,6 +229,7 @@ end
 Cosmos::Llm.configure do
 end
 
+require 'cosmos/llm/usage'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
 require 'cosmos/llm/protocol'
