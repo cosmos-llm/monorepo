@@ -160,6 +160,8 @@ pub mod ledger;
 pub mod run_retry;
 #[cfg(feature = "agent")]
 pub mod thread;
+#[cfg(feature = "agent")]
+pub mod timeline;
 
 #[cfg(feature = "async")]
 pub use context::{ProgressSink, ToolContext};
@@ -193,3 +195,5 @@ pub use thread::{
     validate_history, HistoryError, InputQueue, StatusCell, Thread, ThreadId, ThreadStatus,
     UserInput,
 };
+#[cfg(feature = "agent")]
+pub use timeline::{Mark, Phase, PhaseName, RunTimeline, RUN_PHASE_SCHEMA_VERSION};
