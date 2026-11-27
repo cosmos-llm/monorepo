@@ -1,0 +1,8 @@
+[
+  {
+    :type "answered"
+    :values {:name "atlas"}
+  }
+  {:reason "not now" :type "declined"}
+  {:type "unavailable"}
+]

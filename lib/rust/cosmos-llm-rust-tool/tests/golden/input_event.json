@@ -1,0 +1,36 @@
+[
+  {
+    "type": "input_requested",
+    "request": {
+      "id": "call_1",
+      "key": "palette",
+      "kind": "choice",
+      "prompt": "Which palette?",
+      "schema": {
+        "enum": [
+          "dusk",
+          "neon"
+        ],
+        "type": "string"
+      },
+      "scope": "conversation",
+      "on_timeout": "abort"
+    }
+  },
+  {
+    "type": "input_resolved",
+    "request_id": "call_1",
+    "response": {
+      "values": "dusk",
+      "responded_by": "user"
+    }
+  },
+  {
+    "type": "input_failed",
+    "request_id": "call_2",
+    "error": {
+      "type": "timed_out",
+      "after_ms": 30000
+    }
+  }
+]

@@ -1,0 +1,28 @@
+{
+  "questions": [
+    {
+      "id": "audience",
+      "prompt": "Who is it for?",
+      "schema": null,
+      "required": true
+    },
+    {
+      "id": "tone",
+      "prompt": "Formal or casual?",
+      "schema": {
+        "enum": [
+          "formal",
+          "casual"
+        ],
+        "type": "string"
+      },
+      "required": true
+    },
+    {
+      "id": "notes",
+      "prompt": "Anything else?",
+      "schema": null,
+      "required": false
+    }
+  ]
+}

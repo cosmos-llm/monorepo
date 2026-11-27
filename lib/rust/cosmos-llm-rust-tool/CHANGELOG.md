@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Human input requests
+
+- `human_input`: typed questions for a person. `HumanInputRequest` (`id`,
+  optional cache `key`, `kind` form/choice/confirmation/oauth_prompt/approval,
+  `prompt`, JSON `schema`, `scope` run/conversation/project, `timeout_ms`,
+  `on_timeout` abort/default/skip, `default`, frontend-only `detail`) and
+  `HumanInputResponse` (`values`, `responded_by` user/cache/default/timeout).
+  `UserAnswer` is what a frontend sends back; `InputError` is why a request
+  got no usable answer. All are serde IRs with JSON and trongo goldens.
+  `HumanInputRequest::from_approval` asks an approval as a typed choice.
+- `AnswerCache` (trait) and `MemoryAnswerCache`, keyed by `CacheKey`
+  `(scope, scope_id, key, schema_digest)`. `schema_digest` is a sha256 of the
+  schema with sorted keys, so a changed schema misses the cache. Only user
+  answers that pass `validate_answer` (a small JSON Schema subset) are stored.
+- `Questionnaire`: `remaining(known)` is pure; `draft(known, now_ms)` opens a
+  `Draft` with a random id and 24-byte nonce for `DRAFT_TTL` (15 minutes);
+  `Confirmations::confirm` rejects incomplete, unknown or invalid answers,
+  and is idempotent by answer digest (different answers for a confirmed
+  draft are `ConfirmError::Conflict`). Not feature-gated.
+- Feature `agent`: `HumanInputGate` (cache, then `Asker`, then the timeout
+  policy, with a gate-wide default timeout), `NoAsker` and `FnAsker`, and the
+  read-only `ask_user` tool (`ask_user_tool`). New `AgentEvent` variants
+  `InputRequested`, `InputResolved` and `InputFailed`; a cache hit sends only
+  `InputResolved`. Tools run by the loop now see the run's event channel
+  through their `ToolContext` (crate-private for now).
+- New dependencies: `sha2`, `getrandom`.
+
 ### Catalog fetch
 
 - `preset::catalog_fetch_tool(catalogs, bodies)` behind a new `catalog`

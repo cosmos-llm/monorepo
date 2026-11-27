@@ -1,0 +1,15 @@
+{
+  :questions [
+    {:id "audience" :prompt "Who is it for?" :required true :schema nil}
+    {
+      :id "tone"
+      :prompt "Formal or casual?"
+      :required true
+      :schema {
+        :enum ["formal" "casual"]
+        :type "string"
+      }
+    }
+    {:id "notes" :prompt "Anything else?" :required false :schema nil}
+  ]
+}

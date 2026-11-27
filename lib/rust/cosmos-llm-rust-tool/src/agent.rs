@@ -1396,7 +1396,8 @@ impl AgentLoop {
             handles.cancel.child_token(),
             ProgressSink::new(progress_tx),
             self.session.clone(),
-        );
+        )
+        .with_loop_events(handles.events.clone());
         let display = ctx.clone();
         let exec = Executor::execute_with(tool, call.input.clone(), ctx);
         tokio::pin!(exec);

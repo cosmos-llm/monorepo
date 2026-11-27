@@ -134,6 +134,7 @@ pub mod definition;
 pub mod error;
 pub mod executor;
 pub mod fs;
+pub mod human_input;
 pub mod idempotency;
 pub mod loop_guard;
 pub mod output_limit;

@@ -1,0 +1,7 @@
+[
+  {:type "declined"}
+  {:after_ms 30000 :type "timed_out"}
+  {:type "unavailable"}
+  {:message "\$: expected boolean, got string" :type "invalid"}
+  {:type "interrupted"}
+]

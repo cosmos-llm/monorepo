@@ -1,0 +1,15 @@
+[
+  {
+    "type": "answered",
+    "values": {
+      "name": "atlas"
+    }
+  },
+  {
+    "type": "declined",
+    "reason": "not now"
+  },
+  {
+    "type": "unavailable"
+  }
+]
