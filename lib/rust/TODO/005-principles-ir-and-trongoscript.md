@@ -54,6 +54,7 @@ truncation) are functions IR → IR.
 | `RunProfile`, `ProfilePredicate` | `cosmos-llm-context` | core (tools, mode) | `PromptPlan::prepare` | ../TODO/-1100 |
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
 | `IntentSignal`, `Detector`, `SectionKey`, `Utterance`, `SignalLatch` | `cosmos-llm-context` | config; host (messages lowered to utterances); `SignalLatch::update` | `RunProfile::signals`, `PromptPlan::gate_on_signals`, conversation store | ../TODO/-1102 |
+| `Catalog`, `CatalogEntry`, `BodyRef` | `cosmos-llm-context` | config, skill/reference loaders | `Catalog::lower` → `PromptSection`; `catalog_fetch` (`cosmos-llm-tool`) | ../TODO/-1103 |
 | `TaggedGrammar`, `TaggedEvent`, `ParserWarning` | `cosmos-llm-adapter` | grammar files; `TaggedStreamParser` | predict adapters (`TaggedAdapter`), critique consumers | ../TODO/-1111 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |

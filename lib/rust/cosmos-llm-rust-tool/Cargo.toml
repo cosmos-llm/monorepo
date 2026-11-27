@@ -12,7 +12,7 @@ keywords = ["llm", "ai", "tool", "function-calling", "agent"]
 categories = ["api-bindings"]
 
 [features]
-default = ["async", "trongo"]
+default = ["async", "catalog", "trongo"]
 # Async handlers, `Executor::execute_async`, per-tool timeouts, and
 # `Executor::execute_all`. On by default because most real tools are I/O-bound,
 # but separable: a consumer with only synchronous tools should not have to pull
@@ -25,9 +25,11 @@ webfetch = ["async", "dep:reqwest"]
 # rendering their schemas needs neither, and a consumer that hands its schemas
 # to some other client should not have to compile an HTTP stack for it.
 agent = ["async", "dep:cosmos-llm", "dep:retry-policy"]
+# The `catalog_fetch` preset, over `cosmos-llm-context`'s `Catalog` IR.
+catalog = ["dep:cosmos-llm-context"]
 # `from_trongo`/`to_trongo` for the serde IRs (OutputLimit, ...). The IR types
 # themselves never depend on it.
-trongo = ["dep:trongoscript"]
+trongo = ["dep:trongoscript", "cosmos-llm-context?/trongo"]
 
 [dependencies]
 thiserror = "2"
@@ -35,6 +37,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
 cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
+cosmos-llm-context = { path = "../cosmos-llm-rust-context", default-features = false, optional = true }
 cosmos-llm = { path = "../cosmos-llm-rust", optional = true }
 retry-policy = { path = "../retry-policy", default-features = false, optional = true }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false, optional = true }

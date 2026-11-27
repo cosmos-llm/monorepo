@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Catalogs
+
+Added:
+
+- `Catalog { name, entries, fetch_hint, inline_cap_bytes }` with
+  `CatalogEntry { id, label, body }` and `BodyRef` (`inline`, `vfs`,
+  `store`). `BodySource` resolves refs; implemented for `Filesystem`, string
+  maps and `InlineBodies`.
+- `Catalog::lower(profile, source) -> CatalogLowering`: one
+  `catalog_index` section labelled with the catalog's name. With tools it is
+  an index of `- id: label` lines and a fetch instruction (`requires: tools`,
+  reads no bodies); without tools it holds every body inline
+  (`requires: no_tools`), keeping the first entries that fit
+  `inline_cap_bytes` (default 32 KiB) and naming the rest in the text and in
+  `omitted`.
+- `Catalog::entry` and `Catalog::fetch`: the id is checked against the entry
+  list before any read; an unknown id is `CatalogError::UnknownEntry`, which
+  lists the valid ids.
+- `CATALOG_FETCH_TOOL` (`"catalog_fetch"`) and golden file `catalog`.
+
 ### Intent signals and the signal latch
 
 Added:

@@ -6,6 +6,8 @@
 //!
 //! [`Filesystem`]: cosmos_llm_virtual_filesystem::Filesystem
 
+#[cfg(feature = "catalog")]
+mod catalog;
 mod fs;
 mod glob;
 mod grep;
@@ -16,6 +18,8 @@ mod write;
 #[cfg(feature = "webfetch")]
 mod webfetch;
 
+#[cfg(feature = "catalog")]
+pub use catalog::catalog_fetch_tool;
 pub use fs::{glob_tool_fs, grep_tool_fs, list_tool_fs, read_tool_fs, render_read, write_tool_fs};
 pub use glob::glob_tool;
 pub use grep::grep_tool;

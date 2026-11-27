@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Catalog fetch
+
+- `preset::catalog_fetch_tool(catalogs, bodies)` behind a new `catalog`
+  feature (on by default; it adds `cosmos-llm-context` without its default
+  features). Arguments are `catalog` (optional with one catalog) and `id`.
+  Both are checked against the catalogs given, and only the entry's own body
+  ref is read, so no path from the model reaches a filesystem. An unknown
+  catalog or id is an execution error that lists the valid names. The tool is
+  read-only and idempotent.
+
 ### Foreign agent backends
 
 - `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool

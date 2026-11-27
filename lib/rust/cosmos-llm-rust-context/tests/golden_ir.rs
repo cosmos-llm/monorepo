@@ -6,9 +6,9 @@
 use std::fmt::Debug;
 
 use cosmos_llm_context::{
-    CacheDrift, CacheHint, Detector, DriftReason, IntentSignal, Position, ProfilePredicate,
-    PromptPlan, PromptSection, RunProfile, SectionKey, SectionKind, SignalLatch, Speaker,
-    Stability, TokenCounts, Utterance,
+    BodyRef, CacheDrift, CacheHint, Catalog, CatalogEntry, Detector, DriftReason, InlineBodies,
+    IntentSignal, Position, ProfilePredicate, PromptPlan, PromptSection, RunProfile, SectionKey,
+    SectionKind, SignalLatch, Speaker, Stability, TokenCounts, Utterance,
 };
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -281,5 +281,62 @@ fn intent_signal_golden() {
     assert_eq!(
         serde_json::to_value(&profile).unwrap(),
         serde_json::json!({"tools": true, "signals": ["deck", "media"]})
+    );
+}
+
+fn catalog() -> Catalog {
+    Catalog::new("design-systems")
+        .with_entry(CatalogEntry::new(
+            "dusk",
+            "Muted purples",
+            BodyRef::vfs("systems/dusk.md"),
+        ))
+        .with_entry(CatalogEntry::new(
+            "mono",
+            "Black and white",
+            BodyRef::store("mono"),
+        ))
+        .with_entry(CatalogEntry::new(
+            "neon",
+            "High contrast",
+            BodyRef::inline("Neon: #39ff14 on #000."),
+        ))
+        .with_fetch_hint("Fetch a system before using its colors.")
+        .with_inline_cap(4096)
+}
+
+#[test]
+fn catalog_golden() {
+    check(
+        "catalog",
+        include_str!("golden/catalog.json"),
+        include_str!("golden/catalog.trongo"),
+        &catalog(),
+    );
+    let index = catalog()
+        .lower(&RunProfile::with_tools(), &InlineBodies)
+        .unwrap();
+    assert_eq!(
+        index.sections[0].rendered(),
+        "Catalog \"design-systems\":\n\
+         - dusk: Muted purples\n\
+         - mono: Black and white\n\
+         - neon: High contrast\n\
+         Fetch a system before using its colors."
+    );
+    // The index slots into a plan as a session-stable section.
+    let plan = PromptPlan::new()
+        .with_section(PromptSection::text(SectionKind::Base, "Base."))
+        .with_section(index.sections[0].clone());
+    assert_eq!(
+        plan.prepare(&RunProfile::with_tools()).unwrap().sections[1].stability,
+        Stability::Session
+    );
+    assert_eq!(
+        plan.prepare(&RunProfile::text_only())
+            .unwrap()
+            .sections
+            .len(),
+        1
     );
 }
