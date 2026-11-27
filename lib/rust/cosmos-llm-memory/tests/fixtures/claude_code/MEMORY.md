@@ -1,0 +1,2 @@
+- [Prefer small commits](prefer-small-commits.md) — one focused change per commit; imperative subject
+- [Staging dashboard](staging-dashboard.md) — where to look when staging is slow

@@ -1,0 +1,34 @@
+[package]
+name = "cosmos-llm-memory"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Typed, file-backed memory for LLM agents: markdown facts activated by an index"
+license = "MIT"
+repository = "https://github.com/durableprogramming/cosmos-llm-rust"
+documentation = "https://docs.rs/cosmos-llm-memory"
+readme = "README.md"
+keywords = ["llm", "agent", "memory", "prompt", "markdown"]
+categories = ["text-processing"]
+include = ["src/**", "data/**", "tests/**", "README.md", "CHANGELOG.md", "Cargo.toml"]
+
+[features]
+default = ["trongo"]
+# `from_trongo`/`to_trongo` for the serde IRs. The IR types themselves never
+# depend on it.
+trongo = ["dep:trongoscript"]
+
+[dependencies]
+# `PromptSection`, which `render` produces.
+cosmos-llm-context = { path = "../cosmos-llm-rust-context", default-features = false }
+# The VFS backend.
+cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
+humantime = "2"
+regex = "1.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+trongoscript = { version = "0.1", optional = true }
+
+[dev-dependencies]
+tempfile = "3"

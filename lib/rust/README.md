@@ -44,6 +44,10 @@ Redaction for logs and traces. `Redactor` replaces secrets and PII with `[REDACT
 
 Drives the coding-agent CLI a user already has (Claude Code, Codex, OpenCode, Gemini CLI). Each CLI is a `BackendSpec` of plain data, loaded from built-ins or `.trongo`/JSON config into a `Registry`. `Detector` probes version, auth, optional flags and models in parallel with a timeout per probe, and `plan` builds the command line, sending a prompt too big for the arguments by stdin. The "don't ask" flags are off unless the caller passes `Posture::Unattended`. `run` spawns the turn and normalizes each CLI's stream (Claude Code stream-json, Codex, OpenCode, Gemini CLI, plain text) into `AgentEvent`s, with tool names mapped by a data-driven `ToolNameMap`.
 
+### `cosmos-llm-memory` — [cosmos-llm-memory](cosmos-llm-memory/)
+
+Facts that persist across conversations, as markdown files a user can edit. A `MemoryEntry` is one typed fact (`profile`, `user`, `feedback`, `project`, `reference`, `rule`) in `<id>.md`, and `MEMORY.md` is the index: only linked entries are used, so deleting a line turns a fact off and keeps its file. `MemoryStore` has a directory backend and a VFS backend in the same layout Claude Code memory folders use, and `render` gives a `memory` `PromptSection` (profile first, rules last). `MemoryConfig` reads by default and keeps extractors from writing unless `write` is on; `merge_profile` updates profile fields by label.
+
 ### `retry-policy` — [retry-policy](retry-policy/)
 
 Retry schedules with exponential backoff, jitter, and attempt records. Used by the client's opt-in `Client::with_retry`.
@@ -81,6 +85,8 @@ cosmos-llm-virtual-filesystem
 cosmos-llm-context
         ↑              ↑
 cosmos-llm-tool    cosmos-llm (client) ── retry-policy
+
+cosmos-llm-memory  → context, virtual-filesystem
 ```
 
 ```
