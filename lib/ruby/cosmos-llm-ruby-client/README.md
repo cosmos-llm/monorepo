@@ -727,6 +727,71 @@ translate_streaming("Hello, how are you?", "Spanish")
 translate_streaming("The weather is nice today.", "French")
 ```
 
+## Testing Code That Uses It
+
+`cosmos/llm/test_helper` scripts what the model replies, so your tests run the
+real client, tool loop and streaming with no API key, HTTP fixture or network.
+The `:scripted` provider answers each request with the next reply in the
+script.
+
+```ruby
+require 'cosmos/llm/test_helper'
+
+class WeatherAgentTest < Minitest::Test
+  include Cosmos::Llm::TestHelper
+
+  def test_answers_from_the_tool
+    script = stub_replies tool_call(:weather, city: 'Berlin'), 'It is sunny.'
+
+    result = Cosmos::Llm::Tool::Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'),
+                                         tools: [weather_tool], user: 'Weather in Berlin?')
+
+    assert_equal 'It is sunny.', result[:text]
+    assert_equal 2, script.requests.size # each request, as a CompletionRequest
+  end
+end
+```
+
+While replies are stubbed, every provider slug builds the scripted provider, so
+code that makes its own client is covered too (`intercept: false` leaves the
+other providers alone, and only `Cosmos::Llm.new(:scripted)` answers). Without
+a block the stub lasts until the test ends or `clear_replies`. With a block it
+lasts for the block, and replies left unused raise an error.
+
+A reply can be:
+
+- a String, or `reply(*parts, finish_reason:, usage:)` whose parts are text,
+  `tool_call(:name, **args)`, `thinking('...', signature:)` and a
+  `usage(prompt_tokens:, completion_tokens:, cost:, ...)`. Tool calls get the
+  ids `call_1`, `call_2`, ... A reply without a usage reports an estimate
+  (four characters a token); `stub_replies(..., cost: 0.01)` sets the
+  charged cost of each.
+- `error(Cosmos::Llm::RateLimitError)`, any error class or exception, or a
+  failure category: `error(:context_length)` raises the error that
+  `Cosmos::Llm::Failure.classify_error` reads back as that category.
+  `error(:server, after: 'Partial answer')` fails mid-stream, after that text.
+  A rate limit, server or connection error before anything streamed is retried
+  under the client's retry policy, each retry taking the next reply, as the
+  HTTP transport would retry it (`max_retries: 0` turns this off).
+- `chunks(*stream_chunks)`: `StreamChunk`s streamed exactly as given.
+
+Streamed replies are cut into chunks word by word (`chunking: :whole`,
+`:per_character` or a character count to change that; tool-call arguments are
+cut the same way), and add up to the same message a non-streamed request
+returns. `interval: 0.1` waits before each chunk, so a test can cancel a reply
+halfway. A request after the last reply raises
+`Cosmos::Llm::Scripted::ExhaustedError`; the last reply is never repeated.
+
+Outside a test, build the script yourself:
+
+```ruby
+script = Cosmos::Llm::Scripted::Script.new('Hello', chunking: :per_character)
+client = Cosmos::Llm.new(:scripted, script: script)
+```
+
+`script.to_h` and `Script.from_h` read and write a script as JSON, if you
+would rather keep one in a file.
+
 ## Acknowledgements
 
 Thank you to the lite-llm and llm.datasette.io projects for their hard work, which was invaluable to this project. The cllm command line tool is patterned after the llm tool, though not as full-featured (yet).

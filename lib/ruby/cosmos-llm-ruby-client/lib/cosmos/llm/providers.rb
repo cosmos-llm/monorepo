@@ -20,6 +20,7 @@ require 'cosmos/llm/providers/mistral'
 require 'cosmos/llm/providers/opencode'
 require 'cosmos/llm/providers/openrouter'
 require 'cosmos/llm/providers/perplexity'
+require 'cosmos/llm/providers/scripted'
 require 'cosmos/llm/providers/together'
 require 'cosmos/llm/providers/xai'
 
@@ -160,6 +161,7 @@ module Cosmos
         xai: Xai
       }.each { |slug, klass| register(slug, klass) }
       registry_aliases[:azure_openai] = AzureOpenai
+      register(:scripted, Scripted)
     end
   end
 end

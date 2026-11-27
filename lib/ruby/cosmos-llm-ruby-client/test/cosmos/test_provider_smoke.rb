@@ -58,8 +58,9 @@ class TestProviderSmoke < Minitest::Test
     end
   end
 
+  # +:scripted+ makes no requests; test_scripted.rb covers it.
   def test_every_registered_provider_has_a_smoke_test
-    assert_equal P.registry.keys.sort, CASES.keys.sort
+    assert_equal (P.registry.keys - [:scripted]).sort, CASES.keys.sort
   end
 
   def test_a_rejected_option_raises_before_any_request
