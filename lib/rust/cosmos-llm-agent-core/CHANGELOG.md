@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix: `Event::ShutdownComplete` is now emitted only after the session log is
+  flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
+  the lock went with the writer thread once the core was dropped, so resuming
+  right after shutdown could fail with `CoreError::SessionLocked`. Closing the
+  writer also reports an earlier write failure instead of dropping it.
+
 - Prompt cache drift: the core builds the system prompt as a `PromptPlan`
   and, when sessions are on, logs a `Record::PromptDigest { digest, drift }`
   at start. A resumed session compares against the last digest in its log
