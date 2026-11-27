@@ -4,6 +4,8 @@ require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
+require 'cosmos/llm/stream_chunk'
+require 'cosmos/llm/stream_accumulator'
 
 module Cosmos
   module Llm
@@ -122,9 +124,65 @@ module Cosmos
       # @return [Message] the assistant turn
       def parse_chat(body, provider:) = wrap_chat(body, provider: provider).to_message
 
-      # Wraps one parsed server-sent event. The chunk model replacing these
-      # objects is -1049's.
+      # --- stream -------------------------------------------------------
+
+      # Per-stream scratch state for {#parse_stream_event}: a protocol that
+      # must remember something between events (Anthropic's block indices,
+      # the model name) keeps it here, so the protocol itself stays
+      # stateless.
       #
+      # @return [Hash]
+      def stream_state = {}
+
+      # Parses one server-sent event into zero or more {StreamChunk}s.
+      #
+      # The default reads the text of {#wrap_stream_event}'s legacy object,
+      # for protocols that stream only text.
+      #
+      # @param event [Hash] the parsed event data
+      # @param state [Hash] from {#stream_state}, the same for every event of
+      #   one stream
+      # @return [Array<StreamChunk>]
+      def parse_stream_event(event, _state = {})
+        text = wrap_stream_event(event).to_s
+        text.empty? ? [] : [StreamChunk.text(text)]
+      end
+
+      # The error an event carries in place of data, if any: a bare
+      # +{"error": ...}+ object, which OpenAI-compatible APIs, Anthropic
+      # (+type: "error"+) and Gemini all send mid-stream.
+      #
+      # @param event [Hash]
+      # @return [Hash, nil] the error object (+message+, +type+, +code+, ...)
+      def stream_error(event)
+        error = event.is_a?(Hash) ? event['error'] : nil
+        return nil if error.nil?
+
+        error.is_a?(Hash) ? error : { 'message' => error.to_s }
+      end
+
+      # The assistant message a finished stream amounts to.
+      #
+      # @param accumulator [StreamAccumulator]
+      # @param state [Hash] from {#stream_state}; +:model+ names the model
+      # @param provider [String] the provider slug
+      # @return [Message]
+      def stream_message(accumulator, state, provider:)
+        accumulator.to_message(provider: message_provider(provider), model: state[:model])
+      end
+
+      # The provider name a parsed message records, in +meta+ and on
+      # thinking origins.
+      #
+      # @param slug [String]
+      # @return [String]
+      def message_provider(slug) = slug
+
+      # Wraps one parsed server-sent event in the chunk object streaming
+      # used to yield.
+      #
+      # @deprecated {Provider#stream} yields {StreamChunk}s; see
+      #   {#parse_stream_event}.
       # @param event [Hash]
       def wrap_stream_event(_event)
         unsupported!(:stream)

@@ -32,6 +32,14 @@ module Cosmos
         def self.operations = %i[chat stream embed models]
         def self.label = PROTOCOL
 
+        # @param stream_usage [Boolean] whether a stream asks for usage on its
+        #   last chunk (+stream_options: { include_usage: true }+). Mistral
+        #   rejects the option, so it turns this off.
+        def initialize(stream_usage: true, **options)
+          super(**options)
+          @stream_usage = stream_usage
+        end
+
         # --- instance seams ------------------------------------------------
 
         # @return [Hash]
@@ -43,6 +51,7 @@ module Cosmos
           return body unless stream
 
           body['stream'] = true
+          body['stream_options'] = { 'include_usage' => true } if @stream_usage && !body.key?('stream_options')
           body['temperature'] = body['temperature'].to_f if body['temperature']
           body
         end
@@ -57,6 +66,25 @@ module Cosmos
         # @return [StreamResponse]
         def wrap_stream_event(event) = StreamResponse.new(event)
 
+        # One chunk per event: +delta.content+, reasoning
+        # (+reasoning_content+ / +reasoning+) as thinking index 0,
+        # +delta.tool_calls+ fragments and +finish_reason+. A usage-only
+        # event (+choices: []+) gives a chunk with just +usage+.
+        #
+        # @return [Array<StreamChunk>]
+        def parse_stream_event(event, state = {})
+          state[:model] ||= event['model']
+          usage = self.class.usage(event['usage'] || event.dig('x_groq', 'usage'))
+          choice = Array(event['choices']).first
+          return usage ? [StreamChunk.new(usage: usage)] : [] unless choice
+
+          delta = choice['delta'] || {}
+          [StreamChunk.new(delta: delta['content'].is_a?(String) ? delta['content'] : '',
+                           finish_reason: choice['finish_reason'], usage: usage,
+                           tool_calls: tool_call_deltas(delta['tool_calls'], state),
+                           thinking: reasoning_delta(delta))]
+        end
+
         def render_embed(model:, input:, **options) = { model: model, input: input, **options }
 
         def embed_path(_model) = 'embeddings'
@@ -67,6 +95,23 @@ module Cosmos
         def models_path = 'models'
 
         def parse_models(body) = Array(body['data']).map { |model| model['id'] }
+
+        # @api private
+        def tool_call_deltas(calls, state)
+          Array(calls).map do |call|
+            fn = call['function'] || {}
+            args = fn['arguments']
+            index = call['index'] || (state[:next_tool] = state.fetch(:next_tool, -1) + 1)
+            ToolCallDelta.new(index: index, id: call['id'], name: fn['name'],
+                              arguments: args.is_a?(Hash) ? JSON.generate(args) : args)
+          end
+        end
+
+        # @api private
+        def reasoning_delta(delta)
+          text = delta['reasoning_content'] || delta['reasoning']
+          ThinkingDelta::Text.new(index: 0, text: text) if text.is_a?(String) && !text.empty?
+        end
 
         # --- lowering ------------------------------------------------------
 

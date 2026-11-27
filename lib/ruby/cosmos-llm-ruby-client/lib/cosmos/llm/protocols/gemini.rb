@@ -70,6 +70,49 @@ module Cosmos
         # @return [StreamResponse]
         def wrap_stream_event(event) = StreamResponse.new(event)
 
+        # Each event is a partial +generateContent+ response. Text parts are
+        # text, thought parts thinking (index 0, with +thoughtSignature+),
+        # and a +functionCall+ arrives whole, as one tool-call fragment.
+        # +usageMetadata+ is cumulative; the last one wins.
+        #
+        # @return [Array<StreamChunk>]
+        def parse_stream_event(event, state = {})
+          state[:model] ||= event['modelVersion']
+          candidate = event.dig('candidates', 0) || {}
+          chunks = Array(candidate.dig('content', 'parts')).flat_map { |part| part_chunks(part, state) }
+          finish = candidate['finishReason']
+          usage = self.class.usage(event['usageMetadata'])
+          chunks << StreamChunk.new(finish_reason: finish, usage: usage) if finish || usage
+          chunks
+        end
+
+        def message_provider(_slug) = PROVIDER
+
+        # @api private
+        def part_chunks(part, state)
+          return [] unless part.is_a?(Hash)
+
+          if (call = part['functionCall'])
+            index = state[:tools] = state.fetch(:tools, -1) + 1
+            delta = ToolCallDelta.new(index: index, id: call['id'], name: call['name'],
+                                      arguments: JSON.generate(call['args'] || {}))
+            [StreamChunk.new(tool_calls: [delta])]
+          elsif part['thought'] && part['text']
+            thought_chunks(part)
+          elsif part['text']
+            part['text'].empty? ? [] : [StreamChunk.text(part['text'])]
+          else []
+          end
+        end
+
+        # @api private
+        def thought_chunks(part)
+          out = [StreamChunk.new(thinking: ThinkingDelta::Text.new(index: 0, text: part['text']))]
+          signature = part['thoughtSignature']
+          out << StreamChunk.new(thinking: ThinkingDelta::Signature.new(index: 0, signature: signature)) if signature
+          out
+        end
+
         def render_embed(input:, **) = { content: { parts: [{ text: input }] } }
 
         def embed_path(model) = "/v1beta/models/#{model}:embedContent"

@@ -98,7 +98,8 @@ class TestCLI < Minitest::Test
     client_mock.expects(:stream).with(
       model: 'gpt-3.5-turbo',
       messages: [{ role: 'user', content: 'Stream test' }]
-    ).multiple_yields(['Hello'], [' '], ['world'])
+    ).multiple_yields(*['Hello', ' ', 'world'].map { |t| [Cosmos::Llm::StreamChunk.text(t)] })
+               .returns(Cosmos::Llm::Message.assistant('Hello world'))
 
     @cli.invoke(:prompt, ['Stream test'])
 

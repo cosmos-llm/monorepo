@@ -53,6 +53,78 @@ module Cosmos
         # @return [StreamResponse]
         def wrap_stream_event(event) = StreamResponse.new(event)
 
+        # Messages streams content as indexed blocks: +content_block_start+
+        # names a block's type (and a tool call's id and name), and the
+        # deltas that follow carry only the block index. Block indices are
+        # mapped to dense tool-call indices, so the accumulator numbers calls
+        # as chat completions does. Input-side usage from +message_start+ is
+        # held until +message_delta+ reports the output.
+        #
+        # @return [Array<StreamChunk>]
+        def parse_stream_event(event, state = {})
+          case event['type']
+          when 'message_start'
+            state[:model] = event.dig('message', 'model')
+            state[:start_usage] = event.dig('message', 'usage')
+            []
+          when 'content_block_start' then block_start(event['content_block'] || {}, event['index'], state)
+          when 'content_block_delta' then block_delta(event['delta'] || {}, event['index'], state)
+          when 'message_delta' then [message_delta(event, state)]
+          else []
+          end
+        end
+
+        def message_provider(_slug) = PROVIDER
+
+        # @api private
+        def block_start(block, index, state)
+          case block['type']
+          when 'tool_use'
+            input = block['input']
+            args = input.is_a?(Hash) && !input.empty? ? JSON.generate(input) : nil
+            [tool_chunk(state, index, id: block['id'], name: block['name'], arguments: args)]
+          when 'redacted_thinking'
+            [StreamChunk.new(thinking: ThinkingDelta::Redacted.new(index: index, data: block['data']))]
+          when 'thinking' then thinking_chunks(index, block['thinking'], block['signature'])
+          when 'text' then block['text'].to_s.empty? ? [] : [StreamChunk.text(block['text'])]
+          else []
+          end
+        end
+
+        # @api private
+        def block_delta(delta, index, state)
+          case delta['type']
+          when 'text_delta' then [StreamChunk.text(delta['text'])]
+          when 'thinking_delta' then thinking_chunks(index, delta['thinking'], nil)
+          when 'signature_delta' then thinking_chunks(index, nil, delta['signature'])
+          when 'input_json_delta' then [tool_chunk(state, index, arguments: delta['partial_json'])]
+          else []
+          end
+        end
+
+        # @api private
+        def thinking_chunks(index, text, signature)
+          out = []
+          out << StreamChunk.new(thinking: ThinkingDelta::Text.new(index: index, text: text)) unless text.to_s.empty?
+          unless signature.to_s.empty?
+            out << StreamChunk.new(thinking: ThinkingDelta::Signature.new(index: index, signature: signature))
+          end
+          out
+        end
+
+        # @api private
+        def tool_chunk(state, block_index, **fields)
+          slots = (state[:tool_slots] ||= {})
+          slot = slots[block_index] ||= slots.size
+          StreamChunk.new(tool_calls: [ToolCallDelta.new(index: slot, **fields)])
+        end
+
+        # @api private
+        def message_delta(event, state)
+          usage = event['usage'] && self.class.usage((state[:start_usage] || {}).merge(event['usage']))
+          StreamChunk.new(finish_reason: event.dig('delta', 'stop_reason'), usage: usage)
+        end
+
         # The body for legacy message hashes, which pass through as they are
         # apart from a leading system hash.
         def legacy_body(options, messages)

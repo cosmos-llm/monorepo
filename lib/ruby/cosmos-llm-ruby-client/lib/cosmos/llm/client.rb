@@ -238,16 +238,18 @@ module Cosmos
       # @option params [Array<Hash>] :messages The conversation messages
       # @option params [Float] :temperature Sampling temperature (0.0-2.0)
       # @option params [Integer] :max_tokens Maximum tokens to generate
-      # @yield [Object] Yields stream response chunks as they arrive
-      # @return [Object] The final response object
+      # @yield [StreamChunk] each chunk that carries text, thinking, a tool
+      #   call fragment, a finish reason or usage
+      # @return [Message] the assistant message the stream amounts to
       # @raise [ArgumentError] If params is not a Hash or no block is given
       # @raise [NotImplementedError] If the provider doesn't support streaming
       # @raise [Cosmos::Llm::APIError] If the API request fails
       # @example Stream a completion
       #   client = Cosmos::Llm::Client.new(:openai, model: 'gpt-4')
-      #   client.stream(messages: [{ role: 'user', content: 'Count to 10' }]) do |chunk|
-      #     print chunk.choices.first.delta.content
+      #   message = client.stream(messages: [{ role: 'user', content: 'Count to 10' }]) do |chunk|
+      #     print chunk.text
       #   end
+      #   message.meta[:usage] # => #<data Cosmos::Llm::Usage ...>
       def stream(params = {}, &block)
         ensure_provider!
 

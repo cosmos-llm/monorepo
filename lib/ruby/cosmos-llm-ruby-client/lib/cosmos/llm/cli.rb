@@ -103,13 +103,11 @@ module Cosmos
             puts assistant_message
             messages << { role: 'assistant', content: assistant_message }
           else
-            assistant_content = ''
-            client.stream(**params) do |chunk|
-              print chunk
-              assistant_content += chunk
+            reply = client.stream(**params) do |chunk|
+              print chunk.text
               $stdout.flush
             end
-            messages << { role: 'assistant', content: assistant_content }
+            messages << { role: 'assistant', content: reply.text }
           end
 
           # Save conversation
@@ -215,14 +213,12 @@ module Cosmos
               cli.say(assistant_message)
               messages << { role: 'assistant', content: assistant_message }
             else
-              assistant_content = ''
-              client.stream(**params) do |chunk|
-                print chunk
-                assistant_content += chunk
+              reply = client.stream(**params) do |chunk|
+                print chunk.text
                 $stdout.flush
               end
               puts # Add newline after streaming
-              messages << { role: 'assistant', content: assistant_content }
+              messages << { role: 'assistant', content: reply.text }
             end
 
             # Save conversation after each exchange

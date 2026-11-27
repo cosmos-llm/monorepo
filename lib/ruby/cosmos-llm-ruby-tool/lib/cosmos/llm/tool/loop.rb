@@ -94,8 +94,12 @@ module Cosmos
         #   with +:budget+. A count no turn reported is nil, not 0, so compare
         #   with +usage.total_tokens.to_i+.
         # @param on_event [Proc, nil] called with +(kind, payload)+ as the run
-        #   proceeds: +:text+ with the assistant's text, +:tool+ with
+        #   proceeds: +:delta+ with each +Cosmos::Llm::StreamChunk+ when
+        #   streaming, +:text+ with the assistant's text, +:tool+ with
         #   +{ name:, input:, result: }+ per dispatched call.
+        # @param stream [Boolean] stream each model turn (+client.stream+),
+        #   reporting chunks to +on_event+ as +:delta+. The turn is then read
+        #   from the +Cosmos::Llm::Message+ the stream returns.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -119,7 +123,7 @@ module Cosmos
         # @example Stop after two turns
         #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
-                     session: nil, budget: nil, on_event: nil, &dispatch)
+                     session: nil, budget: nil, on_event: nil, stream: false, &dispatch)
           format ||= history_format(client)
           registry = as_registry(tools)
           tool_schemas = registry.all.map { |tool| tool_schema(tool, schema || format) }
@@ -135,7 +139,7 @@ module Cosmos
 
           max_steps.times do |i|
             steps_taken = i + 1
-            response = client.completion(messages: messages, tools: tool_schemas)
+            response = model_turn(client, { messages: messages, tools: tool_schemas }, stream, on_event)
             last_text = response.text.to_s unless response.text.to_s.empty?
             usage = add_usage(usage, response)
 
@@ -167,6 +171,39 @@ module Cosmos
           { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage || empty_usage,
             messages: messages }
         end
+
+        # One model turn: a completion, or a stream whose chunks go to
+        # +on_event+ as +:delta+.
+        #
+        # @api private
+        def self.model_turn(client, params, stream, on_event)
+          return client.completion(params) unless stream
+
+          StreamedTurn.new(client.stream(params) { |chunk| on_event&.call(:delta, chunk) })
+        end
+        private_class_method :model_turn
+
+        # A streamed turn's +Cosmos::Llm::Message+, read through the response
+        # readers the loop uses. Tool calls carry the provider's id, which is
+        # what the history written back to the provider must name.
+        StreamedTurn = Struct.new(:message) do
+          def text
+            message.text
+          end
+
+          def tool_use?
+            message.tool_call?
+          end
+
+          def tool_calls
+            message.tool_calls.map { |c| { 'id' => c.provider_id || c.id, 'name' => c.name, 'input' => c.input } }
+          end
+
+          def usage
+            message.meta[:usage]
+          end
+        end
+        private_constant :StreamedTurn
 
         # @api private
         def self.as_registry(tools)

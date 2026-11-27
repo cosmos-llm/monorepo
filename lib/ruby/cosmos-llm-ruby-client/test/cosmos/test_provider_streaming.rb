@@ -32,11 +32,11 @@ module Cosmos
             chunks << chunk
           end
 
-          assert_equal 3, chunks.size
-          assert_instance_of OpenAI::OpenAIStreamResponse, chunks.first
-          assert_equal '', chunks[0].to_s
-          assert_equal 'Hello', chunks[1].to_s
-          assert_equal ' world', chunks[2].to_s
+          # The role preamble carries nothing, so it is not yielded.
+          assert_equal 2, chunks.size
+          assert_instance_of Cosmos::Llm::StreamChunk, chunks.first
+          assert_equal 'Hello', chunks[0].to_s
+          assert_equal ' world', chunks[1].to_s
         end
 
         def test_openai_streaming_passes_headers
@@ -215,8 +215,8 @@ module Cosmos
             text_parts << chunk.to_s
           end
 
-          # Should handle empty deltas gracefully
-          assert_equal ['', 'Hello', '', '!'], text_parts
+          # Empty deltas are skipped
+          assert_equal ['Hello', '!'], text_parts
         end
 
         def test_streaming_error_handling
@@ -264,12 +264,13 @@ module Cosmos
             .to_return(status: 200, body: sse_data, headers: { 'Content-Type' => 'text/event-stream' })
 
           chunk_received = false
-          provider.stream(model: 'gpt-4', messages: []) do |chunk|
+          message = provider.stream(model: 'gpt-4', messages: []) do |chunk|
             chunk_received = true
-            assert_instance_of OpenAI::OpenAIStreamResponse, chunk
+            assert_instance_of Cosmos::Llm::StreamChunk, chunk
           end
 
           assert chunk_received, 'Block should receive chunks'
+          assert_equal 'Test', message.text
         end
       end
     end
