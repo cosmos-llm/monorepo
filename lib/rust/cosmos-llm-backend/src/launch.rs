@@ -1,0 +1,712 @@
+//! Turning a spec, a detection result and a turn into a command line.
+//!
+//! [`plan`] is pure: it returns an [`Invocation`], which is data, and does
+//! not spawn anything. That keeps argument building testable and lets a
+//! caller show or log exactly what would run.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::detect::Detected;
+use crate::spec::{ApprovalRouting, BackendSpec, Condition, PromptMethod, StdinFormat};
+
+/// Whether the backend may act without asking.
+///
+/// Supervised is the default. A headless CLI has no TTY to show an approval
+/// prompt on, so the "don't ask" flags are what make most of them usable;
+/// they are only passed when the caller says so explicitly.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum Posture {
+    /// No "don't ask" flags. A backend that cannot route approvals back
+    /// ([`ApprovalRouting::Routed`]) is refused for a turn that uses tools,
+    /// and one that may act or hang without its flags
+    /// ([`ApprovalRouting::None`]) is refused outright.
+    #[default]
+    Supervised,
+    /// Pass the CLI's "don't ask" flags. The caller accepts that the agent
+    /// runs tools with the CLI's own authority.
+    Unattended,
+}
+
+/// One turn to hand to a backend.
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_backend::{Posture, Turn};
+///
+/// let t = Turn::new("fix the failing test", "/tmp/repo")
+///     .model("sonnet")
+///     .posture(Posture::Unattended);
+/// assert!(t.uses_tools);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Turn {
+    /// The prompt.
+    pub prompt: String,
+    /// The working directory.
+    pub cwd: PathBuf,
+    /// The model, or `None` for the CLI's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Images to attach.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PathBuf>,
+    /// More directories the agent may use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_dirs: Vec<PathBuf>,
+    /// A stored session to continue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_session_id: Option<String>,
+    /// A new session id, for backends whose [`ResumeMode`] is `specify`.
+    ///
+    /// [`ResumeMode`]: crate::ResumeMode
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_session_id: Option<String>,
+    /// Whether the agent may call tools this turn.
+    #[serde(default = "yes")]
+    pub uses_tools: bool,
+    /// Supervised or unattended.
+    #[serde(default)]
+    pub posture: Posture,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Turn {
+    /// A supervised, tool-using turn with no model, images or session.
+    pub fn new(prompt: impl Into<String>, cwd: impl Into<PathBuf>) -> Self {
+        Self {
+            prompt: prompt.into(),
+            cwd: cwd.into(),
+            model: None,
+            images: Vec::new(),
+            extra_dirs: Vec::new(),
+            resume_session_id: None,
+            new_session_id: None,
+            uses_tools: true,
+            posture: Posture::Supervised,
+        }
+    }
+
+    /// Sets the model.
+    #[must_use]
+    pub fn model(mut self, m: impl Into<String>) -> Self {
+        self.model = Some(m.into());
+        self
+    }
+
+    /// Sets the posture.
+    #[must_use]
+    pub fn posture(mut self, p: Posture) -> Self {
+        self.posture = p;
+        self
+    }
+
+    /// Sets whether the turn uses tools.
+    #[must_use]
+    pub fn uses_tools(mut self, on: bool) -> Self {
+        self.uses_tools = on;
+        self
+    }
+
+    /// Adds an extra directory.
+    #[must_use]
+    pub fn extra_dir(mut self, d: impl Into<PathBuf>) -> Self {
+        self.extra_dirs.push(d.into());
+        self
+    }
+
+    /// Adds an image.
+    #[must_use]
+    pub fn image(mut self, p: impl Into<PathBuf>) -> Self {
+        self.images.push(p.into());
+        self
+    }
+
+    /// Continues a stored session.
+    #[must_use]
+    pub fn resume(mut self, id: impl Into<String>) -> Self {
+        self.resume_session_id = Some(id.into());
+        self
+    }
+
+    /// Starts a session with this id.
+    #[must_use]
+    pub fn new_session(mut self, id: impl Into<String>) -> Self {
+        self.new_session_id = Some(id.into());
+        self
+    }
+}
+
+/// A command ready to spawn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Invocation {
+    /// The backend's id.
+    pub backend: String,
+    /// The executable.
+    pub program: PathBuf,
+    /// Its arguments.
+    pub args: Vec<String>,
+    /// The working directory.
+    pub cwd: PathBuf,
+    /// Extra environment.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    /// How the prompt is delivered.
+    pub prompt_method: PromptMethod,
+    /// Written to stdin before it is closed. With no payload, stdin is
+    /// closed at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stdin: Option<String>,
+    /// For [`PromptMethod::File`]: where to write the prompt before spawning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_file: Option<PromptFile>,
+}
+
+/// A prompt file to write before spawning, and remove afterwards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PromptFile {
+    /// Where.
+    pub path: PathBuf,
+    /// What.
+    pub contents: String,
+}
+
+/// Why a turn cannot be launched.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum LaunchError {
+    /// Detection did not find a working executable.
+    #[error("backend {0:?} is not available")]
+    Unavailable(String),
+    /// The posture rules refuse this backend for this turn.
+    #[error("backend {id:?} refused under supervised posture: {reason}")]
+    Refused {
+        /// The backend.
+        id: String,
+        /// Why.
+        reason: String,
+    },
+    /// No delivery method the spec allows can carry a prompt this size.
+    #[error("prompt of {bytes} bytes does not fit any delivery method of {id:?}")]
+    PromptTooLarge {
+        /// The backend.
+        id: String,
+        /// The prompt's size.
+        bytes: usize,
+    },
+    /// The turn has images and the spec has no `{image}` rule.
+    #[error("backend {0:?} cannot take images")]
+    ImagesUnsupported(String),
+    /// [`PromptMethod::File`] was chosen but no directory was given for it.
+    #[error("backend {0:?} needs a prompt file directory")]
+    NoPromptDir(String),
+}
+
+/// Extra settings for [`plan`].
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct PlanOptions {
+    /// Where to put prompt files. Required for [`PromptMethod::File`].
+    pub prompt_dir: Option<PathBuf>,
+}
+
+impl PlanOptions {
+    /// Sets the prompt-file directory.
+    #[must_use]
+    pub fn prompt_dir(mut self, d: impl Into<PathBuf>) -> Self {
+        self.prompt_dir = Some(d.into());
+        self
+    }
+}
+
+/// Checks the posture rules without building anything.
+///
+/// # Errors
+///
+/// [`LaunchError::Refused`] when a supervised turn may not use this backend.
+pub fn check_posture(spec: &BackendSpec, turn: &Turn) -> Result<(), LaunchError> {
+    if turn.posture == Posture::Unattended {
+        return Ok(());
+    }
+    let reason = match spec.approvals {
+        ApprovalRouting::Routed => return Ok(()),
+        ApprovalRouting::None => {
+            "it may act without asking, or wait on a prompt, unless run unattended"
+        }
+        ApprovalRouting::Denies if turn.uses_tools => {
+            "it cannot route tool approvals back; pass Posture::Unattended or a turn without tools"
+        }
+        ApprovalRouting::Denies => return Ok(()),
+    };
+    Err(LaunchError::Refused {
+        id: spec.id.clone(),
+        reason: reason.to_owned(),
+    })
+}
+
+/// Builds the command for a turn.
+///
+/// # Errors
+///
+/// See [`LaunchError`].
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_backend::{plan, Detected, PlanOptions, Posture, Registry, Turn};
+///
+/// let reg = Registry::builtin();
+/// let spec = reg.get("claude").unwrap();
+/// let detected = Detected::assume("claude", "/usr/bin/claude")
+///     .with_capability("partial_messages", true);
+/// let turn = Turn::new("hello", "/tmp").model("sonnet").posture(Posture::Unattended);
+///
+/// let inv = plan(spec, &detected, &turn, &PlanOptions::default()).unwrap();
+/// assert_eq!(inv.args, [
+///     "-p", "--output-format", "stream-json", "--verbose",
+///     "--include-partial-messages", "--model", "sonnet",
+///     "--permission-mode", "bypassPermissions",
+/// ]);
+/// assert_eq!(inv.stdin.as_deref(), Some("hello"));
+/// ```
+pub fn plan(
+    spec: &BackendSpec,
+    detected: &Detected,
+    turn: &Turn,
+    options: &PlanOptions,
+) -> Result<Invocation, LaunchError> {
+    let program = match (&detected.path, detected.available) {
+        (Some(p), true) => p.clone(),
+        _ => return Err(LaunchError::Unavailable(spec.id.clone())),
+    };
+    check_posture(spec, turn)?;
+    if !turn.images.is_empty() && !spec.args.iter().any(|r| uses(r, "image")) {
+        return Err(LaunchError::ImagesUnsupported(spec.id.clone()));
+    }
+
+    let max_arg = spec
+        .prompt_delivery
+        .max_arg_bytes
+        .unwrap_or_else(default_max_arg_bytes);
+    for method in &spec.prompt_delivery.methods {
+        let inv = match method {
+            PromptMethod::Stdin => {
+                let payload = match spec.prompt_delivery.stdin_format {
+                    StdinFormat::Text => turn.prompt.clone(),
+                    StdinFormat::StreamJson => stream_json_user_message(&turn.prompt),
+                };
+                build(
+                    spec,
+                    detected,
+                    turn,
+                    &program,
+                    *method,
+                    None,
+                    Some(payload),
+                    None,
+                )
+            }
+            PromptMethod::Arg => {
+                if turn.prompt.len() > max_arg {
+                    continue;
+                }
+                let inv = build(
+                    spec,
+                    detected,
+                    turn,
+                    &program,
+                    *method,
+                    Some(&turn.prompt),
+                    None,
+                    None,
+                );
+                if !fits_command_line(&inv.program, &inv.args) {
+                    continue;
+                }
+                inv
+            }
+            PromptMethod::File => {
+                let dir = options
+                    .prompt_dir
+                    .as_ref()
+                    .ok_or_else(|| LaunchError::NoPromptDir(spec.id.clone()))?;
+                let file = PromptFile {
+                    path: dir.join(prompt_file_name(&spec.id)),
+                    contents: turn.prompt.clone(),
+                };
+                build(
+                    spec,
+                    detected,
+                    turn,
+                    &program,
+                    *method,
+                    None,
+                    None,
+                    Some(file),
+                )
+            }
+        };
+        return Ok(inv);
+    }
+    Err(LaunchError::PromptTooLarge {
+        id: spec.id.clone(),
+        bytes: turn.prompt.len(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build(
+    spec: &BackendSpec,
+    detected: &Detected,
+    turn: &Turn,
+    program: &Path,
+    method: PromptMethod,
+    prompt_arg: Option<&str>,
+    stdin: Option<String>,
+    prompt_file: Option<PromptFile>,
+) -> Invocation {
+    let file_path = prompt_file
+        .as_ref()
+        .map(|f| f.path.to_string_lossy().into_owned());
+    let model = turn
+        .model
+        .as_deref()
+        .filter(|m| !m.is_empty() && *m != "default");
+    let cwd = turn.cwd.to_string_lossy().into_owned();
+    let dirs: Vec<String> = turn
+        .extra_dirs
+        .iter()
+        .map(|d| d.to_string_lossy().into_owned())
+        .collect();
+    let images: Vec<String> = turn
+        .images
+        .iter()
+        .map(|d| d.to_string_lossy().into_owned())
+        .collect();
+    let resuming = turn.resume_session_id.is_some();
+
+    let scalar = |name: &str| -> Option<&str> {
+        match name {
+            "model" => model,
+            "prompt" => prompt_arg,
+            "prompt_file" => file_path.as_deref(),
+            "resume_id" => turn.resume_session_id.as_deref(),
+            "session_id" => turn.new_session_id.as_deref(),
+            "cwd" => Some(cwd.as_str()),
+            _ => None,
+        }
+    };
+
+    let mut args = Vec::new();
+    for rule in &spec.args {
+        let holds = rule.when.iter().all(|c| match c {
+            Condition::Capability { name } => detected.has(name),
+            Condition::NotCapability { name } => !detected.has(name),
+            Condition::Unattended => turn.posture == Posture::Unattended,
+            Condition::Supervised => turn.posture == Posture::Supervised,
+            Condition::Resuming => resuming,
+            Condition::Fresh => !resuming,
+        });
+        if !holds {
+            continue;
+        }
+        let names = rule.placeholders();
+        let repeat: Option<&[String]> = if names.iter().any(|n| n == "dir") {
+            Some(&dirs)
+        } else if names.iter().any(|n| n == "image") {
+            Some(&images)
+        } else {
+            None
+        };
+        if names
+            .iter()
+            .filter(|n| *n != "dir" && *n != "image")
+            .any(|n| scalar(n).is_none())
+        {
+            continue;
+        }
+        match repeat {
+            Some(values) => {
+                for v in values {
+                    for a in &rule.args {
+                        args.push(substitute(a, |n| {
+                            if n == "dir" || n == "image" {
+                                Some(v.as_str())
+                            } else {
+                                scalar(n)
+                            }
+                        }));
+                    }
+                }
+            }
+            None => args.extend(rule.args.iter().map(|a| substitute(a, scalar))),
+        }
+    }
+
+    Invocation {
+        backend: spec.id.clone(),
+        program: program.to_path_buf(),
+        args,
+        cwd: turn.cwd.clone(),
+        env: spec.env.clone(),
+        prompt_method: method,
+        stdin,
+        prompt_file,
+    }
+}
+
+fn uses(rule: &crate::spec::ArgRule, name: &str) -> bool {
+    rule.placeholders().iter().any(|n| n == name)
+}
+
+/// One left-to-right pass: replaced text is never rescanned.
+fn substitute<'a>(arg: &str, value: impl Fn(&str) -> Option<&'a str>) -> String {
+    let mut out = String::with_capacity(arg.len());
+    let mut rest = arg;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('}') {
+            Some(end) => {
+                let name = &after[..end];
+                match value(name) {
+                    Some(v) => out.push_str(v),
+                    None => {
+                        out.push('{');
+                        out.push_str(name);
+                        out.push('}');
+                    }
+                }
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn prompt_file_name(id: &str) -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "cosmos-prompt-{id}-{}-{}.txt",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// One line of `--input-format stream-json`: an Anthropic user message.
+pub fn stream_json_user_message(prompt: &str) -> String {
+    let mut line = json!({
+        "type": "user",
+        "message": {"role": "user", "content": [{"type": "text", "text": prompt}]}
+    })
+    .to_string();
+    line.push('\n');
+    line
+}
+
+/// The largest prompt put on the command line when the spec gives no
+/// `max_arg_bytes`.
+///
+/// Linux caps one argument at 128 KiB (`MAX_ARG_STRLEN`, which `E2BIG`
+/// reports); Windows caps the whole command line at 32 767 UTF-16 units,
+/// and 8 191 through a `.cmd` shim. These defaults stay well inside both;
+/// [`fits_command_line`] then checks the whole line.
+pub fn default_max_arg_bytes() -> usize {
+    if cfg!(windows) {
+        30_000
+    } else {
+        100_000
+    }
+}
+
+/// Whether `program args` fits the platform's command-line limits.
+///
+/// On Windows the arguments are measured after quoting them the way
+/// `CommandLineToArgvW` (and a `.cmd` shim) needs.
+pub fn fits_command_line(program: &Path, args: &[String]) -> bool {
+    if cfg!(windows) {
+        let shim = program
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+        let limit = if shim { 8_191 } else { 32_767 };
+        let mut len = windows_quoted_len(&program.to_string_lossy());
+        for a in args {
+            len += 1 + windows_quoted_len(a);
+        }
+        len < limit
+    } else {
+        const MAX_ARG_STRLEN: usize = 128 * 1024;
+        // Linux's ARG_MAX is usually 2 MiB including the environment; keep
+        // the arguments to half of it.
+        const MAX_TOTAL: usize = 1024 * 1024;
+        let mut total = program.as_os_str().len() + 1;
+        for a in args {
+            if a.len() >= MAX_ARG_STRLEN {
+                return false;
+            }
+            total += a.len() + 1;
+        }
+        total <= MAX_TOTAL
+    }
+}
+
+/// Length of `arg` once quoted for `CommandLineToArgvW`: wrapped in quotes
+/// when it has spaces, tabs or quotes, with backslashes before a quote
+/// doubled and each quote escaped.
+pub fn windows_quoted_len(arg: &str) -> usize {
+    if !arg.is_empty() && !arg.contains([' ', '\t', '"', '\n']) {
+        return arg.encode_utf16().count();
+    }
+    let mut len = 2;
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                len += backslashes * 2 + 2;
+                backslashes = 0;
+            }
+            _ => {
+                len += backslashes + c.len_utf16();
+                backslashes = 0;
+            }
+        }
+    }
+    len + backslashes * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Registry;
+
+    fn detected(id: &str) -> Detected {
+        Detected::assume(id, format!("/bin/{id}"))
+    }
+
+    #[test]
+    fn substitution_is_one_pass() {
+        let s = substitute("{prompt}", |n| (n == "prompt").then_some("use {model}"));
+        assert_eq!(s, "use {model}");
+        assert_eq!(substitute("--x={a}{", |_| Some("1")), "--x=1{");
+    }
+
+    #[test]
+    fn supervised_tool_turns_are_refused_without_routing() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("hi", "/tmp");
+        let err = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Refused { .. }), "{err}");
+        // A text-only turn is fine for a CLI that denies on its own.
+        let ok = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn.clone().uses_tools(false),
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(!ok
+            .args
+            .contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+    }
+
+    #[test]
+    fn codex_resume_puts_the_id_after_the_flags() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("next", "/w")
+            .posture(Posture::Unattended)
+            .resume("thr_1")
+            .extra_dir("/a")
+            .extra_dir("/b")
+            .image("/i.png");
+        let inv = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex").with_capability("add_dir", true),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            inv.args,
+            [
+                "exec",
+                "resume",
+                "--json",
+                "--skip-git-repo-check",
+                "--add-dir",
+                "/a",
+                "--add-dir",
+                "/b",
+                "--image",
+                "/i.png",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "thr_1"
+            ]
+        );
+    }
+
+    #[test]
+    fn images_need_an_image_rule() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("x", "/w")
+            .posture(Posture::Unattended)
+            .image("/a.png");
+        let err = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert_eq!(err, LaunchError::ImagesUnsupported("claude".into()));
+    }
+
+    #[test]
+    fn windows_quoting_lengths() {
+        assert_eq!(windows_quoted_len("abc"), 3);
+        assert_eq!(windows_quoted_len(""), 2);
+        assert_eq!(windows_quoted_len("a b"), 5);
+        // a"b -> "a\"b"
+        assert_eq!(windows_quoted_len("a\"b"), 6);
+        // trailing backslash before the closing quote is doubled: "a b\\"
+        assert_eq!(windows_quoted_len("a b\\"), 7);
+    }
+
+    #[test]
+    fn unavailable_backends_are_refused() {
+        let reg = Registry::builtin();
+        let err = plan(
+            reg.get("gemini").unwrap(),
+            &Detected::unavailable("gemini"),
+            &Turn::new("x", "/w"),
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert_eq!(err, LaunchError::Unavailable("gemini".into()));
+    }
+}

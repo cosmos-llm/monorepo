@@ -43,8 +43,8 @@ mod loop_irs {
     use cosmos_llm_tool::{
         AgentEvent, ApprovalRequest, ApprovalScope, Decision, LoopGuardMode, LoopPolicy,
         OutputLimit, ParameterType, RetryDecision, RetrySuppression, RunRetryPolicy, SideEffects,
-        ThreadStatus, TokenUsage, ToolDefinition, ToolEffect, ToolHints, ToolOutcome, ToolSpec,
-        TurnStop, UsageLedger, UserInput,
+        ThreadStatus, TokenUsage, ToolDefinition, ToolEffect, ToolHints, ToolOrigin, ToolOutcome,
+        ToolSpec, TurnStop, UsageLedger, UserInput,
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
@@ -140,6 +140,7 @@ mod loop_irs {
             AgentEvent::ToolCallStarted {
                 call_id: "call_1".into(),
                 name: "edit".into(),
+                origin: ToolOrigin::Native,
             },
             AgentEvent::ToolCallArgsDelta {
                 call_id: "call_1".into(),
@@ -149,6 +150,7 @@ mod loop_irs {
                 call_id: "call_1".into(),
                 name: "edit".into(),
                 input: json!({"file_path": "src/lib.rs"}),
+                origin: ToolOrigin::Native,
             },
             AgentEvent::ApprovalRequested {
                 request: approval_request(),
@@ -198,6 +200,46 @@ mod loop_irs {
                 decision: RetryDecision::Stop {
                     reason: RetrySuppression::UserVisibleOutputSeen,
                 },
+            },
+        ]
+    }
+
+    /// What a foreign agent's run adds: calls it makes itself, a target path
+    /// known mid-stream, a reasoning-token count and a raw frame.
+    pub fn backend_events() -> Vec<AgentEvent> {
+        let origin = ToolOrigin::backend("claude", "Write");
+        vec![
+            AgentEvent::ThinkingTokens { tokens: 150 },
+            AgentEvent::ToolCallStarted {
+                call_id: "toolu_1".into(),
+                name: "write".into(),
+                origin: origin.clone(),
+            },
+            AgentEvent::ToolCallTarget {
+                call_id: "toolu_1".into(),
+                path: "src/main.rs".into(),
+            },
+            AgentEvent::ToolCallReady {
+                call_id: "toolu_1".into(),
+                name: "write".into(),
+                input: json!({"file_path": "src/main.rs", "content": "fn main() {}\n"}),
+                origin,
+            },
+            AgentEvent::ApprovalRequested {
+                request: ApprovalRequest::new("toolu_2", "bash", json!({"command": "ls"}))
+                    .with_origin(ToolOrigin::backend("codex", "command_execution")),
+            },
+            AgentEvent::ToolInFlight {
+                call_id: "ws_1".into(),
+                name: "web_search".into(),
+                origin: ToolOrigin::Backend {
+                    id: "codex".into(),
+                    tool: None,
+                },
+            },
+            AgentEvent::Raw {
+                source: "codex".into(),
+                value: json!({"type": "item.completed", "item": {"type": "todo_list"}}),
             },
         ]
     }
@@ -420,6 +462,7 @@ mod loop_golden {
     );
     golden!(decision_golden, "decision", decisions());
     golden!(agent_event_golden, "agent_event", events());
+    golden!(backend_event_golden, "backend_event", backend_events());
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
     golden!(loop_policy_golden, "loop_policy", loop_policy());
@@ -481,6 +524,7 @@ mod loop_golden {
         write(dir, "approval_request", &approval_request());
         write(dir, "decision", &decisions());
         write(dir, "agent_event", &events());
+        write(dir, "backend_event", &backend_events());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
         write(dir, "loop_policy", &loop_policy());

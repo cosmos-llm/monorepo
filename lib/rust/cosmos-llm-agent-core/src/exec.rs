@@ -245,6 +245,7 @@ impl<W: Write, E: Write> Sink<'_, W, E> {
                 call_id,
                 name,
                 input,
+                ..
             }) => {
                 tools.insert(call_id.clone(), name.clone());
                 writeln!(self.err, "[tool] {name} {}", short(&input.to_string(), 100))

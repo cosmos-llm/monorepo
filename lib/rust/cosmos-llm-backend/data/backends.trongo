@@ -1,0 +1,246 @@
+{
+  :backends [
+    {
+      :approvals "denies"
+      :args [
+        {
+          :args ["-p" "--output-format" "stream-json" "--verbose"]
+        }
+        {
+          :args ["--include-partial-messages"]
+          :when [
+            {:name "partial_messages" :type "capability"}
+          ]
+        }
+        {
+          :args ["--thinking-display" "summarized"]
+          :when [
+            {:name "thinking_display" :type "capability"}
+          ]
+        }
+        {
+          :args ["--model" "{model}"]
+        }
+        {
+          :args ["--add-dir" "{dir}"]
+          :when [
+            {:name "add_dir" :type "capability"}
+          ]
+        }
+        {
+          :args ["--resume" "{resume_id}"]
+          :when [
+            {:type "resuming"}
+          ]
+        }
+        {
+          :args ["--session-id" "{session_id}"]
+          :when [
+            {:type "fresh"}
+          ]
+        }
+        {
+          :args ["--permission-mode" "bypassPermissions"]
+          :when [
+            {:type "unattended"}
+          ]
+        }
+        {
+          :args ["{prompt}"]
+        }
+      ]
+      :auth_probe {
+        :args ["auth" "status"]
+        :missing_patterns ["not logged in" "\"loggedIn\": false" "\"loggedIn\":false"]
+      }
+      :bins ["claude" "openclaude"]
+      :capabilities_probe [
+        {:capability "partial_messages" :flag "--include-partial-messages" :method "help"}
+        {:capability "add_dir" :flag "--add-dir" :method "help"}
+        {:capability "thinking_display" :flag "--thinking-display" :method "reject_check"}
+      ]
+      :help_args ["-p" "--help"]
+      :id "claude"
+      :mcp_injection "claude_mcp_json"
+      :models {
+        :models [
+          {:id "default"}
+          {:id "sonnet" :label "Sonnet (alias)"}
+          {:id "opus" :label "Opus (alias)"}
+          {:id "haiku" :label "Haiku (alias)"}
+        ]
+        :type "static"
+      }
+      :name "Claude Code"
+      :probe_args_prefix ["-p"]
+      :prompt_delivery {
+        :methods ["stdin" "arg"]
+        :stdin_format "text"
+      }
+      :resume {:mode "specify"}
+      :stream_format "claude_stream_json"
+      :version_args ["--version"]
+    }
+    {
+      :approvals "denies"
+      :args [
+        {
+          :args ["exec"]
+        }
+        {
+          :args ["resume"]
+          :when [
+            {:type "resuming"}
+          ]
+        }
+        {
+          :args ["--json" "--skip-git-repo-check"]
+        }
+        {
+          :args ["--model" "{model}"]
+        }
+        {
+          :args ["--add-dir" "{dir}"]
+          :when [
+            {:name "add_dir" :type "capability"}
+          ]
+        }
+        {
+          :args ["--image" "{image}"]
+        }
+        {
+          :args ["--dangerously-bypass-approvals-and-sandbox"]
+          :when [
+            {:type "unattended"}
+          ]
+        }
+        {
+          :args ["{resume_id}"]
+          :when [
+            {:type "resuming"}
+          ]
+        }
+        {
+          :args ["{prompt}"]
+        }
+      ]
+      :auth_probe {
+        :args ["login" "status"]
+        :missing_patterns ["not logged in"]
+      }
+      :bins ["codex"]
+      :capabilities_probe [
+        {:capability "add_dir" :flag "--add-dir" :method "help"}
+      ]
+      :help_args ["exec" "--help"]
+      :id "codex"
+      :models {
+        :args ["debug" "models"]
+        :fallback [
+          {:id "default"}
+        ]
+        :format "json"
+        :type "command"
+      }
+      :name "Codex"
+      :prompt_delivery {
+        :methods ["stdin" "arg"]
+        :stdin_format "text"
+      }
+      :resume {:mode "capture"}
+      :stream_format "codex_json"
+      :version_args ["--version"]
+    }
+    {
+      :approvals "none"
+      :args [
+        {
+          :args ["run" "--format" "json"]
+        }
+        {
+          :args ["--dangerously-skip-permissions"]
+          :when [
+            {:type "unattended"}
+            {:name "skip_permissions" :type "capability"}
+          ]
+        }
+        {
+          :args ["-s" "{resume_id}"]
+          :when [
+            {:type "resuming"}
+          ]
+        }
+        {
+          :args ["-m" "{model}"]
+        }
+        {
+          :args ["{prompt}"]
+        }
+      ]
+      :bins ["opencode" "opencode-cli"]
+      :capabilities_probe [
+        {:capability "skip_permissions" :flag "--dangerously-skip-permissions" :method "help"}
+      ]
+      :help_args ["run" "--help"]
+      :id "opencode"
+      :mcp_injection "opencode_env_content"
+      :models {
+        :args ["models"]
+        :fallback [
+          {:id "default"}
+        ]
+        :format "lines"
+        :type "command"
+      }
+      :name "OpenCode"
+      :prompt_delivery {
+        :methods ["stdin" "arg"]
+        :stdin_format "text"
+      }
+      :resume {:mode "capture"}
+      :stream_format "opencode_json"
+      :version_args ["--version"]
+    }
+    {
+      :approvals "denies"
+      :args [
+        {
+          :args ["--output-format" "stream-json"]
+        }
+        {
+          :args ["--model" "{model}"]
+        }
+        {
+          :args ["--include-directories" "{dir}"]
+        }
+        {
+          :args ["--resume" "{resume_id}"]
+          :when [
+            {:type "resuming"}
+          ]
+        }
+        {
+          :args ["--approval-mode" "yolo"]
+          :when [
+            {:type "unattended"}
+          ]
+        }
+        {
+          :args ["--prompt" "{prompt}"]
+        }
+      ]
+      :bins ["gemini"]
+      :help_args ["--help"]
+      :id "gemini"
+      :name "Gemini CLI"
+      :prompt_delivery {
+        :methods ["stdin" "arg"]
+        :stdin_format "text"
+      }
+      :resume {:mode "capture"}
+      :stream_format "gemini_stream_json"
+      :version_args ["--version"]
+    }
+  ]
+  :v 1
+}

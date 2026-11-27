@@ -1,0 +1,129 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "text_delta",
+    "text": "Writing it."
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "toolu_1",
+    "name": "write",
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Write"
+    }
+  },
+  {
+    "type": "tool_call_args_delta",
+    "call_id": "toolu_1",
+    "delta": "{\"file_path\": \"/w/he"
+  },
+  {
+    "type": "tool_call_args_delta",
+    "call_id": "toolu_1",
+    "delta": "llo.txt\", \"content\": \"hi\"}"
+  },
+  {
+    "type": "tool_call_target",
+    "call_id": "toolu_1",
+    "path": "/w/hello.txt"
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "toolu_1",
+    "name": "write",
+    "input": {
+      "content": "hi",
+      "file_path": "/w/hello.txt"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Write"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "toolu_1"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "toolu_1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "File created successfully"
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "tool_use"
+    }
+  },
+  {
+    "type": "turn_started",
+    "turn": 2
+  },
+  {
+    "type": "thinking_tokens",
+    "tokens": 50
+  },
+  {
+    "type": "thinking_tokens",
+    "tokens": 150
+  },
+  {
+    "type": "thinking_delta",
+    "text": "Done; summarize."
+  },
+  {
+    "type": "text_delta",
+    "text": "Created hello.txt."
+  },
+  {
+    "type": "usage",
+    "turn": {
+      "prompt_tokens": 2110,
+      "completion_tokens": 60,
+      "total_tokens": 2170,
+      "cache_read_tokens": 2000,
+      "cache_write_tokens": 100,
+      "reasoning_tokens": 0,
+      "steps": 1,
+      "cost": 0.0123,
+      "cost_status": {
+        "type": "available"
+      }
+    },
+    "total": {
+      "prompt_tokens": 2110,
+      "completion_tokens": 60,
+      "total_tokens": 2170,
+      "cache_read_tokens": 2000,
+      "cache_write_tokens": 100,
+      "reasoning_tokens": 0,
+      "steps": 1,
+      "cost": 0.0123,
+      "cost_status": {
+        "type": "available"
+      }
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 2,
+    "stop": {
+      "type": "end_turn"
+    }
+  }
+]

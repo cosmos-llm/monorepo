@@ -241,11 +241,13 @@ mod agent {
             AgentEvent::ToolCallStarted {
                 call_id: "c1".into(),
                 name: "mcp__crm__send".into(),
+                origin: cosmos_llm_tool::ToolOrigin::Native,
             },
             AgentEvent::ToolCallReady {
                 call_id: "c1".into(),
                 name: "mcp__crm__send".into(),
                 input: json!({"to": "bob@example.com", "body": "salary is 1"}),
+                origin: cosmos_llm_tool::ToolOrigin::Native,
             },
             AgentEvent::ToolStarted {
                 call_id: "c1".into(),

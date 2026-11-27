@@ -1,0 +1,14 @@
+{
+  "id": "claude",
+  "available": true,
+  "path": "/usr/local/bin/claude",
+  "version": "2.1.332 (Claude Code)",
+  "auth": "ok",
+  "capabilities": {
+    "add_dir": true,
+    "partial_messages": true,
+    "thinking_display": false
+  },
+  "models": [{"id": "default"}, {"id": "sonnet", "label": "Sonnet (alias)"}],
+  "models_source": "static"
+}

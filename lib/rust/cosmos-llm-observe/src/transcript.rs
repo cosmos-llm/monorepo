@@ -166,6 +166,7 @@ impl Transcript {
                 call_id,
                 name,
                 input,
+                ..
             } => TranscriptLine::ToolCall {
                 call_id,
                 name,

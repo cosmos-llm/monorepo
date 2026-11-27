@@ -1,0 +1,93 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "text_delta",
+    "text": "Let me look."
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "toolu_a",
+    "name": "bash",
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Bash"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "toolu_a",
+    "name": "bash",
+    "input": {
+      "command": "ls"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Bash"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "toolu_a"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "toolu_a",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Cargo.toml\nsrc"
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "tool_use"
+    }
+  },
+  {
+    "type": "turn_started",
+    "turn": 2
+  },
+  {
+    "type": "text_delta",
+    "text": "Two entries."
+  },
+  {
+    "type": "usage",
+    "turn": {
+      "prompt_tokens": 5,
+      "completion_tokens": 7,
+      "total_tokens": 12,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    },
+    "total": {
+      "prompt_tokens": 5,
+      "completion_tokens": 7,
+      "total_tokens": 12,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 2,
+    "stop": {
+      "type": "end_turn"
+    }
+  }
+]

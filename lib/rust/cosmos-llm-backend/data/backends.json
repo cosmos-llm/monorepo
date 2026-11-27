@@ -1,0 +1,129 @@
+{
+  "v": 1,
+  "backends": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "bins": ["claude", "openclaude"],
+      "version_args": ["--version"],
+      "auth_probe": {
+        "args": ["auth", "status"],
+        "missing_patterns": ["not logged in", "\"loggedIn\": false", "\"loggedIn\":false"]
+      },
+      "models": {
+        "type": "static",
+        "models": [
+          {"id": "default"},
+          {"id": "sonnet", "label": "Sonnet (alias)"},
+          {"id": "opus", "label": "Opus (alias)"},
+          {"id": "haiku", "label": "Haiku (alias)"}
+        ]
+      },
+      "help_args": ["-p", "--help"],
+      "probe_args_prefix": ["-p"],
+      "capabilities_probe": [
+        {"capability": "partial_messages", "flag": "--include-partial-messages", "method": "help"},
+        {"capability": "add_dir", "flag": "--add-dir", "method": "help"},
+        {"capability": "thinking_display", "flag": "--thinking-display", "method": "reject_check"}
+      ],
+      "args": [
+        {"args": ["-p", "--output-format", "stream-json", "--verbose"]},
+        {"args": ["--include-partial-messages"], "when": [{"type": "capability", "name": "partial_messages"}]},
+        {"args": ["--thinking-display", "summarized"], "when": [{"type": "capability", "name": "thinking_display"}]},
+        {"args": ["--model", "{model}"]},
+        {"args": ["--add-dir", "{dir}"], "when": [{"type": "capability", "name": "add_dir"}]},
+        {"args": ["--resume", "{resume_id}"], "when": [{"type": "resuming"}]},
+        {"args": ["--session-id", "{session_id}"], "when": [{"type": "fresh"}]},
+        {"args": ["--permission-mode", "bypassPermissions"], "when": [{"type": "unattended"}]},
+        {"args": ["{prompt}"]}
+      ],
+      "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
+      "stream_format": "claude_stream_json",
+      "approvals": "denies",
+      "mcp_injection": "claude_mcp_json",
+      "resume": {"mode": "specify"}
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "bins": ["codex"],
+      "version_args": ["--version"],
+      "auth_probe": {
+        "args": ["login", "status"],
+        "missing_patterns": ["not logged in"]
+      },
+      "models": {
+        "type": "command",
+        "args": ["debug", "models"],
+        "format": "json",
+        "fallback": [{"id": "default"}]
+      },
+      "help_args": ["exec", "--help"],
+      "capabilities_probe": [
+        {"capability": "add_dir", "flag": "--add-dir", "method": "help"}
+      ],
+      "args": [
+        {"args": ["exec"]},
+        {"args": ["resume"], "when": [{"type": "resuming"}]},
+        {"args": ["--json", "--skip-git-repo-check"]},
+        {"args": ["--model", "{model}"]},
+        {"args": ["--add-dir", "{dir}"], "when": [{"type": "capability", "name": "add_dir"}]},
+        {"args": ["--image", "{image}"]},
+        {"args": ["--dangerously-bypass-approvals-and-sandbox"], "when": [{"type": "unattended"}]},
+        {"args": ["{resume_id}"], "when": [{"type": "resuming"}]},
+        {"args": ["{prompt}"]}
+      ],
+      "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
+      "stream_format": "codex_json",
+      "approvals": "denies",
+      "resume": {"mode": "capture"}
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "bins": ["opencode", "opencode-cli"],
+      "version_args": ["--version"],
+      "models": {
+        "type": "command",
+        "args": ["models"],
+        "format": "lines",
+        "fallback": [{"id": "default"}]
+      },
+      "help_args": ["run", "--help"],
+      "capabilities_probe": [
+        {"capability": "skip_permissions", "flag": "--dangerously-skip-permissions", "method": "help"}
+      ],
+      "args": [
+        {"args": ["run", "--format", "json"]},
+        {"args": ["--dangerously-skip-permissions"], "when": [{"type": "unattended"}, {"type": "capability", "name": "skip_permissions"}]},
+        {"args": ["-s", "{resume_id}"], "when": [{"type": "resuming"}]},
+        {"args": ["-m", "{model}"]},
+        {"args": ["{prompt}"]}
+      ],
+      "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
+      "stream_format": "opencode_json",
+      "approvals": "none",
+      "mcp_injection": "opencode_env_content",
+      "resume": {"mode": "capture"}
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "bins": ["gemini"],
+      "version_args": ["--version"],
+      "help_args": ["--help"],
+      "args": [
+        {"args": ["--output-format", "stream-json"]},
+        {"args": ["--model", "{model}"]},
+        {"args": ["--include-directories", "{dir}"]},
+        {"args": ["--resume", "{resume_id}"], "when": [{"type": "resuming"}]},
+        {"args": ["--approval-mode", "yolo"], "when": [{"type": "unattended"}]},
+        {"args": ["--prompt", "{prompt}"]}
+      ],
+      "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
+      "stream_format": "gemini_stream_json",
+      "approvals": "denies",
+      "resume": {"mode": "capture"}
+    }
+  ]
+}

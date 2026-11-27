@@ -1,0 +1,11 @@
+{"type":"system","subtype":"init","session_id":"sess-2","model":"claude-haiku-4-5"}
+{"type":"assistant","message":{"id":"msg_a","content":[{"type":"text","text":"Let me look."},{"type":"tool_use","id":"toolu_a","name":"Bash","input":{"command":"ls"}}],"stop_reason":null}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":[{"type":"text","text":"Cargo.toml\nsrc"}],"is_error":false}]}}
+debug: a log line the CLI printed on stdout
+{"type":"assistant","message":{"id":"msg_b","content":[{"type":"text","text":"Two entries."}],"stop_reason":null}}
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "usage": {"input_tokens": 5, "output_tokens": 7}
+}

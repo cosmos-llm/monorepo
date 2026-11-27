@@ -1,0 +1,73 @@
+[
+  {
+    "type": "thinking_tokens",
+    "tokens": 150
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "toolu_1",
+    "name": "write",
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Write"
+    }
+  },
+  {
+    "type": "tool_call_target",
+    "call_id": "toolu_1",
+    "path": "src/main.rs"
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "toolu_1",
+    "name": "write",
+    "input": {
+      "content": "fn main() {}\n",
+      "file_path": "src/main.rs"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "claude",
+      "tool": "Write"
+    }
+  },
+  {
+    "type": "approval_requested",
+    "request": {
+      "call_id": "toolu_2",
+      "tool": "bash",
+      "input": {
+        "command": "ls"
+      },
+      "hints": {
+        "read_only": false,
+        "destructive": false
+      },
+      "origin": {
+        "type": "backend",
+        "id": "codex",
+        "tool": "command_execution"
+      }
+    }
+  },
+  {
+    "type": "tool_in_flight",
+    "call_id": "ws_1",
+    "name": "web_search",
+    "origin": {
+      "type": "backend",
+      "id": "codex"
+    }
+  },
+  {
+    "type": "raw",
+    "source": "codex",
+    "value": {
+      "item": {
+        "type": "todo_list"
+      },
+      "type": "item.completed"
+    }
+  }
+]

@@ -1,0 +1,13 @@
+{
+  :auth "ok"
+  :available true
+  :capabilities {:add_dir true :partial_messages true :thinking_display false}
+  :id "claude"
+  :models [
+    {:id "default"}
+    {:id "sonnet" :label "Sonnet (alias)"}
+  ]
+  :models_source "static"
+  :path "/usr/local/bin/claude"
+  :version "2.1.332 (Claude Code)"
+}

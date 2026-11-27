@@ -483,8 +483,11 @@ fn is_model_output(event: &AgentEvent) -> bool {
         AgentEvent::TextDelta { .. }
             | AgentEvent::ThinkingDelta { .. }
             | AgentEvent::ToolCallStarted { .. }
+            | AgentEvent::ThinkingTokens { .. }
             | AgentEvent::ToolCallArgsDelta { .. }
+            | AgentEvent::ToolCallTarget { .. }
             | AgentEvent::ToolCallReady { .. }
+            | AgentEvent::ToolInFlight { .. }
     )
 }
 

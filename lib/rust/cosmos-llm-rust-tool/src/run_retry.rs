@@ -217,10 +217,13 @@ impl SideEffects {
                     call_id,
                     name,
                     input,
+                    ..
                 } => {
                     calls.insert(call_id.as_str(), traits(name, input));
                 }
-                AgentEvent::ToolStarted { call_id } => {
+                // A foreign agent's call that is already running counts as
+                // started; its traits are not known yet.
+                AgentEvent::ToolStarted { call_id } | AgentEvent::ToolInFlight { call_id, .. } => {
                     let t = calls.get(call_id.as_str()).copied().unwrap_or_default();
                     started.insert(call_id.as_str(), true);
                     fx.tool_calls += 1;
@@ -890,6 +893,7 @@ mod tests {
             call_id: id.into(),
             name: name.into(),
             input: json!({}),
+            origin: crate::ToolOrigin::Native,
         }
     }
 

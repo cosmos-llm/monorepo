@@ -190,12 +190,23 @@ pub enum AgentEvent {
         /// The fragment.
         text: String,
     },
+    /// How many reasoning tokens the current thinking block has used so far.
+    /// Cumulative within the block, so the last value wins; a new block
+    /// starts again from a small number. Sent by backends that bill for
+    /// reasoning without showing it.
+    ThinkingTokens {
+        /// Tokens so far in this block.
+        tokens: u64,
+    },
     /// The model has started a tool call; arguments are still streaming.
     ToolCallStarted {
         /// The model's id for the call.
         call_id: String,
         /// The tool's name.
         name: String,
+        /// Who runs the call. Omitted on the wire for [`ToolOrigin::Native`].
+        #[serde(default, skip_serializing_if = "ToolOrigin::is_native")]
+        origin: ToolOrigin,
     },
     /// Raw partial JSON, for UIs that preview e.g. the file being written.
     ToolCallArgsDelta {
@@ -212,6 +223,31 @@ pub enum AgentEvent {
         name: String,
         /// The parsed arguments.
         input: Value,
+        /// Who runs the call. Omitted on the wire for [`ToolOrigin::Native`].
+        #[serde(default, skip_serializing_if = "ToolOrigin::is_native")]
+        origin: ToolOrigin,
+    },
+    /// A tool call's target file is known while its arguments still stream:
+    /// the `file_path` of a write, as soon as its closing quote arrives.
+    /// At most one per call, and never a partial path. See
+    /// [`PartialArgsFieldExtractor`](crate::partial_args::PartialArgsFieldExtractor).
+    ToolCallTarget {
+        /// The call.
+        call_id: String,
+        /// The file it will write.
+        path: String,
+    },
+    /// A foreign agent is already running a call whose arguments it has not
+    /// reported yet. A `ToolCallReady` with the same id follows once they
+    /// are known, then `ToolFinished`; no `ToolStarted` is sent for it.
+    ToolInFlight {
+        /// The call.
+        call_id: String,
+        /// The tool's name.
+        name: String,
+        /// Who runs the call.
+        #[serde(default, skip_serializing_if = "ToolOrigin::is_native")]
+        origin: ToolOrigin,
     },
     /// The approver is being asked. The frontend should show the prompt.
     ApprovalRequested {
@@ -297,4 +333,60 @@ pub enum AgentEvent {
         /// The sealed timeline.
         timeline: RunTimeline,
     },
+    /// A frame a foreign agent sent that no other event carries, passed
+    /// through for debugging. Only sent when the caller asks for it; it may
+    /// hold anything the agent printed, so never export it unredacted.
+    Raw {
+        /// Which backend sent it.
+        source: String,
+        /// The frame.
+        value: Value,
+    },
+}
+
+/// Who runs a tool call: our own loop, or a foreign agent we are driving.
+///
+/// Policies use it to tell a call they can still stop from one a backend
+/// has already made or will make with its own authority.
+///
+/// # Examples
+///
+/// ```rust
+/// use cosmos_llm_tool::ToolOrigin;
+///
+/// let o = ToolOrigin::backend("codex", "command_execution");
+/// assert_eq!(serde_json::to_value(&o).unwrap()["type"], "backend");
+/// assert!(ToolOrigin::default().is_native());
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToolOrigin {
+    /// Our own loop runs it, after approval.
+    #[default]
+    Native,
+    /// A foreign agent CLI runs it.
+    Backend {
+        /// The backend's id (`claude`, `codex`, ...).
+        id: String,
+        /// The tool's name as the backend called it, before it was mapped
+        /// onto ours.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
+    },
+}
+
+impl ToolOrigin {
+    /// A call made by backend `id`, which named the tool `tool`.
+    pub fn backend(id: impl Into<String>, tool: impl Into<String>) -> Self {
+        Self::Backend {
+            id: id.into(),
+            tool: Some(tool.into()),
+        }
+    }
+
+    /// Whether our own loop runs it.
+    pub fn is_native(&self) -> bool {
+        matches!(self, Self::Native)
+    }
 }
