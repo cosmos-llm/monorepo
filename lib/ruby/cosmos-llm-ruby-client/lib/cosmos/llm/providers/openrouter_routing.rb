@@ -10,11 +10,12 @@
 # overrides that.
 
 require 'cosmos/llm/errors'
+require 'cosmos/llm/provider'
 
 module Cosmos
   module Llm
     module Providers
-      class OpenRouter < Cosmos::Llm::Providers::Base
+      class OpenRouter < Cosmos::Llm::Provider
         # Builds the `provider` block of an OpenRouter chat completion request.
         #
         # Every setting is optional, and an untouched Routing serializes to an

@@ -37,29 +37,46 @@ module Cosmos
         Dir[File.join(__dir__, 'providers', '*.rb')].sort.each { |file| require file }
       end
 
+      # Registers a provider class under a slug, so +Cosmos::Llm.new(slug)+
+      # and {.provider_class_for} find it. Registering a slug again replaces
+      # the class.
+      #
+      # @param slug [Symbol, String]
+      # @param klass [Class] a {Cosmos::Llm::Provider} (or {Base}) subclass
+      # @param aliases [Array<Symbol>] other slugs that resolve to +klass+ but
+      #   are not listed by {.providers}
+      # @return [Class] +klass+
+      # @example
+      #   Cosmos::Llm::Providers.register(:acme, Acme)
+      #   Cosmos::Llm.new(:acme, api_key: '...')
+      def self.register(slug, klass, aliases: [])
+        registry[slug.to_sym] = klass
+        aliases.each { |name| registry_aliases[name.to_sym] = klass }
+        @providers = nil
+        klass
+      end
+
+      # @return [Hash{Symbol => Class}] registered providers by slug
+      def self.registry
+        @registry ||= {}
+      end
+
+      # @api private
+      def self.registry_aliases
+        @registry_aliases ||= {}
+      end
+
       # Returns the provider class for a given provider symbol.
       #
-      # This method handles the mapping from provider symbols to their corresponding
-      # class constants, including special cases where the symbol doesn't directly
-      # map to a capitalized class name.
+      # Registered slugs and aliases are looked up first; otherwise the
+      # symbol is capitalized into a constant name under this module.
       #
-      # @param provider_sym [Symbol] The provider symbol (e.g., :openai, :anthropic)
+      # @param provider_sym [Symbol, String] The provider symbol (e.g., :openai, :anthropic)
       # @return [Class] The provider class
       # @raise [NameError] If the provider class cannot be found
       def self.provider_class_for(provider_sym)
-        # Handle special cases where capitalize doesn't match
-        case provider_sym
-        when :deepseek
-          DeepSeek
-        when :openrouter
-          OpenRouter
-        when :azureopenai
-          AzureOpenai
-        when :opencode
-          Opencode
-        else
-          const_get(provider_sym.to_s.capitalize)
-        end
+        sym = provider_sym.to_sym
+        registry[sym] || registry_aliases[sym] || const_get(sym.to_s.capitalize)
       end
 
       # Returns a list of all available provider symbols.
@@ -80,7 +97,7 @@ module Cosmos
 
           provider_classes.map do |const_name|
             const_get(const_name).name.split('::').last.downcase.to_sym
-          end.uniq
+          end.concat(registry.keys).uniq
         end
       end
 
@@ -135,6 +152,14 @@ module Cosmos
       Claude = Anthropic
       Claude3 = Anthropic
       AzureOpenAI = AzureOpenai
+
+      {
+        openai: OpenAI, anthropic: Anthropic, cohere: Cohere, groq: Groq, huggingface: Huggingface,
+        azureopenai: AzureOpenai, deepseek: DeepSeek, fireworks: Fireworks, google: Google, isoquant: Isoquant,
+        mistral: Mistral, opencode: Opencode, openrouter: OpenRouter, perplexity: Perplexity, together: Together,
+        xai: Xai
+      }.each { |slug, klass| register(slug, klass) }
+      registry_aliases[:azure_openai] = AzureOpenai
     end
   end
 end
