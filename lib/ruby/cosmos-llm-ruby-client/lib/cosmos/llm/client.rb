@@ -467,9 +467,9 @@ module Cosmos
         self
       end
 
-      # Whether the provider's wire format can ask for output matching a
-      # schema ({Protocol#structured_output?}). It does not say whether
-      # +model+ honours it; that needs the model registry (-1051).
+      # Whether a schema request for +model+ can be sent: the provider's
+      # wire format can ask for output matching a schema, and the model
+      # registry does not say the model lacks it ({Provider#structured_output?}).
       #
       # @param model [String, nil] defaults to the client's model
       # @return [Boolean]
@@ -517,6 +517,15 @@ module Cosmos
         base = { model: @model, egress_policy: @egress_policy, **@transport_options }
         base = (same ? @provider_options : {}).merge(base)
         self.class.new(target, base.merge(options))
+      end
+
+      # What {Cosmos::Llm.model_registry} knows about a model on this
+      # client's provider.
+      #
+      # @param model [String, nil] defaults to the client's model
+      # @return [ModelInfo, nil] nil for an unknown model
+      def model_info(model = @model)
+        model && Cosmos::Llm.model_info(model, provider: provider_slug)
       end
 
       # @return [Symbol, nil] the slug of the current provider (+:openai+, ...)

@@ -5,6 +5,7 @@ require 'json'
 require 'cosmos/llm/chat_state'
 require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
+require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/tool_schema'
 
 module Cosmos
@@ -42,6 +43,7 @@ module Cosmos
     class Chat
       extend Forwardable
       include ChatSettingsDsl
+      include ChatPricing
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10

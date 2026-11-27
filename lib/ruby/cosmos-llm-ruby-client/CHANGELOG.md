@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+- Added the model registry. `Cosmos::Llm::ModelInfo` mirrors the Rust `ModelInfo` (context
+  window, input and output caps, tool, image, reasoning, prompt-cache and structured-output
+  flags, modalities, reasoning options, pricing) and `Cosmos::Llm.model_registry` holds about
+  950 entries for our providers, from a snapshot built from models.dev
+  (`lib/rust/cosmos-llm-rust/data/models.json`, shared with the Rust crate; `rake
+  models:refresh` rebuilds it). `find(id, provider:)` matches exact ids, aliases (a bare name
+  resolves to each provider's own id, labs before aggregators), normalized ids and dated
+  variants. `supports?`, `supporting`, `for_provider`, `register`, `price` and `refresh!`
+  (merges live model lists; a provider that fails keeps its entries). A user file at
+  `~/.config/cosmos-llm/models.json` (or `CLLM_MODELS_FILE`) is laid over the snapshot.
+- `Cost.for` takes a `ModelInfo`; added `Cost.for_model(usage, model)`, `Cost.sum` and
+  `Cost#+` (a sum with an unknown part is nil). `ModelInfo#estimate_cost(usage)`.
+- Added `Chat#cost` (each reply priced at the model that wrote it), `Chat#model_info` and
+  `Client#model_info`.
+- `Provider#structured_output?(model)` / `Client#structured_output?` are now false for a
+  model the registry says has no structured output; unknown models still follow the wire
+  format.
+- `Providers::Anthropic.models` lists the registry's current Claude models instead of three
+  retired Claude 3 ids.
+
 - Added structured output. `Chat#with_schema` and `Client#with_schema` take a JSON Schema
   hash, a `Cosmos::Llm::Signature` or anything with `to_json_schema` (`nil` removes it), and
   `Message#parsed` reads the reply as JSON, raising the new `Cosmos::Llm::ParseError`

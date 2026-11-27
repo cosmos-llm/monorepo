@@ -9,6 +9,26 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList['test/**/test_*.rb']
 end
 
+namespace :models do
+  desc 'Rebuild the model registry snapshot from models.dev ' \
+       '(MODELS_DEV_JSON=path converts a saved api.json instead of fetching)'
+  task :refresh do
+    $LOAD_PATH.unshift File.expand_path('lib', __dir__)
+    require 'date'
+    require 'net/http'
+    require 'cosmos/llm/model_registry'
+    require 'cosmos/llm/model_registry/models_dev'
+
+    dev = Cosmos::Llm::ModelRegistry::ModelsDev
+    source = ENV.fetch('MODELS_DEV_JSON', nil)
+    raw = source ? File.read(source) : Net::HTTP.get_response(URI(dev::URL)).tap(&:value).body
+    snapshot = dev.convert(JSON.parse(raw), generated_at: Date.today.iso8601)
+    path = ENV.fetch('MODELS_SNAPSHOT', Cosmos::Llm::ModelRegistry::SNAPSHOT_PATH)
+    File.write(path, dev.dump(snapshot))
+    puts "wrote #{snapshot['models'].size} models and #{snapshot['aliases'].size} aliases to #{path}"
+  end
+end
+
 require 'rubocop/rake_task'
 
 RuboCop::RakeTask.new

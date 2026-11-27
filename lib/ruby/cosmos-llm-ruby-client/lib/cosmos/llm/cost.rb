@@ -12,10 +12,12 @@ module Cosmos
         super
       end
 
-      # @param value [Pricing, Hash, nil]
+      # @param value [Pricing, Hash, ModelInfo, nil] a {ModelInfo} gives its +pricing+
       # @return [Pricing, nil]
       def self.coerce(value)
-        value.is_a?(Hash) ? from_h(value) : value
+        return from_h(value) if value.is_a?(Hash)
+
+        value.respond_to?(:pricing) ? value.pricing : value
       end
 
       # @param hash [Hash] string or symbol keys
@@ -50,7 +52,7 @@ module Cosmos
       # Prices +usage+ at +pricing+, as the Rust +ModelInfo::estimate_cost+.
       #
       # @param usage [Usage, Hash, nil]
-      # @param pricing [Pricing, Hash, nil]
+      # @param pricing [Pricing, Hash, ModelInfo, nil]
       # @return [Cost, nil] nil when there is no price, or no prompt or
       #   completion count: an unknown cost is nil, never 0
       def self.for(usage, pricing)
@@ -61,8 +63,36 @@ module Cosmos
         new(**pricing.rates.to_h { |part, rate| [part, per_million(usage.public_send(Cost::TOKENS[part]), rate)] })
       end
 
+      # Prices +usage+ at the list prices the {ModelRegistry} has for
+      # +model+.
+      #
+      # @param usage [Usage, Hash, nil]
+      # @param model [String] a model id or alias
+      # @param provider [Symbol, String, nil] see {ModelRegistry#find}
+      # @param registry [ModelRegistry]
+      # @return [Cost, nil] nil for an unknown or unpriced model
+      def self.for_model(usage, model, provider: nil, registry: Cosmos::Llm.model_registry)
+        self.for(usage, registry.find(model, provider: provider))
+      end
+
+      # Adds costs up, component by component.
+      #
+      # @param costs [Array<Cost, nil>]
+      # @return [Cost, nil] nil when the list is empty or any cost is nil:
+      #   a sum with an unknown part is unknown, not an undercount
+      def self.sum(costs)
+        costs = costs.to_a
+        return nil if costs.empty? || costs.any?(&:nil?)
+
+        new(**%i[input output cache_read cache_write total].to_h { |part| [part, costs.sum(&part)] })
+      end
+
       # @api private
       def self.per_million(tokens, price) = tokens.to_i * price / 1_000_000.0
+
+      # @param other [Cost, nil]
+      # @return [Cost, nil] see {.sum}
+      def +(other) = Cost.sum([self, other])
 
       # @return [Hash] string keys
       def to_h = super.transform_keys(&:to_s)

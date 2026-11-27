@@ -201,13 +201,18 @@ module Cosmos
         raise NotImplementedError, "#{self.class.name.split('::').last} does not support #{operation}"
       end
 
-      # Whether the protocol for +model+ can ask for output matching a
-      # schema. See {Protocol#structured_output?}.
+      # Whether a schema request for +model+ can be sent: the protocol can
+      # ask for output matching a schema ({Protocol#structured_output?}),
+      # and the model registry does not say +model+ lacks it. A model the
+      # registry does not know, or whose entry does not say, is given the
+      # benefit of the doubt.
       #
       # @param model [String, nil]
       # @return [Boolean]
       def structured_output?(model = nil)
-        protocol_for(model, operation: :chat).structured_output?
+        return false unless protocol_for(model, operation: :chat).structured_output?
+
+        model.nil? || Cosmos::Llm.model_info(model, provider: slug)&.supports_structured_output != false
       rescue NotImplementedError
         false
       end

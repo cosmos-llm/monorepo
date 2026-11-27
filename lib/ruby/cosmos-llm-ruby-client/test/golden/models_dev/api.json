@@ -1,0 +1,60 @@
+{
+  "anthropic": {
+    "id": "anthropic",
+    "models": {
+      "claude-sonnet-4-5": {
+        "id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5", "family": "claude-sonnet",
+        "attachment": true, "reasoning": true, "tool_call": true, "structured_output": true,
+        "reasoning_options": [{ "type": "budget_tokens" }],
+        "knowledge": "2025-07", "modalities": { "input": ["text", "image", "pdf"], "output": ["text"] },
+        "limit": { "context": 200000, "output": 64000 },
+        "cost": { "input": 3, "output": 15, "cache_read": 0.3, "cache_write": 3.75,
+                  "context_over_200k": { "input": 6, "output": 22.5 } }
+      }
+    }
+  },
+  "openai": {
+    "id": "openai",
+    "models": {
+      "gpt-4o": {
+        "id": "gpt-4o", "name": "GPT-4o", "family": "gpt", "reasoning": false, "tool_call": true,
+        "modalities": { "input": ["text", "image"], "output": ["text"] },
+        "limit": { "context": 128000, "output": 16384 }, "cost": { "input": 2.5, "output": 10, "cache_read": 1.25 }
+      },
+      "text-embedding-3-small": {
+        "id": "text-embedding-3-small", "name": "text-embedding-3-small", "type": "embedding",
+        "reasoning": false, "tool_call": false, "modalities": { "input": ["text"], "output": ["text"] },
+        "limit": { "context": 8191, "output": 1536 }, "cost": { "input": 0.02 }
+      },
+      "gpt-image-1": {
+        "id": "gpt-image-1", "name": "GPT Image 1", "type": "image", "reasoning": false, "tool_call": false,
+        "modalities": { "input": ["text"], "output": ["image"] }, "limit": { "context": 0, "output": 0 }
+      },
+      "o9-preview": {
+        "id": "o9-preview", "name": "o9 preview", "reasoning": true, "tool_call": true, "status": "beta",
+        "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 200000, "output": 0 }
+      }
+    }
+  },
+  "openrouter": {
+    "id": "openrouter",
+    "models": {
+      "anthropic/claude-sonnet-4.5": {
+        "id": "anthropic/claude-sonnet-4.5", "name": "Anthropic: Claude Sonnet 4.5", "reasoning": true,
+        "tool_call": true, "canonical_model_id": "anthropic/claude-sonnet-4-5",
+        "modalities": { "input": ["text", "image"], "output": ["text"] },
+        "limit": { "context": 1000000, "output": 64000 }, "cost": { "input": 3, "output": 15 }
+      },
+      "openai/gpt-4o": {
+        "id": "openai/gpt-4o", "name": "OpenAI: GPT-4o", "tool_call": true, "canonical_model_id": "openai/gpt-4o",
+        "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 16384 }
+      }
+    }
+  },
+  "some-other-gateway": {
+    "id": "some-other-gateway",
+    "models": {
+      "gpt-4o": { "id": "gpt-4o", "name": "GPT-4o", "limit": { "context": 1, "output": 1 } }
+    }
+  }
+}

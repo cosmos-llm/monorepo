@@ -40,9 +40,17 @@ module Cosmos
         protocol :anthropic_messages, Protocols::AnthropicMessages
         legacy_constants 'Anthropic'
 
-        # @return [Array<String>] supported Claude model identifiers
+        # Used by {.models} when the model registry has no Anthropic entries.
+        FALLBACK_MODELS = %w[claude-opus-5-5 claude-sonnet-4-6 claude-haiku-4-5].freeze
+
+        # Anthropic's model list is not fetched, so it comes from the model
+        # registry: its current (not deprecated) chat models.
+        #
+        # @return [Array<String>] Claude model identifiers
         def self.models
-          ['claude-3-5-sonnet-20240620', 'claude-3-opus-20240229', 'claude-3-haiku-20240307']
+          ids = Cosmos::Llm.model_registry.for_provider(:anthropic)
+                           .select { |m| m.kind == 'chat' && m.status != 'deprecated' }.map(&:id)
+          ids.empty? ? FALLBACK_MODELS : ids
         end
 
         # @return [Array<String>] see {.models}
