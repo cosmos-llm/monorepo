@@ -103,6 +103,7 @@ module Cosmos
             http.stubs(:request).returns(response)
 
             Net::HTTP.stubs(:new).returns(http)
+            http
           end
 
           def test_markdown_format_default
@@ -169,20 +170,9 @@ module Cosmos
           end
 
           def test_http_upgraded_to_https
-            stub_http(body: '<html><body>secure</body></html>')
-            Net::HTTP.expects(:new).with('example.com', 443).returns(
-              mock('http') do
-                stubs(:use_ssl=)
-                stubs(:open_timeout=)
-                stubs(:read_timeout=)
-                response = mock('r')
-                response.stubs(:body).returns('<html><body>secure</body></html>')
-                response.stubs(:[]).with('content-type').returns('text/html')
-                response.stubs(:is_a?).with(Net::HTTPSuccess).returns(true)
-                response.stubs(:is_a?).with(Net::HTTPRedirection).returns(false)
-                stubs(:request).returns(response)
-              end
-            )
+            http = stub_http(body: '<html><body>secure</body></html>')
+            http.expects(:use_ssl=).with(true)
+            Net::HTTP.expects(:new).with('example.com', 443).returns(http)
             result = @tool.call(url: 'http://example.com')
             assert result[:success]
           end
@@ -575,8 +565,8 @@ module Cosmos
           end
 
           def test_paragraph_gets_double_newline
-            result = Preset.html_to_markdown('<p>Para</p>')
-            assert_includes result, "Para\n\n"
+            result = Preset.html_to_markdown('<p>One</p><p>Two</p>')
+            assert_includes result, "One\n\nTwo"
           end
 
           def test_strong_bold

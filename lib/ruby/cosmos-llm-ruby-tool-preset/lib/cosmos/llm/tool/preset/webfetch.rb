@@ -68,11 +68,7 @@ module Cosmos
                   raise URI::InvalidURIError, "Invalid HTTP URL: #{url}"
                 end
 
-                # Upgrade HTTP to HTTPS
-                if uri.scheme == 'http'
-                  uri.scheme = 'https'
-                  uri.port = 443 if uri.port == 80
-                end
+                uri = Cosmos::Llm::Tool::Preset.upgrade_to_https(uri)
 
                 # Validate format
                 raise ArgumentError, "Unsupported format: #{format}" unless %w[html text markdown].include?(format)
@@ -127,6 +123,26 @@ module Cosmos
               end
             end
           end
+        end
+
+        # Upgrade an +http+ URI to +https+ (helper method)
+        #
+        # Assigning +scheme+ on a URI::HTTP keeps it a URI::HTTP, whose default
+        # port is 80, so the upgraded URI would render as +https://host:443+.
+        # Rebuilding it as a URI::HTTPS keeps the default port implicit. An
+        # explicit non-default port is carried over unchanged.
+        # @api private
+        def self.upgrade_to_https(uri)
+          return uri unless uri.scheme == 'http'
+
+          URI::HTTPS.build(
+            userinfo: uri.userinfo,
+            host: uri.host,
+            port: uri.port == 80 ? nil : uri.port,
+            path: uri.path,
+            query: uri.query,
+            fragment: uri.fragment
+          )
         end
 
         # Fetch content with redirect handling (helper method)
