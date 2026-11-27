@@ -302,6 +302,11 @@ module Cosmos
       # the last transport failure is raised as {Cosmos::Llm::TimeoutError}
       # or {Cosmos::Llm::ConnectionError}, with {AttemptHistory}.
       class Retrier
+        # @return [#call, nil] called with +(attempt, decision)+ after each
+        #   failed attempt ({Attempt}, {Decision}), the last one included;
+        #   {HttpClient} sends a +retry_decided+ event from it
+        attr_writer :on_attempt
+
         # @param policy [RetryPolicy]
         # @param retry_delay [#call, nil] +(headers, now) -> ms or nil+;
         #   defaults to {Transport.retry_after_ms}
@@ -360,8 +365,11 @@ module Cosmos
         def pause(delay_ms) = (@sleeper || Transport.sleeper).call(delay_ms / 1000.0)
 
         def record(number, response, error, decision)
-          Attempt.new(number: number, error: error ? "#{error.class}: #{error.message}" : response.status.to_s,
-                      backoff_ms: decision.delay_ms, honored_retry_after: decision.honored_retry_after)
+          what = error ? "#{error.class}: #{error.message}" : response.status.to_s
+          attempt = Attempt.new(number: number, error: what, backoff_ms: decision.delay_ms,
+                                honored_retry_after: decision.honored_retry_after)
+          @on_attempt&.call(attempt, decision)
+          attempt
         end
       end
 

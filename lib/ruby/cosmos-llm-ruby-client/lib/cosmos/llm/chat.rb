@@ -7,6 +7,7 @@ require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/tool_schema'
+require 'cosmos/llm/instrumentation'
 
 module Cosmos
   module Llm
@@ -156,16 +157,21 @@ module Cosmos
       # calling them or +max_steps+ requests have been made. A history that
       # ends in such calls (a resumed chat) has them run first.
       #
+      # Sends a +chat+ event when done, and +tool_call+ events for the
+      # tools it runs; the +request+ and +usage+ events of its requests
+      # carry this chat's +chat_id+ and the request's +turn+ (from 1) in
+      # their context.
+      #
       # @yield [StreamChunk] streams when given
       # @return [Message, nil] the last assistant message
       def complete(&block)
-        reply = nil
-        max_steps.times do
-          run_tools if runnable_calls?
-          reply = request(&block)
-          break unless runnable_calls?
+        Instrumentation.chat(self) do
+          max_steps.times.reduce(nil) do |_, i|
+            Instrumentation.with_context(turn: i.positive? ? i : nil) { run_tools } if runnable_calls?
+            reply = Instrumentation.with_context(turn: i + 1) { request(&block) }
+            runnable_calls? ? reply : (break reply)
+          end
         end
-        reply
       end
 
       # Appends a message to the history.
@@ -244,12 +250,14 @@ module Cosmos
 
       def run_tools
         messages.last.tool_calls.each do |call|
-          content, error = run_tool(call)
-          add_message(Message.tool_result(call.id, content, is_error: error, name: call.name.to_s))
+          content, error = Instrumentation.tool_call(call) { run_tool(call) }
+          add_message(Message.tool_result(call.id, content, is_error: !error.nil?, name: call.name.to_s))
         end
       end
 
-      # @return [Array(Object, Boolean)] the result content, and whether it failed
+      # @return [Array(Object, Object)] the result content, and the failure:
+      #   +nil+, the exception the tool raised, or +:tool_error+ when the tool
+      #   reported an error itself
       def run_tool(call) = ToolRun.call(@handlers.fetch(call.name.to_s), call)
 
       def protocol_class
@@ -268,18 +276,20 @@ module Cosmos
       #
       # @param handler [#call]
       # @param call [Block::ToolUse]
-      # @return [Array(String, Boolean), Array(Array<Block>, Boolean)]
+      # @return [Array(Object, Object)] the content (text, or blocks), and
+      #   +nil+ on success, the exception raised, or +:tool_error+ when the
+      #   outcome says it failed
       def self.call(handler, call)
         input = call.input || {}
         if handler.respond_to?(:call_outcome)
           outcome = handler.call_outcome(input, call)
-          return [outcome.content, outcome.is_error]
+          return [outcome.content, outcome.is_error ? :tool_error : nil]
         end
 
         result = handler.call(input)
-        [result.is_a?(String) ? result : JSON.generate(result), false]
+        [result.is_a?(String) ? result : JSON.generate(result), nil]
       rescue StandardError => e
-        ["#{e.class}: #{e.message}", true]
+        ["#{e.class}: #{e.message}", e]
       end
     end
   end
