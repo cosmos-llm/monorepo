@@ -44,13 +44,16 @@ module Cosmos
           assert_equal 'echoed:x', events.find { |k, _| k == :tool }[1][:result]
         end
 
-        def test_history_names_the_providers_call_id
+        def test_history_is_the_streamed_message_and_its_result
           script = stub_turns
           run_loop([])
-          assistant = script.last_request.messages.find { |m| m[:role] == 'assistant' }
+          assistant, result = script.last_request.messages.last(2)
+          call = assistant.tool_calls.first
 
-          assert_equal 'call_1', assistant[:tool_calls].first['id']
-          assert_equal 'Let me echo.', assistant[:content]
+          assert_equal 'Let me echo.', assistant.text
+          assert_equal 'call_1', call.provider_id
+          assert_equal call.id, result.tool_result_id
+          assert_equal 'echoed:x', result.text
         end
 
         def test_usage_comes_from_the_streamed_message
