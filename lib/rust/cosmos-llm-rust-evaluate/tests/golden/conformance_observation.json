@@ -1,0 +1,11 @@
+{
+  "warnings": [
+    "unknown tag <NOTE> at byte 120"
+  ],
+  "result": {
+    "state": "incomplete",
+    "missing": [
+      "copy"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "status": "partial",
+  "summary": "2/3 passed, 1 fixed",
+  "rows": [
+    {
+      "rule": "no-filler",
+      "status": "pass"
+    },
+    {
+      "rule": "contrast",
+      "status": "fixed",
+      "note": "Darkened body text to #333."
+    },
+    {
+      "rule": "Each statistic now links its source",
+      "status": "fail",
+      "note": "The uptime figure has no source yet."
+    }
+  ]
+}

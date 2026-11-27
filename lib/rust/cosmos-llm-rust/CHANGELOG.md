@@ -49,6 +49,15 @@
   fields (struct literals need `..Default::default()`), and
   `FailureCategory` gained `output_rejected`.
 
+
+- `health` module: `ModelHealth`, an in-memory TTL map of degraded models
+  with an injectable clock, holding `HealthMark`s (model, reason,
+  `HealthSource::{Conformance, Failure, Manual}`, detail, marked and expiry
+  times in Unix milliseconds). Expired marks are evicted on read.
+  `first_healthy` and `healthy` filter fallback candidates; `mark_failure`
+  marks a model for the failure categories `implicates_model` accepts;
+  `marks` and `load` save and restore. `HealthMark` has JSON and trongo
+  golden files.
 - Isoquant provider (`isoquant`): OpenAI-compatible chat completions, tool
   calling, streaming, and model listing against `https://api.isoquant.ai/v1`.
   `reasoning_effort` is rounded to the levels each model accepts (`low`/`high`/`max`

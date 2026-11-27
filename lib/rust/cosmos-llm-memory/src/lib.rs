@@ -17,6 +17,10 @@
 //! - [`MemoryStore::render`] turns active memory into a
 //!   `cosmos_llm_context::PromptSection` of kind `memory` and stability
 //!   `conversation`.
+//! - [`rubric_from_snapshot`] lowers the active `rule` entries into a
+//!   `cosmos_llm_evaluate::rubric::Rubric`, and [`rubric_section`] renders
+//!   it as a tail `rule_pack` section asking the model for a self-check
+//!   scorecard, which `cosmos_llm_evaluate::rubric::check` then audits.
 //! - [`MemoryConfig`] reads memory by default and does not let extractors
 //!   write it unless `write` is turned on.
 //! - With the default `extract` feature, `extract::Extractor` proposes (or
@@ -56,6 +60,7 @@ mod frontmatter;
 mod index;
 mod profile;
 mod render;
+mod rubric;
 mod store;
 #[cfg(feature = "trongo")]
 pub mod trongo;
@@ -67,6 +72,7 @@ pub use error::MemoryError;
 pub use index::{MemoryIndex, DEFAULT_INDEX};
 pub use profile::{empty_profile, merge_profile, profile_fields, PROFILE_ID};
 pub use render::{render_section, render_text, RenderOptions, SECTION_LABEL};
+pub use rubric::{rubric_from_snapshot, rubric_section, RUBRIC_LABEL};
 pub use store::{
     DirFiles, DirStore, FileSet, MarkdownStore, MemoryConfig, MemorySnapshot, MemoryStore,
     VfsFiles, VfsStore, CONFIG_FILE,

@@ -193,6 +193,7 @@ dependencies = [
  "cosmos-llm",
  "cosmos-llm-adapter",
  "cosmos-llm-context",
+ "cosmos-llm-evaluate",
  "cosmos-llm-example",
  "cosmos-llm-predict",
  "cosmos-llm-signature",

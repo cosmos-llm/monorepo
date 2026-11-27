@@ -87,6 +87,11 @@ fn model_info() {
 }
 
 #[test]
+fn health_marks() {
+    check::<Vec<cosmos_llm::HealthMark>>("health_marks");
+}
+
+#[test]
 fn egress_policy_and_denial() {
     check::<cosmos_llm::EgressPolicy>("egress_policy");
     check::<cosmos_llm::EgressDenial>("egress_denial");

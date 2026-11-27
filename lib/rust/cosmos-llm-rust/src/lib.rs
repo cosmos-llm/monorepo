@@ -56,7 +56,8 @@
 //! [`Message::text`] reads it back. See [`Reasoning`] for extended thinking,
 //! [`apply_default_cache_breakpoints`] for prompt caching,
 //! [`CompletionRequest::with_cancel`] for cancellation, [`ModelInfo`] for model
-//! limits, and [`tokens`] for estimating a request's size.
+//! limits, [`ModelHealth`] for models sidelined by recent failures, and
+//! [`tokens`] for estimating a request's size.
 //!
 //! ## Environment variables
 //!
@@ -132,6 +133,7 @@ pub mod content;
 pub mod egress;
 pub mod error;
 pub mod failure;
+pub mod health;
 pub mod integrity;
 pub mod model;
 pub mod opencode;
@@ -151,6 +153,7 @@ pub use content::{CacheHint, ContentBlock, ImageSource, Role};
 pub use egress::{EgressDenial, EgressMode, EgressPolicy, EgressRoute};
 pub use error::{CosmosError, SYSTEM};
 pub use failure::{classify_error, classify_text, ErrorClass, FailureCategory};
+pub use health::{HealthMark, HealthSource, ModelHealth};
 pub use integrity::{
     filter_stream, Marker, MarkerProtocol, RoleSpoofGuard, StreamFilter, StreamWarning,
     StreamWarningKind,

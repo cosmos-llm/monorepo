@@ -64,6 +64,10 @@ truncation) are functions IR → IR.
 | `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
 | `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |
 | `Deadlines`, `DeadlineHit`, `RoundsOutcome`, `Candidate` | `cosmos-llm-tool` | config; the loop's deadline clock; `run_rounds` | loop (`AgentEvent::DeadlineReached`, `RunOutcome::deadline`), candidate producers | ../TODO/-1121 |
+| `Rubric`, `RubricRule`, `Scorecard`, `Coverage` | `cosmos-llm-evaluate` | rubric files; memory's `rubric_from_snapshot`; `rubric::split` (from a reply) | `Rubric::prompt_text` → memory's `rubric_section`; `rubric::check`, `metrics::rubric_adherence` | ../TODO/-1109 |
+| `Observation`, `Outcome`, `ConformanceReport` | `cosmos-llm-evaluate` | predict's `Protocol::observe` / `Conformance::run` | `DailyStat::from_report`, predict's `record_health` | ../TODO/-1112 |
+| `DailyStat`, `RatchetPolicy`, `RatchetDecision` | `cosmos-llm-evaluate` | conformance reports, config | `ratchet::evaluate` → whoever sets a module's default model | ../TODO/-1112 |
+| `HealthMark` | `cosmos-llm` | `ModelHealth::mark` (conformance, failure classes, manual) | fallback routing (`first_healthy`), persistence (`marks`/`load`) | ../TODO/-1112 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |
