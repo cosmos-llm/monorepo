@@ -394,6 +394,12 @@ pub async fn run_exec<W: Write, E: Write>(
                             .get_or_insert_with(|| "the run was aborted".into());
                         ExecStop::Error
                     }
+                    Some(StopReason::LoopDetected) => {
+                        result.error.get_or_insert_with(|| {
+                            "the run was stopped: tool calls kept failing without progress".into()
+                        });
+                        ExecStop::Error
+                    }
                     _ => ExecStop::Error,
                 };
                 if result.stop_reason == ExecStop::Error && result.error.is_none() {

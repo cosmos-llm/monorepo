@@ -30,5 +30,6 @@
     "strategy": {
       "type": "head"
     }
-  }
+  },
+  "effect": "read_only"
 }

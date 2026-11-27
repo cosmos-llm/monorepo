@@ -109,6 +109,26 @@ fn hints_and_preview() {
     assert!(e.bash.output_limit.is_some());
 }
 
+#[test]
+fn effect_is_per_call_and_separate_from_the_read_only_hint() {
+    use cosmos_llm_tool::ToolEffect;
+
+    let e = env();
+    let cat = json!({ "command": "cat src/lib.rs | grep fn" });
+    assert_eq!(e.bash.call_effect(&cat), ToolEffect::ReadOnly);
+    // Approvers must still see a destructive, non-read-only tool.
+    let hints = e.bash.call_hints(&cat);
+    assert!(!hints.read_only && hints.destructive);
+    assert_eq!(
+        e.bash.call_effect(&json!({ "command": "cargo test" })),
+        ToolEffect::Unknown
+    );
+    assert_eq!(
+        e.bash.call_effect(&json!({ "command": "cat a > b" })),
+        ToolEffect::Unknown
+    );
+}
+
 #[tokio::test]
 async fn echo_and_exit_codes() {
     let e = env();

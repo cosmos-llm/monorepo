@@ -1,5 +1,6 @@
 {
   :description "Read a file"
+  :effect "read_only"
   :hints {:destructive false :read_only true}
   :name "read"
   :output_limit {

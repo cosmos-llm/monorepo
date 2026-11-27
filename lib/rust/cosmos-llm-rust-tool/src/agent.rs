@@ -17,8 +17,9 @@ use tokio::sync::mpsc;
 use crate::approval::{ApprovalRequest, ApprovalScope, Approver, Decision};
 use crate::context::{ProgressSink, ToolContext};
 use crate::events::{AgentEvent, ToolOutcome, TurnStop};
+use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
 use crate::output_limit::{OutputLimit, SpillStore};
-use crate::spec::ToolSpec;
+use crate::spec::{ToolEffect, ToolSpec};
 use crate::thread::{merge_inputs, validate_history, InputQueue, StatusCell, ThreadStatus};
 use crate::{Executor, Registry, Session, ToolDefinition};
 
@@ -193,6 +194,10 @@ pub enum StopReason {
     Interrupted,
     /// An approval returned [`Decision::Abort`].
     Aborted,
+    /// The loop guard saw the model repeating failing tool calls without
+    /// progress; see [`AgentLoop::with_loop_guard`]. The history is valid
+    /// and the thread can continue.
+    LoopDetected,
 }
 
 /// Usage accumulated across a run.
@@ -489,6 +494,7 @@ pub struct AgentLoop {
     spill: Option<SpillStore>,
     interrupt_note: bool,
     cancel_grace: Duration,
+    loop_policy: LoopPolicy,
 }
 
 /// Which dialect the tool schemas are rendered in.
@@ -533,6 +539,7 @@ impl AgentLoop {
             spill: None,
             interrupt_note: true,
             cancel_grace: Duration::from_secs(2),
+            loop_policy: LoopPolicy::default(),
         }
     }
 
@@ -654,6 +661,39 @@ impl AgentLoop {
         self
     }
 
+    /// Sets how the loop reacts to tool calls that keep failing without
+    /// progress.
+    ///
+    /// Each run gets a fresh [`LoopGuard`] with this policy. A warning adds a
+    /// reminder to the history after the turn's tool results, telling the
+    /// model to change approach, and emits [`AgentEvent::LoopWarned`]. In
+    /// [`LoopGuardMode::Halt`](crate::LoopGuardMode::Halt) mode, reaching a
+    /// halt threshold ends the run with [`StopReason::LoopDetected`] after
+    /// [`AgentEvent::LoopHalted`].
+    ///
+    /// The default, [`LoopPolicy::default`], only warns. Pass
+    /// [`LoopPolicy::off`] to turn the guard off.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cosmos_llm_tool::{AgentLoop, LoopGuardMode, LoopPolicy, Registry};
+    ///
+    /// let agent = AgentLoop::new(Registry::new())
+    ///     .with_loop_guard(LoopPolicy::with_mode(LoopGuardMode::Halt));
+    /// assert_eq!(agent.loop_policy().mode, LoopGuardMode::Halt);
+    /// ```
+    #[must_use]
+    pub fn with_loop_guard(mut self, policy: LoopPolicy) -> Self {
+        self.loop_policy = policy;
+        self
+    }
+
+    /// The loop-guard policy each run uses.
+    pub fn loop_policy(&self) -> LoopPolicy {
+        self.loop_policy
+    }
+
     /// Returns the configured step cap.
     pub fn max_steps(&self) -> u32 {
         self.max_steps
@@ -752,6 +792,7 @@ impl AgentLoop {
         let mut text = String::new();
         let mut steps_taken = 0;
         let mut reason = StopReason::Finished;
+        let mut guard = LoopGuard::new(self.loop_policy);
         set_status(handles, ThreadStatus::Running);
 
         while steps_taken < self.max_steps {
@@ -902,11 +943,16 @@ impl AgentLoop {
                 Flow::Continue => {}
             }
 
+            let (warnings, halt) = self.watch_loop(&mut guard, &calls, &outcomes);
+
             // A tool that called `finish` ends the run here rather than at the
             // next model turn, so a `done` call does not cost an extra request.
             let (stop, end) = if self.session.as_ref().is_some_and(|s| s.finished()) {
                 reason = StopReason::Finished;
                 (TurnStop::Finished, true)
+            } else if halt.is_some() {
+                reason = StopReason::LoopDetected;
+                (TurnStop::LoopDetected, true)
             } else if self.budget.as_ref().is_some_and(|b| !b(&usage)) {
                 reason = StopReason::Budget;
                 (TurnStop::Budget, true)
@@ -916,12 +962,27 @@ impl AgentLoop {
             } else {
                 (TurnStop::ToolUse, false)
             };
+            for detection in &warnings {
+                emit(
+                    handles,
+                    AgentEvent::LoopWarned {
+                        detection: detection.clone(),
+                    },
+                )
+                .await;
+            }
+            if let (TurnStop::LoopDetected, Some(detection)) = (stop, halt) {
+                emit(handles, AgentEvent::LoopHalted { detection }).await;
+            }
             emit(handles, AgentEvent::TurnFinished { turn, stop }).await;
             if end {
                 break;
             }
 
-            self.deliver_steered(history, handles).await;
+            let delivered = self.deliver_steered(history, handles).await;
+            if !warnings.is_empty() {
+                add_loop_reminder(history, &warnings, delivered);
+            }
         }
 
         set_status(handles, ThreadStatus::Idle);
@@ -932,6 +993,34 @@ impl AgentLoop {
             usage,
             messages: history.clone(),
         })
+    }
+
+    /// Feeds one turn's outcomes to the guard. Returns the warnings and the
+    /// first halt, if any.
+    fn watch_loop(
+        &self,
+        guard: &mut LoopGuard,
+        calls: &[ToolCall],
+        outcomes: &[ToolOutcome],
+    ) -> (Vec<LoopDetection>, Option<LoopDetection>) {
+        let mut warnings = Vec::new();
+        let mut halt = None;
+        for (call, outcome) in calls.iter().zip(outcomes) {
+            let effect = self
+                .registry
+                .get(&call.name)
+                .map_or(ToolEffect::Unknown, |t| t.call_effect(&call.input));
+            let obs =
+                CallObservation::new(call.name.clone(), &call.input, effect, outcome.failed());
+            match guard.observe(&obs) {
+                Some(d) if d.action == LoopAction::Halt => {
+                    halt.get_or_insert(d);
+                }
+                Some(d) => warnings.push(d),
+                None => {}
+            }
+        }
+        (warnings, halt)
     }
 
     /// Renders every registered tool in the configured dialect.
@@ -1329,6 +1418,24 @@ impl AgentLoop {
         if let Some(callback) = &self.on_event {
             callback(event);
         }
+    }
+}
+
+/// Tells the model it is looping. Goes after the turn's tool results, so the
+/// history stays valid for every provider; when steered input was just
+/// delivered, it joins that message rather than adding a second user turn.
+fn add_loop_reminder(history: &mut Vec<Message>, warnings: &[LoopDetection], merged: bool) {
+    let body = warnings
+        .iter()
+        .map(LoopDetection::reminder)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = format!("<system-reminder>\n{body}\n</system-reminder>");
+    match history.last_mut() {
+        Some(last) if merged && last.role == Role::User && !last.is_tool_result() => {
+            last.content.insert(0, ContentBlock::text(text));
+        }
+        _ => history.push(Message::user(text)),
     }
 }
 
@@ -1895,6 +2002,129 @@ mod tests {
             .find(|m| m.is_tool_result())
             .unwrap();
         assert_eq!(result.text(), "echoed:x");
+    }
+
+    /// A `run` tool that always fails, and a read-only `cat` that succeeds.
+    fn looping_registry() -> Registry {
+        let mut registry = Registry::new();
+        registry.register(
+            ToolDefinition::new("run")
+                .param("command", ParameterType::String, true, "command")
+                .handler(|_| Err("tests failed".to_owned())),
+        );
+        registry.register(
+            ToolDefinition::new("cat")
+                .read_only(true)
+                .param("path", ParameterType::String, true, "path")
+                .handler(|_| Ok(json!("contents"))),
+        );
+        registry
+    }
+
+    fn cargo_test(id: usize) -> CompletionResponse {
+        calls(
+            "",
+            vec![call(
+                &format!("c{id}"),
+                "run",
+                json!({"command": "cargo test"}),
+            )],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_repeated_failing_call_is_warned_about_then_halted() {
+        let mut script: Vec<_> = (0..4).map(cargo_test).collect();
+        script.push(calls(
+            "",
+            vec![call("r", "cat", json!({"path": "src/lib.rs"}))],
+        ));
+        script.extend((4..8).map(cargo_test));
+        script.push(reply("never reached"));
+        let client = ScriptedClient::new(script);
+        let (tx, mut rx) = event_channel(1024);
+        let agent = AgentLoop::new(looping_registry())
+            .with_model("m")
+            .with_max_steps(20)
+            .with_events(tx)
+            .with_loop_guard(LoopPolicy::with_mode(crate::LoopGuardMode::Halt));
+
+        let outcome = agent.run(&client, "fix the tests").await.unwrap();
+
+        assert_eq!(outcome.reason, StopReason::LoopDetected);
+        assert_eq!(outcome.steps_taken, 9);
+        validate_history(&outcome.messages).unwrap();
+
+        // One reminder, right after the fourth failure's result.
+        let reminders: Vec<usize> = outcome
+            .messages
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.role == Role::User && m.text().contains("<system-reminder>"))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(reminders.len(), 1);
+        let at = reminders[0];
+        assert!(outcome.messages[at - 1].is_tool_result());
+        assert!(outcome.messages[at].text().contains("cargo test"));
+
+        let mut events = Vec::new();
+        while let Ok(e) = rx.try_recv() {
+            events.push(e);
+        }
+        let warned: Vec<_> = events
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::LoopWarned { detection } => Some(detection.count),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(warned, vec![4]);
+        let halted = events
+            .iter()
+            .position(|e| matches!(e, AgentEvent::LoopHalted { detection } if detection.count == 8))
+            .expect("a halt event");
+        assert_eq!(
+            events[halted + 1],
+            AgentEvent::TurnFinished {
+                turn: 9,
+                stop: TurnStop::LoopDetected
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn the_default_guard_only_warns_and_off_is_silent() {
+        let script = || {
+            let mut s: Vec<_> = (0..8).map(cargo_test).collect();
+            s.push(reply("giving up"));
+            s
+        };
+
+        let client = ScriptedClient::new(script());
+        let agent = AgentLoop::new(looping_registry())
+            .with_model("m")
+            .with_max_steps(20);
+        let outcome = agent.run(&client, "fix").await.unwrap();
+        assert_eq!(outcome.reason, StopReason::Finished);
+        let reminders = outcome
+            .messages
+            .iter()
+            .filter(|m| m.text().contains("<system-reminder>"))
+            .count();
+        assert_eq!(reminders, 3); // repeat 4, consecutive 5, repeat 8
+        validate_history(&outcome.messages).unwrap();
+
+        let client = ScriptedClient::new(script());
+        let agent = AgentLoop::new(looping_registry())
+            .with_model("m")
+            .with_max_steps(20)
+            .with_loop_guard(LoopPolicy::off());
+        let outcome = agent.run(&client, "fix").await.unwrap();
+        assert!(!outcome
+            .messages
+            .iter()
+            .any(|m| m.text().contains("<system-reminder>")));
     }
 }
 

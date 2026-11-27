@@ -10,7 +10,7 @@ use crate::executor::Executor;
 use crate::output_limit::OutputLimit;
 use crate::parameter::{ParameterDef, ParameterType};
 use crate::schemas;
-use crate::spec::{ToolHints, ToolSpec};
+use crate::spec::{ToolEffect, ToolHints, ToolSpec};
 
 /// A synchronous handler: takes a JSON object of params, returns a JSON value.
 pub type HandlerFn = Arc<dyn Fn(&Value) -> Result<Value, String> + Send + Sync>;
@@ -35,6 +35,9 @@ pub type ContextHandlerFn = Arc<
 
 /// Derives per-call [`ToolHints`] (usually the paths) from a call's arguments.
 pub type HintsFn = Arc<dyn Fn(&Value) -> ToolHints + Send + Sync>;
+
+/// Derives the [`ToolEffect`] of one call from its arguments.
+pub type EffectFn = Arc<dyn Fn(&Value) -> ToolEffect + Send + Sync>;
 
 /// Derives a preview of what a call will do, for the approval prompt.
 pub type PreviewFn = Arc<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
@@ -131,7 +134,10 @@ pub struct ToolDefinition {
     pub output_limit: Option<OutputLimit>,
     /// Static policy hints, before any per-call [`ToolDefinition::hints`].
     pub base_hints: ToolHints,
+    /// The static [`ToolEffect`], when it is not what the hints imply.
+    pub base_effect: Option<ToolEffect>,
     pub(crate) hints_fn: Option<HintsFn>,
+    pub(crate) effect_fn: Option<EffectFn>,
     pub(crate) preview_fn: Option<PreviewFn>,
     pub(crate) handler: Option<Handler>,
 }
@@ -145,6 +151,7 @@ impl std::fmt::Debug for ToolDefinition {
             .field("timeout", &self.timeout)
             .field("output_limit", &self.output_limit)
             .field("base_hints", &self.base_hints)
+            .field("base_effect", &self.base_effect)
             .field("handler", &self.handler)
             .finish()
     }
@@ -169,7 +176,9 @@ impl ToolDefinition {
             timeout: None,
             output_limit: None,
             base_hints: ToolHints::default(),
+            base_effect: None,
             hints_fn: None,
+            effect_fn: None,
             preview_fn: None,
             handler: None,
         }
@@ -194,7 +203,9 @@ impl ToolDefinition {
             parameters: spec.parameters,
             output_limit: spec.output_limit,
             base_hints: spec.hints,
+            base_effect: spec.effect,
             hints_fn: None,
+            effect_fn: None,
             preview_fn: None,
             handler: None,
         }
@@ -212,6 +223,7 @@ impl ToolDefinition {
             .timeout
             .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         spec.output_limit = self.output_limit;
+        spec.effect = self.base_effect;
         spec
     }
 
@@ -255,6 +267,62 @@ impl ToolDefinition {
     {
         self.hints_fn = Some(Arc::new(f));
         self
+    }
+
+    /// Sets the static [`ToolEffect`], overriding what the hints imply.
+    #[must_use]
+    pub fn effect(mut self, effect: ToolEffect) -> Self {
+        self.base_effect = Some(effect);
+        self
+    }
+
+    /// Derives the [`ToolEffect`] of each call from its arguments.
+    ///
+    /// A shell tool uses this to report `cat` as read-only and `rm` as not,
+    /// without setting [`read_only`](Self::read_only), which approvers read
+    /// as permission.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cosmos_llm_tool::{ToolDefinition, ToolEffect};
+    /// use serde_json::json;
+    ///
+    /// let t = ToolDefinition::new("sh").destructive(true).effect_fn(|input| {
+    ///     if input["command"] == "ls" { ToolEffect::ReadOnly } else { ToolEffect::Unknown }
+    /// });
+    /// assert_eq!(t.call_effect(&json!({"command": "ls"})), ToolEffect::ReadOnly);
+    /// assert!(!t.call_hints(&json!({"command": "ls"})).read_only);
+    /// ```
+    #[must_use]
+    pub fn effect_fn<F>(mut self, f: F) -> Self
+    where
+        F: Fn(&Value) -> ToolEffect + Send + Sync + 'static,
+    {
+        self.effect_fn = Some(Arc::new(f));
+        self
+    }
+
+    /// The effect of one call: [`effect_fn`](Self::effect_fn) if set, else
+    /// [`effect`](Self::effect), else what [`call_hints`](Self::call_hints)
+    /// imply (`read_only` → read-only, `destructive` → mutating).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cosmos_llm_tool::{ToolDefinition, ToolEffect};
+    /// use serde_json::json;
+    ///
+    /// let read = ToolDefinition::new("read").read_only(true);
+    /// assert_eq!(read.call_effect(&json!({})), ToolEffect::ReadOnly);
+    /// assert_eq!(ToolDefinition::new("x").call_effect(&json!({})), ToolEffect::Unknown);
+    /// ```
+    pub fn call_effect(&self, input: &Value) -> ToolEffect {
+        if let Some(f) = &self.effect_fn {
+            return f(input);
+        }
+        self.base_effect
+            .unwrap_or_else(|| ToolEffect::from_hints(&self.call_hints(input)))
     }
 
     /// Produces a preview of what a call will do before it runs.

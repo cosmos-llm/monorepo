@@ -1,0 +1,7 @@
+{
+  "consecutive_warn": 5,
+  "consecutive_halt": 10,
+  "repeat_warn": 3,
+  "repeat_halt": 8,
+  "mode": "halt"
+}

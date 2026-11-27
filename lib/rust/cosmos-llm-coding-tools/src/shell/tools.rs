@@ -9,6 +9,7 @@ use cosmos_llm_tool::output_limit::{clean_terminal_output, limit_output, OutputL
 use cosmos_llm_tool::{ParameterType, ToolContext, ToolDefinition, ToolHints};
 use serde_json::{json, Value};
 
+use super::classify::command_effect;
 use super::ir::{ShellRun, ShellStatus};
 use super::parse::parse_shell;
 use super::run::{resolve_shell, run, JobDone, JobTable, RunRequest, Sink};
@@ -269,6 +270,9 @@ impl ShellTools {
                     .destructive(true)
                     .paths(command_paths(input["command"].as_str().unwrap_or("")))
             })
+            // Not `read_only`: approvers read that as permission. This only
+            // tells the loop guard whether a successful call was progress.
+            .effect_fn(|input| command_effect(input["command"].as_str().unwrap_or("")))
             .preview(move |input| {
                 Some(json!({
                     "command": input["command"].as_str()?,

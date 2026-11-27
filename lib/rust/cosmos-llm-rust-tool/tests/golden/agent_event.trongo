@@ -53,5 +53,18 @@
     :turn 1
     :type "turn_finished"
   }
+  {
+    :detection {:action "warn" :call "bash: cargo test" :count 4 :tool "bash" :trigger "repeated_failure"}
+    :type "loop_warned"
+  }
+  {
+    :detection {:action "halt" :call "edit: src/lib.rs: fn old()" :count 10 :tool "edit" :trigger "consecutive_failures"}
+    :type "loop_halted"
+  }
+  {
+    :stop {:type "loop_detected"}
+    :turn 2
+    :type "turn_finished"
+  }
   {:message "rate limited" :retryable true :type "error"}
 ]

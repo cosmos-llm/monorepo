@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Tool-loop guard
+
+Added:
+
+- `loop_guard::LoopGuard`: a pure detector of tool calls that keep failing
+  without progress. Warns after 5 failures in a row or 4 failures of the same
+  call, halts at 10 / 8 (`LoopPolicy`, modes `off` | `warn` | `halt`, default
+  `warn`). Signatures use the full shell command, path plus `old_string`, or
+  canonical JSON; a mutating success clears every count, a read-only success
+  clears none.
+- `ToolEffect` (`read_only` | `mutating` | `unknown`), `ToolSpec::effect`,
+  `ToolDefinition::effect` / `effect_fn` / `call_effect`. Separate from
+  `ToolHints::read_only`, which approvers treat as permission.
+- `ToolOutcome::failed`: an error, or a `display` with a non-zero `exit_code`.
+- `AgentLoop::with_loop_guard`. On by default in warn mode: a warning adds a
+  `<system-reminder>` user message after the tool results and emits
+  `AgentEvent::LoopWarned`; a halt emits `AgentEvent::LoopHalted` and ends the
+  run with `StopReason::LoopDetected` / `TurnStop::LoopDetected`.
+
 ### Agent loop: events, threads, approvals, interrupts
 
 Added:
