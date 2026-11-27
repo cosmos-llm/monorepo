@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Completion verdicts and output contracts
+
+- `completion::Completion` (`done`, `done_authenticated`, `truncated`,
+  `asked_user`, `unfinished`, `no_signal`), assessed by the pure
+  `Completion::assess` from `CompletionEvidence` (stop reason, finish
+  reason, the final turn's text and markers, open todos, the expected done
+  marker). A length stop is `truncated` however complete the text looks; a
+  done marker counts only when authenticated, outside a code fence and
+  followed by text; a closing question is `asked_user`.
+- `contract::OutputContract { path, media_type, must_be_written_this_run }`
+  and `OutputContract::check`, returning a `DeliverableCheck` with
+  `valid`, `not_succeeded`, `no_artifact`, `entry_missing`,
+  `entry_not_touched`, `entry_unreadable`, `type_mismatch` or
+  `invalid_path` (absolute or `..`). `RunWrites` is what a run wrote, built
+  by hand, from events (`RunWrites::from_events`) or by a file tracker. The
+  contract half does not need the `agent` feature.
+- `AgentLoop::with_done_marker(MarkerProtocol)` adds the marker's prompt
+  section to the system prompt, strips markers from the text and sends
+  `AgentEvent::Marker`. `AgentLoop::with_output_contract` checks a contract
+  against the run's successful writes.
+- `RunOutcome` gained `finish_reason` and `verdict: RunVerdict`, also sent
+  as `AgentEvent::RunVerdict` before `Timeline`. `classify_run` reads a
+  failed contract as `output_contract` (`client_product`, not retryable),
+  with code `contract.<status>`. `CallTraits::writes` is public.
+
 ### Output integrity
 
 - The loop runs every response's text through `cosmos_llm::RoleSpoofGuard`.

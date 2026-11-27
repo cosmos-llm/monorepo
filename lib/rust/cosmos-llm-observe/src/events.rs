@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use cosmos_llm::ContentBlock;
-use cosmos_llm_tool::{AgentEvent, ToolOrigin, ToolOutcome};
+use cosmos_llm_tool::{AgentEvent, Completion, ToolOrigin, ToolOutcome};
 use serde_json::Value;
 
 use crate::payload::{mask_value, tool_placeholder, Direction, PayloadAction, PayloadPolicy};
@@ -142,6 +142,27 @@ impl EventRedactor {
             // The detail is the filter's own wording; the dropped text is
             // never on the event.
             | AgentEvent::StreamWarning { .. } => {}
+            // Attribute values are the model's words, like a text delta.
+            AgentEvent::Marker { marker } => {
+                for value in marker.attrs.values_mut() {
+                    *value = self.text(value);
+                }
+            }
+            // Todo items are the user's or the model's words; the
+            // contract's path and detail can name a local directory.
+            AgentEvent::RunVerdict { verdict } => {
+                if let Completion::Unfinished { todos } = &mut verdict.completion {
+                    for todo in todos.iter_mut() {
+                        *todo = self.text(todo);
+                    }
+                }
+                if let Some(check) = &mut verdict.deliverable {
+                    check.path = self.masked(&check.path);
+                    if let Some(detail) = &mut check.detail {
+                        *detail = self.masked(detail);
+                    }
+                }
+            }
             // A foreign agent's raw frame can hold anything it printed.
             AgentEvent::Raw { value, .. } => *value = Value::String(placeholder("raw_frame")),
             // A variant added later: mask every string in it rather than
@@ -312,6 +333,34 @@ mod tests {
         assert_eq!(unseen["delta"], "[REDACTED:tool_input:unknown_tool]");
         assert_eq!(r.counts()["tool_output"], 1);
         assert_eq!(r.counts()["tool_input"], 1);
+    }
+
+    #[test]
+    fn markers_and_verdicts_are_redacted() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+        let marker = redact(
+            &mut r,
+            json!({"type": "marker", "marker": {"name": "cosmos-done", "authenticated": true,
+                   "offset": 0, "attrs": {"note": "mail bob@example.com"}}}),
+        );
+        assert_eq!(marker["marker"]["attrs"]["note"], "mail [REDACTED:email]");
+        assert_eq!(marker["marker"]["authenticated"], true);
+
+        let verdict = redact(
+            &mut r,
+            json!({"type": "run_verdict", "verdict": {
+                "completion": {"type": "unfinished", "todos": ["mail bob@example.com"]},
+                "deliverable": {"status": "entry_missing", "path": "/home/eve/out.md"}}}),
+        );
+        assert_eq!(
+            verdict["verdict"]["completion"]["todos"][0],
+            "mail [REDACTED:email]"
+        );
+        assert_eq!(verdict["verdict"]["deliverable"]["status"], "entry_missing");
+        assert_eq!(
+            verdict["verdict"]["deliverable"]["path"],
+            "[REDACTED:local_path]"
+        );
     }
 
     #[test]

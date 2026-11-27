@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `FileTracker::run_writes(since)` lists the files written from turn `since`
+  on, and `FileTracker::check_output_contract` checks a
+  `cosmos_llm_tool::contract::OutputContract` against them, so a file left
+  over from an earlier run reads as `entry_not_touched`.
+
 - `shell::is_read_only` / `shell::command_effect`: classify a parsed command
   as read-only for the loop guard. The `bash` tool reports it per call through
   `ToolDefinition::effect_fn`; its approval hints are unchanged.

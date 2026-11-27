@@ -130,6 +130,7 @@
 
 #[cfg(feature = "async")]
 pub mod context;
+pub mod contract;
 pub mod definition;
 pub mod error;
 pub mod executor;
@@ -152,6 +153,8 @@ pub mod agent;
 #[cfg(feature = "agent")]
 pub mod approval;
 #[cfg(feature = "agent")]
+pub mod completion;
+#[cfg(feature = "agent")]
 pub mod events;
 #[cfg(feature = "agent")]
 pub mod failure;
@@ -166,6 +169,7 @@ pub mod timeline;
 
 #[cfg(feature = "async")]
 pub use context::{ProgressSink, ToolContext};
+pub use contract::{DeliverableCheck, DeliverableStatus, OutputContract, RunWrites};
 pub use definition::{Handler, ToolDefinition};
 pub use error::ToolError;
 pub use executor::Executor;
@@ -185,6 +189,8 @@ pub use agent::{
 };
 #[cfg(feature = "agent")]
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};
+#[cfg(feature = "agent")]
+pub use completion::{Completion, CompletionEvidence, RunVerdict};
 #[cfg(feature = "agent")]
 pub use events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 #[cfg(feature = "agent")]

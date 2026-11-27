@@ -5,12 +5,13 @@
 //! every frontend consume these without depending on loop internals. On the
 //! wire each enum is a `type`-tagged, `snake_case` object.
 
-use cosmos_llm::{ContentBlock, StreamWarning};
+use cosmos_llm::{ContentBlock, Marker, StreamWarning};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
+use crate::completion::RunVerdict;
 use crate::loop_guard::LoopDetection;
 use crate::run_retry::RetryDecision;
 use crate::timeline::RunTimeline;
@@ -315,6 +316,13 @@ pub enum AgentEvent {
         /// What was found.
         warning: StreamWarning,
     },
+    /// A control marker the model wrote, stripped from the text deltas
+    /// ([`AgentLoop::with_done_marker`](crate::AgentLoop::with_done_marker)).
+    /// Sent after the text that preceded it.
+    Marker {
+        /// The marker.
+        marker: Marker,
+    },
     /// A turn ended.
     TurnFinished {
         /// The turn number.
@@ -337,6 +345,13 @@ pub enum AgentEvent {
         attempt: u32,
         /// Retry, resume, or stop.
         decision: RetryDecision,
+    },
+    /// Whether the run finished its work and met its output contract. Sent
+    /// once, before `Timeline`, on a run that returned `Ok`. The same value
+    /// is on `RunOutcome::verdict`.
+    RunVerdict {
+        /// The verdict.
+        verdict: RunVerdict,
     },
     /// The run's lifecycle marks and phases, sent once as it ends (after
     /// `Error` on a failed run). The same value is on `RunOutcome::timeline`.

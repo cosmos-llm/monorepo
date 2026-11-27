@@ -28,6 +28,9 @@
 
 ### Added
 
+- `FailureCategory::OutputContract`, for a run that finished without the
+  output it declared.
+
 - `integrity` module: output-integrity filters for a text stream, all built
   on one `HoldbackScanner` (hold any tail that could still become a match,
   cap the hold, release it as prose on `flush`). `RoleSpoofGuard` trips on a

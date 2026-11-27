@@ -16,9 +16,13 @@
 //!    then says `text_pattern` and names the rule.
 //! 2. **The last [`AgentEvent::Error`] of the final attempt**, when there is
 //!    no error value: its message goes through the same table.
-//! 3. **Lifecycle signals**: how the final turn ended (interrupted, aborted,
+//! 3. **A failed output contract**: the final attempt's
+//!    [`AgentEvent::RunVerdict`] says the declared output is missing,
+//!    untouched, unreadable or the wrong type. Category `output_contract`,
+//!    code `contract.<status>`, domain `client_product`.
+//! 4. **Lifecycle signals**: how the final turn ended (interrupted, aborted,
 //!    step cap, no output at all), or that it never ended.
-//! 4. **Nothing**: `unknown`, with code `agent.terminated_unknown`.
+//! 5. **Nothing**: `unknown`, with code `agent.terminated_unknown`.
 //!
 //! Whatever is used is recorded in [`RunFailure::evidence`], and there is
 //! always a [`RunFailure::code`].
@@ -68,6 +72,7 @@ use cosmos_llm::failure::{classify_error, classify_text, ErrorPatternTable, Fail
 use cosmos_llm::CosmosError;
 use serde::{Deserialize, Serialize};
 
+use crate::completion::DeliverableCheck;
 use crate::events::{AgentEvent, TurnStop};
 
 /// Version of the [`RunFailure`] envelope.
@@ -138,6 +143,8 @@ pub enum FailureMechanism {
     UserAbort,
     /// A step cap or budget stopped the run.
     LimitReached,
+    /// The run finished without producing its declared output.
+    DeliverableMissing,
     /// Unknown.
     Unknown,
 }
@@ -445,6 +452,15 @@ fn profile(category: FailureCategory, stage: FailureStage) -> Profile {
             A::Rephrase,
             false,
         ),
+        // The model said it was done and the file is not there: the request
+        // (prompt, tools, contract) needs fixing, not a blind retry.
+        C::OutputContract => p(
+            M::DeliverableMissing,
+            D::ClientProduct,
+            O::Integrator,
+            A::FixRequest,
+            false,
+        ),
         C::Cancelled => p(M::Cancelled, D::ClientProduct, O::Nobody, A::None, false),
         C::Aborted => p(M::UserAbort, D::PolicyAdmission, O::Nobody, A::None, false),
         C::LimitReached => p(
@@ -508,6 +524,7 @@ struct Shape<'a> {
     final_turn_output: bool,
     last_error: Option<(&'a str, bool)>,
     last_tool_failed: bool,
+    deliverable: Option<&'a DeliverableCheck>,
 }
 
 fn shape(attempt: &[AgentEvent]) -> Shape<'_> {
@@ -520,6 +537,7 @@ fn shape(attempt: &[AgentEvent]) -> Shape<'_> {
     let mut last_was_tool_result = false;
     let mut last_tool_failed = false;
     let mut last_error = None;
+    let mut deliverable = None;
     for event in attempt {
         match event {
             AgentEvent::ToolCallReady { call_id, .. } => {
@@ -533,6 +551,7 @@ fn shape(attempt: &[AgentEvent]) -> Shape<'_> {
             AgentEvent::Error { message, retryable } => {
                 last_error = Some((message.as_str(), *retryable));
             }
+            AgentEvent::RunVerdict { verdict } => deliverable = verdict.deliverable.as_ref(),
             e if is_model_output(e) => last_was_tool_result = false,
             _ => {}
         }
@@ -566,6 +585,7 @@ fn shape(attempt: &[AgentEvent]) -> Shape<'_> {
         final_turn_output,
         last_error,
         last_tool_failed,
+        deliverable,
     }
 }
 
@@ -667,6 +687,17 @@ pub fn classify_run(events: &[AgentEvent], error: Option<&CosmosError>) -> RunFa
                 level: EvidenceLevel::LifecycleSignal,
                 retryable: Some(retryable),
             },
+        }
+    } else if let Some(check) = shape.deliverable.filter(|d| d.failed()) {
+        Finding {
+            category: FailureCategory::OutputContract,
+            code: format!("contract.{}", check.status_name()),
+            detail: check
+                .detail
+                .clone()
+                .unwrap_or_else(|| format!("the run did not deliver {}", check.path)),
+            level: EvidenceLevel::LifecycleSignal,
+            retryable: Some(false),
         }
     } else {
         lifecycle(&shape)

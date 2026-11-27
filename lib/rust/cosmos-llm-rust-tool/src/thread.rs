@@ -467,6 +467,13 @@ impl Thread {
             ledger: UsageLedger::new(),
             timeline: crate::timeline::RunTimeline::new(),
             messages: self.history.clone(),
+            finish_reason: None,
+            verdict: crate::completion::RunVerdict::new(
+                crate::completion::Completion::NoSignal {
+                    stop: StopReason::Finished,
+                },
+                None,
+            ),
         });
         ledger.close(total);
         outcome.usage = total;

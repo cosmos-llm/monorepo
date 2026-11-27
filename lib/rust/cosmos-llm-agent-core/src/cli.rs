@@ -12,7 +12,8 @@
 //! ```
 //!
 //! Exit codes: `0` finished, `1` error, `2` stopped by `--max-turns` or
-//! `--max-cost`, `130` interrupted. Use [`exec_main_from`] to pass the
+//! `--max-cost`, `3` finished but cut off for length or failing its output
+//! contract, `130` interrupted. Use [`exec_main_from`] to pass the
 //! arguments after the subcommand yourself.
 
 use std::ffi::OsString;
@@ -37,7 +38,8 @@ use crate::{
 Nothing can be asked in this mode: a call the policy would ask about is denied,
 with a reason the model sees, and the run goes on.
 
-Exit codes: 0 finished, 1 error, 2 stopped by --max-turns or --max-cost, 130 interrupted.
+Exit codes: 0 finished, 1 error, 2 stopped by --max-turns or --max-cost, 3 finished but
+cut off for length or failing its output contract (see --allow-incomplete), 130 interrupted.
 
 Examples:
   exec 'fix the failing test' --mode auto-edit
@@ -76,6 +78,10 @@ pub struct ExecArgs {
     /// Do not write a session log.
     #[arg(long)]
     pub ephemeral: bool,
+    /// Exit 0 even when the reply was cut off for length or the output
+    /// contract failed (exit code 3 otherwise).
+    #[arg(long)]
+    pub allow_incomplete: bool,
 }
 
 fn parse_mode(s: &str) -> Result<ApprovalMode, String> {
@@ -212,6 +218,7 @@ async fn run(args: ExecArgs) -> Result<u8, String> {
     }
     let mut opts = ExecOptions::new(args.output);
     opts.max_cost = args.max_cost;
+    opts.allow_incomplete = args.allow_incomplete;
     let stdout = std::io::stdout();
     let stderr = std::io::stderr();
     let result = run_exec(

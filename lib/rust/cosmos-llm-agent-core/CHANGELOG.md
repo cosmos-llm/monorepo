@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `exec` exits `3` (`ExecStop::Incomplete`) when the model finished but its
+  reply was cut off for length or the output contract failed, and
+  `ExecResult` carries the run's `verdict`. `--allow-incomplete`
+  (`ExecOptions::allow_incomplete`) exits `0` instead.
+
 - `exec` reports a run the role guard stopped (`StopReason::OutputRejected`)
   as an error with its own message.
 

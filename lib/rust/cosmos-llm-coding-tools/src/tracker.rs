@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
+use cosmos_llm_tool::contract::{DeliverableCheck, OutputContract, RunWrites};
 use cosmos_llm_tool::fs::{FsMeta, ToolFs};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -273,6 +274,47 @@ impl FileTracker {
         &self.turns
     }
 
+    /// The files written in turns `since` and later, in the order first
+    /// touched: what a run that began at turn `since` wrote, for checking
+    /// its [`OutputContract`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use std::path::Path;
+    /// use cosmos_llm_coding_tools::tracker::FileTracker;
+    /// use cosmos_llm_tool::fs::{ToolFs, VfsFs};
+    ///
+    /// let fs = VfsFs::empty();
+    /// let mut t = FileTracker::new();
+    /// let turn = t.begin_turn();
+    /// fs.write(Path::new("a.md"), b"x").unwrap();
+    /// t.record_write(&fs, turn, Path::new("/a.md"), None, Some(b"x"));
+    /// assert_eq!(t.run_writes(turn).paths, vec!["/a.md"]);
+    /// assert!(t.run_writes(turn + 1).paths.is_empty());
+    /// ```
+    pub fn run_writes(&self, since: u32) -> RunWrites {
+        let mut writes = RunWrites::default();
+        for changes in self.turns.iter().filter(|t| t.turn >= since) {
+            for f in &changes.files {
+                writes.add(f.path.clone());
+            }
+        }
+        writes
+    }
+
+    /// Checks `contract` against what turns `since` and later wrote.
+    /// `succeeded` is whether the run itself finished.
+    pub fn check_output_contract(
+        &self,
+        contract: &OutputContract,
+        succeeded: bool,
+        fs: &dyn ToolFs,
+        since: u32,
+    ) -> DeliverableCheck {
+        contract.check(succeeded, fs, &self.run_writes(since))
+    }
+
     /// Saved content for a blob id from [`TurnFile::before`].
     pub fn blob(&self, id: &str) -> Option<&[u8]> {
         self.blobs.get(id).map(Vec::as_slice)
@@ -446,6 +488,31 @@ mod tests {
         let d = t.turn_diff(&fs, 1);
         assert_eq!(d.len(), 1);
         assert_eq!((d[0].added, d[0].removed), (1, 1));
+    }
+
+    #[test]
+    fn a_file_from_before_the_run_is_not_touched() {
+        use cosmos_llm_tool::contract::DeliverableStatus;
+
+        let fs = VfsFs::empty();
+        let contract = OutputContract::new("out/report.md")
+            .media_type("text/markdown")
+            .written_this_run();
+        let mut t = FileTracker::new();
+        // An earlier run wrote the report.
+        t.begin_turn();
+        agent_write(&mut t, &fs, "/out/report.md", b"# v1");
+
+        // This run writes something else.
+        let since = t.begin_turn();
+        agent_write(&mut t, &fs, "/notes.md", b"n");
+        let check = t.check_output_contract(&contract, true, &fs, since);
+        assert_eq!(check.status, DeliverableStatus::EntryNotTouched);
+
+        agent_write(&mut t, &fs, "/out/report.md", b"# v2");
+        assert!(t
+            .check_output_contract(&contract, true, &fs, since)
+            .is_valid());
     }
 
     #[test]

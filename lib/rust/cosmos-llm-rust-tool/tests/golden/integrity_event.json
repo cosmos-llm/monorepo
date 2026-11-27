@@ -12,5 +12,28 @@
     "stop": {
       "type": "output_rejected"
     }
+  },
+  {
+    "type": "marker",
+    "marker": {
+      "name": "cosmos-done",
+      "attrs": {
+        "status": "ok"
+      },
+      "authenticated": true,
+      "offset": 9
+    }
+  },
+  {
+    "type": "run_verdict",
+    "verdict": {
+      "completion": {
+        "type": "done_authenticated"
+      },
+      "deliverable": {
+        "status": "valid",
+        "path": "out/report.md"
+      }
+    }
   }
 ]

@@ -8,4 +8,20 @@
     :turn 1
     :type "turn_finished"
   }
+  {
+    :marker {
+      :attrs {:status "ok"}
+      :authenticated true
+      :name "cosmos-done"
+      :offset 9
+    }
+    :type "marker"
+  }
+  {
+    :type "run_verdict"
+    :verdict {
+      :completion {:type "done_authenticated"}
+      :deliverable {:path "out/report.md" :status "valid"}
+    }
+  }
 ]

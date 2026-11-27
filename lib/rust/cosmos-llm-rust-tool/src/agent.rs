@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use cosmos_llm::{
     apply_default_cache_breakpoints, filter_stream, CancellationToken, Client, CompletionRequest,
-    CompletionResponse, CompletionStream, ContentBlock, CosmosError, Message, Role,
-    StreamAccumulator, StreamChunk, StreamFilter, ThinkingDelta, ToolCall, ToolCallDelta,
+    CompletionResponse, CompletionStream, ContentBlock, CosmosError, Marker, MarkerProtocol,
+    Message, Role, StreamAccumulator, StreamChunk, StreamFilter, ThinkingDelta, ToolCall,
+    ToolCallDelta,
 };
 use cosmos_llm::{CostStatus, UnpricedReason, Usage};
 use futures_util::future::BoxFuture;
@@ -16,8 +17,12 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::approval::{ApprovalRequest, ApprovalScope, Approver, Decision};
+use crate::completion::{
+    target_path, Completion, CompletionEvidence, OutputContract, RunVerdict, RunWrites,
+};
 use crate::context::{ProgressSink, ToolContext};
 use crate::events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
+use crate::fs::ToolFs;
 use crate::ledger::UsageLedger;
 use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
 use crate::output_limit::{OutputLimit, SpillStore};
@@ -357,6 +362,11 @@ pub struct RunOutcome {
     pub timeline: RunTimeline,
     /// The full message history, for inspection or replay.
     pub messages: Vec<Message>,
+    /// The final response's finish reason (`stop`, `max_tokens`, ...).
+    pub finish_reason: Option<String>,
+    /// Whether the work finished, and whether the output contract was met.
+    /// See [`crate::completion`]. Also sent as [`AgentEvent::RunVerdict`].
+    pub verdict: RunVerdict,
 }
 
 /// An event emitted as a run proceeds.
@@ -572,6 +582,8 @@ pub struct AgentLoop {
     cancel_grace: Duration,
     loop_policy: LoopPolicy,
     role_guard: RoleGuard,
+    done_marker: Option<MarkerProtocol>,
+    output_contract: Option<(OutputContract, Arc<dyn ToolFs>)>,
 }
 
 /// Which dialect the tool schemas are rendered in.
@@ -618,6 +630,8 @@ impl AgentLoop {
             cancel_grace: Duration::from_secs(2),
             loop_policy: LoopPolicy::default(),
             role_guard: RoleGuard::default(),
+            done_marker: None,
+            output_contract: None,
         }
     }
 
@@ -784,6 +798,35 @@ impl AgentLoop {
         self
     }
 
+    /// Asks the model to signal completion with a nonce-keyed marker.
+    ///
+    /// The protocol's [`prompt_section`](MarkerProtocol::prompt_section) is
+    /// appended to the system prompt of every request. Markers are stripped
+    /// from the text and sent as [`AgentEvent::Marker`], and the run's
+    /// [`Completion`] is `done_authenticated` only when the final turn
+    /// carries an authenticated one (outside a code fence, followed by
+    /// text); without it a finished run is `no_signal`. Mint a fresh
+    /// protocol ([`MarkerProtocol::done`]) per loop, so the key is not one a
+    /// document could have quoted.
+    #[must_use]
+    pub fn with_done_marker(mut self, protocol: MarkerProtocol) -> Self {
+        self.done_marker = Some(protocol);
+        self
+    }
+
+    /// Declares a file the run must produce, checked in `fs` when the run
+    /// ends; the result is [`RunVerdict::deliverable`].
+    ///
+    /// The run's writes are the successful calls to tools that write (by
+    /// their effect or `destructive` hint) whose input names a `file_path`
+    /// or `path`. A host with a file tracker can check the contract itself
+    /// instead, from the tracker's record.
+    #[must_use]
+    pub fn with_output_contract(mut self, contract: OutputContract, fs: Arc<dyn ToolFs>) -> Self {
+        self.output_contract = Some((contract, fs));
+        self
+    }
+
     /// The role-marker policy each run uses.
     pub fn role_guard(&self) -> RoleGuard {
         self.role_guard
@@ -906,6 +949,10 @@ impl AgentLoop {
         let mut steps_taken = 0;
         let mut reason = StopReason::Finished;
         let mut guard = LoopGuard::new(self.loop_policy);
+        let mut finish_reason = None;
+        let mut final_text = String::new();
+        let mut markers: Vec<Marker> = Vec::new();
+        let mut writes = RunWrites::default();
         set_status(handles, ThreadStatus::Running);
 
         while steps_taken < self.max_steps {
@@ -926,6 +973,9 @@ impl AgentLoop {
                 }
             }
             messages.extend(history.iter().cloned());
+            if let Some(protocol) = &self.done_marker {
+                add_to_system(&mut messages, &protocol.prompt_section());
+            }
             if cfg!(debug_assertions) {
                 if let Err(err) = validate_history(&messages) {
                     panic!("invalid history before request: {err}");
@@ -939,7 +989,8 @@ impl AgentLoop {
             }
             apply_default_cache_breakpoints(&mut req);
 
-            let acc = match self.stream_turn(client, &req, handles).await {
+            markers.clear();
+            let acc = match self.stream_turn(client, &req, handles, &mut markers).await {
                 Ok(StreamEnd::Done(acc)) => acc,
                 Ok(StreamEnd::Cancelled(acc)) => {
                     // Keep what the user already saw. A half-streamed tool
@@ -954,6 +1005,7 @@ impl AgentLoop {
                 Ok(StreamEnd::Rejected(acc)) => {
                     // The text before the marker was shown and is kept; tool
                     // calls from a rejected response are not run.
+                    final_text = acc.text().to_owned();
                     if !acc.text().trim().is_empty() {
                         text = acc.text().to_owned();
                         history.push(Message::assistant(acc.text()));
@@ -986,6 +1038,11 @@ impl AgentLoop {
             };
 
             let response = acc.into_response();
+            finish_reason = response
+                .choices
+                .first()
+                .and_then(|c| c.finish_reason.clone());
+            final_text = response.text();
             let turn_usage = turn_usage(&response, turn);
             ledger.record(response.id.clone(), turn, response.usage.clone());
             usage.add(&turn_usage);
@@ -1044,6 +1101,7 @@ impl AgentLoop {
             }
 
             let (outcomes, flow) = self.run_tools(&calls, handles).await;
+            self.note_writes(&mut writes, &calls, &outcomes);
             for (call, outcome) in calls.iter().zip(&outcomes) {
                 self.emit_legacy(LoopEvent::Tool {
                     name: &call.name,
@@ -1122,6 +1180,24 @@ impl AgentLoop {
 
         set_status(handles, ThreadStatus::Idle);
         ledger.close(usage);
+        let mut evidence = CompletionEvidence::new(reason);
+        evidence.finish_reason = finish_reason.clone();
+        evidence.final_text = final_text;
+        evidence.markers = markers;
+        evidence.done_marker = self.done_marker.as_ref().map(|p| p.name.clone());
+        let verdict = RunVerdict::new(
+            Completion::assess(&evidence),
+            self.output_contract.as_ref().map(|(contract, fs)| {
+                contract.check(reason == StopReason::Finished, fs.as_ref(), &writes)
+            }),
+        );
+        emit(
+            handles,
+            AgentEvent::RunVerdict {
+                verdict: verdict.clone(),
+            },
+        )
+        .await;
         let timeline = finish_timeline(&recorder);
         emit(
             handles,
@@ -1138,7 +1214,28 @@ impl AgentLoop {
             ledger,
             timeline,
             messages: history.clone(),
+            finish_reason,
+            verdict,
         })
+    }
+
+    /// Records the paths that successful writing calls named.
+    fn note_writes(&self, writes: &mut RunWrites, calls: &[ToolCall], outcomes: &[ToolOutcome]) {
+        if self.output_contract.is_none() {
+            return;
+        }
+        for (call, outcome) in calls.iter().zip(outcomes) {
+            let Some(tool) = self.registry.get(&call.name) else {
+                continue;
+            };
+            let writes_file = tool.call_effect(&call.input) == ToolEffect::Mutating
+                || tool.call_hints(&call.input).destructive;
+            if writes_file && !outcome.failed() {
+                if let Some(path) = target_path(&call.input) {
+                    writes.add(path);
+                }
+            }
+        }
     }
 
     /// Feeds one turn's outcomes to the guard. Returns the warnings and the
@@ -1189,6 +1286,7 @@ impl AgentLoop {
         client: &dyn Completer,
         req: &CompletionRequest,
         handles: &RunHandles,
+        markers: &mut Vec<Marker>,
     ) -> Result<StreamEnd, CosmosError> {
         let mut acc = StreamAccumulator::new();
         let cancel = &handles.cancel;
@@ -1267,6 +1365,16 @@ impl AgentLoop {
                     .await;
                 }
             }
+            for marker in &chunk.markers {
+                markers.push(marker.clone());
+                emit(
+                    handles,
+                    AgentEvent::Marker {
+                        marker: marker.clone(),
+                    },
+                )
+                .await;
+            }
             acc.push(&chunk);
             if let Some(warning) = warning {
                 emit(handles, AgentEvent::StreamWarning { warning }).await;
@@ -1280,6 +1388,9 @@ impl AgentLoop {
     /// The filters each response's text goes through.
     fn stream_filter(&self) -> Option<StreamFilter> {
         let mut filter = StreamFilter::new();
+        if let Some(protocol) = &self.done_marker {
+            filter = filter.with_markers(protocol);
+        }
         if self.role_guard != RoleGuard::Off {
             filter = filter.with_role_guard();
         }
@@ -1584,6 +1695,19 @@ impl AgentLoop {
         if let Some(callback) = &self.on_event {
             callback(event);
         }
+    }
+}
+
+/// Appends `section` to the request's system prompt, adding one when there
+/// is none. Only the request copy changes, never the history.
+fn add_to_system(messages: &mut Vec<Message>, section: &str) {
+    match messages.first_mut() {
+        Some(first) if first.role == Role::System => {
+            first
+                .content
+                .push(ContentBlock::text(format!("\n\n{section}")));
+        }
+        _ => messages.insert(0, Message::system(section)),
     }
 }
 
@@ -2433,6 +2557,140 @@ mod tests {
         let (outcome, _) = run_collecting(&agent, &client).await;
         assert_eq!(outcome.reason, StopReason::Finished);
         assert_eq!(outcome.text, "a\n## user\nb");
+    }
+
+    fn with_finish(mut response: CompletionResponse, reason: &str) -> CompletionResponse {
+        response.choices[0].finish_reason = Some(reason.to_owned());
+        response
+    }
+
+    #[tokio::test]
+    async fn a_length_stop_is_truncated_even_when_the_text_looks_complete() {
+        let client = ScriptedClient::new(vec![with_finish(
+            reply("All done. Everything works."),
+            "max_tokens",
+        )]);
+        let agent = AgentLoop::new(echo_registry()).with_model("m");
+        let (outcome, events) = run_collecting(&agent, &client).await;
+        assert_eq!(outcome.reason, StopReason::Finished);
+        assert_eq!(outcome.finish_reason.as_deref(), Some("max_tokens"));
+        assert_eq!(
+            outcome.verdict.completion,
+            Completion::Truncated {
+                finish_reason: "max_tokens".into()
+            }
+        );
+        assert!(events.iter().any(|e| matches!(
+            e,
+            AgentEvent::RunVerdict { verdict } if *verdict == outcome.verdict
+        )));
+    }
+
+    #[tokio::test]
+    async fn the_done_marker_is_requested_stripped_and_authenticated() {
+        let protocol = MarkerProtocol::done().with_nonce("n1");
+        let client = ScriptedClient::new(vec![reply(
+            "Fixed.\n<cosmos-done key=\"n1\"/>\nSummary: one bug.",
+        )]);
+        let agent = AgentLoop::new(echo_registry())
+            .with_model("m")
+            .with_system("Be brief.")
+            .with_done_marker(protocol.clone());
+        let (outcome, events) = run_collecting(&agent, &client).await;
+
+        let sent = &client.requests.lock().unwrap()[0];
+        assert_eq!(sent.messages[0].role, Role::System);
+        assert!(sent.messages[0].text().starts_with("Be brief."));
+        assert!(sent.messages[0].text().contains(&protocol.tag()));
+
+        assert_eq!(outcome.text, "Fixed.\n\nSummary: one bug.");
+        assert_eq!(outcome.verdict.completion, Completion::DoneAuthenticated);
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Marker { marker } if marker.authenticated)));
+        assert!(!outcome.messages.iter().any(|m| m.text().contains("n1")));
+    }
+
+    #[tokio::test]
+    async fn a_marker_with_a_stale_key_or_in_a_fence_is_no_signal() {
+        for text in [
+            "Done.<cosmos-done key=\"old\"/> Bye.",
+            "Like this:\n```\n<cosmos-done key=\"n1\"/>\n```\nBye.",
+        ] {
+            let client = ScriptedClient::new(vec![reply(text)]);
+            let agent = AgentLoop::new(echo_registry())
+                .with_model("m")
+                .with_done_marker(MarkerProtocol::done().with_nonce("n1"));
+            let (outcome, _) = run_collecting(&agent, &client).await;
+            assert_eq!(
+                outcome.verdict.completion,
+                Completion::NoSignal {
+                    stop: StopReason::Finished
+                },
+                "{text}"
+            );
+        }
+    }
+
+    fn writer_registry(fs: Arc<crate::fs::VfsFs>) -> Registry {
+        let mut registry = Registry::new();
+        registry.register(
+            ToolDefinition::new("write")
+                .param("file_path", ParameterType::String, true, "path")
+                .destructive(true)
+                .handler(move |p| {
+                    let path = p["file_path"].as_str().unwrap_or_default();
+                    fs.write(std::path::Path::new(path), b"# report")
+                        .map_err(|e| e.to_string())?;
+                    Ok(json!("wrote"))
+                }),
+        );
+        registry
+    }
+
+    #[tokio::test]
+    async fn an_output_contract_needs_a_write_this_run() {
+        use crate::completion::DeliverableStatus;
+        use crate::fs::ToolFs;
+
+        let fs = Arc::new(crate::fs::VfsFs::empty());
+        fs.write(std::path::Path::new("report.md"), b"stale")
+            .unwrap();
+        let contract = OutputContract::new("report.md")
+            .media_type("text/markdown")
+            .written_this_run();
+
+        // The file is left over from before; the model never writes it.
+        let client = ScriptedClient::new(vec![reply("Done.")]);
+        let agent = AgentLoop::new(writer_registry(Arc::clone(&fs)))
+            .with_model("m")
+            .with_output_contract(contract.clone(), fs.clone());
+        let (outcome, events) = run_collecting(&agent, &client).await;
+        let check = outcome.verdict.deliverable.clone().unwrap();
+        assert_eq!(check.status, DeliverableStatus::EntryNotTouched);
+        let failure = crate::classify_run(&events, None);
+        assert_eq!(
+            failure.category,
+            cosmos_llm::FailureCategory::OutputContract
+        );
+        assert_eq!(failure.code, "contract.entry_not_touched");
+        assert_eq!(failure.domain, crate::failure::FailureDomain::ClientProduct);
+        assert!(!failure.retryable);
+
+        // This time it does.
+        let client = ScriptedClient::new(vec![
+            calls(
+                "",
+                vec![call("w", "write", json!({"file_path": "report.md"}))],
+            ),
+            reply("Done."),
+        ]);
+        let agent = AgentLoop::new(writer_registry(Arc::clone(&fs)))
+            .with_model("m")
+            .with_output_contract(contract, fs);
+        let (outcome, _) = run_collecting(&agent, &client).await;
+        assert!(outcome.verdict.deliverable.unwrap().is_valid());
+        assert!(outcome.verdict.completion.is_complete());
     }
 }
 
