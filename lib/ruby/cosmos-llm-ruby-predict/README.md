@@ -62,6 +62,14 @@ adapter = Cosmos::Llm::Predict::Adapters::JsonAdapter.new(native_structured_outp
 Cosmos::Llm::Predict::Predict.new(Summarize, adapter: adapter)
 ```
 
+The schema goes out as `response_format`, and the client lowers it for each
+provider: OpenAI-compatible APIs get it as it is, Anthropic as
+`output_config.format`, Gemini as `responseSchema`. When the client says its
+provider has no structured output (`client.structured_output?` is false, as for
+Cohere), the schema is left out and the call relies on the format instructions
+and parse retries. The prompt describes the format either way, and parse
+retries still run. `strict` is set only when every output field is required.
+
 Extraction tolerates fenced code blocks and surrounding prose, since models add
 both regardless of instructions.
 

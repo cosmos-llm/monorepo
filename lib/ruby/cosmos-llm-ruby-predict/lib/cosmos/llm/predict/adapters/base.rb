@@ -57,8 +57,10 @@ module Cosmos
           # instance) override this to declare them.
           #
           # @param _signature [Class] the signature being satisfied
+          # @param _options [Hash] +client:+, the client the request goes to,
+          #   so an adapter can leave out what that client cannot send
           # @return [Hash] parameters merged into the completion request
-          def request_params(_signature)
+          def request_params(_signature, **_options)
             {}
           end
 

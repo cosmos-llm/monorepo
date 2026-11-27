@@ -207,9 +207,21 @@ module Cosmos
           request = { messages: messages, max_tokens: settings.max_tokens }
           request[:model] = settings.model if settings.model
           request[:temperature] = settings.temperature unless settings.temperature.nil?
-          request.merge!(adapter.request_params(@signature))
+          request.merge!(adapter_params)
           request.merge!(@params)
           request
+        end
+
+        # The adapter's request parameters. The client is passed to an
+        # adapter whose +request_params+ takes +client:+, so native structured
+        # output is only asked of a client that has it.
+        #
+        # @return [Hash]
+        def adapter_params
+          takes_client = adapter.method(:request_params).parameters.any? do |kind, name|
+            name == :client || kind == :keyrest
+          end
+          takes_client ? adapter.request_params(@signature, client: client) : adapter.request_params(@signature)
         end
 
         # Strips non-serializable values so the request can key a cache entry.

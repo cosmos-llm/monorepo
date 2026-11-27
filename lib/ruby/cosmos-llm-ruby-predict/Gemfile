@@ -11,6 +11,8 @@ gem 'rake', '~> 13.0'
 
 gem 'rubocop', '~> 1.21'
 
+gem 'webmock', '~> 3.24'
+
 # For local development
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
 gem 'cosmos-llm-signature', path: '../cosmos-llm-ruby-signature'
