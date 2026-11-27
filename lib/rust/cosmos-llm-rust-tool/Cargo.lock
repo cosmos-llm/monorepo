@@ -92,6 +92,7 @@ dependencies = [
  "async-stream",
  "base64",
  "futures-util",
+ "regex",
  "reqwest",
  "retry-policy",
  "serde",

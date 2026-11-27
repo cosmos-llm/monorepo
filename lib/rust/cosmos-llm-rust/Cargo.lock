@@ -112,6 +112,7 @@ dependencies = [
  "base64",
  "futures-util",
  "mockito",
+ "regex",
  "reqwest",
  "retry-policy",
  "serde",

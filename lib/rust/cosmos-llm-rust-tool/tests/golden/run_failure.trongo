@@ -1,0 +1,15 @@
+{
+  :category "timeout"
+  :classifier_version "1.1"
+  :code "cosmos.timeout"
+  :detail "anthropic request timed out after 120s"
+  :domain "cross_boundary"
+  :evidence {:attempt 2 :attempt_start 2 :error_variant "timeout" :turn 2}
+  :evidence_level "structured_code"
+  :mechanism "post_tool_resume_timeout"
+  :repair_owner "nobody"
+  :retryable true
+  :stage "post_tool_resume"
+  :user_action "retry"
+  :v 1
+}

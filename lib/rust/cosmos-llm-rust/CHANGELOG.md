@@ -34,6 +34,15 @@
   for GLM, `low`/`high` otherwise);
   `with_zero_data_retention` sends `Isoquant-ZDR: required`.
 
+- `failure` module: `FailureCategory`, one `snake_case` value per actionable
+  `CosmosError` variant plus run-level ones (`empty_output`, `tool_error`,
+  ...). `CosmosError::failure_category`, `variant_name` and `http_status`.
+  The provider error pattern table, `data/provider_error_patterns.json`
+  (with a generated `.trongo` view), is shared with the Ruby gem: ordered
+  rules with real provider messages as fixtures, including Chinese-language
+  ones. `PatternMatcher` / `classify_text` run it; `classify_error` uses the
+  variant when it is specific and refines generic ones from the text.
+
 - Content blocks: `ContentBlock` (`Text`, `Image`, `Thinking`,
   `RedactedThinking`, `ToolUse`, `ToolResult`), `ImageSource`, `Role`,
   `Message::user_blocks` / `assistant_blocks` / `tool_result_blocks` /

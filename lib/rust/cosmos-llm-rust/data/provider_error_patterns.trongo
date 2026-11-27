@@ -1,0 +1,102 @@
+{
+  :description "Provider error text -> failure category. Shared by the Rust and Ruby clients. Rules are tried in order and the first match wins, so order is priority. A rule matches when any `patterns` entry matches and no `unless` entry does. Patterns are regular expressions matched case-insensitively anywhere in the message; keep to the subset Rust `regex` and Ruby Onigmo agree on (no lookaround, no backreferences, no inline flags). Every `examples` entry must classify to the rule's category through the whole table, and no `counter_examples` entry may. Bump `version` whenever a rule changes."
+  :rules [
+    {
+      :category "context_length"
+      :counter_examples ["context: loading project files"]
+      :examples ["This model's maximum context length is 128000 tokens. However, your messages resulted in 131072 tokens. Please reduce the length of the messages." "prompt is too long: 208310 tokens > 200000 maximum" "input length and `max_tokens` exceed context limit: 197000 + 8192 > 200000, decrease input length or `max_tokens` and try again" "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)." "n_keep >= n_ctx, please increase the context size" "prefill context too large" "the request exceeds the available context size, try increasing it" "Prompt contains 40000 tokens and 0 draft tokens, too large for model with 32768 maximum context length" "Input is too long for requested model." "Range of input length should be [1, 30720]" "Invalid request: Your request exceeded model token limit: 8192" "请求的上下文长度超过模型限制，请缩短输入后重试" "输入内容超过最大长度限制"]
+      :id "context_length"
+      :patterns ["maximum context length" "context_length_exceeded" "prompt is too long" "input length and .?max_tokens.? exceed context limit" "exceeds the maximum number of tokens allowed" "n_keep\\s*>=\\s*n_ctx" "prefill context too large" "exceeds? (the )?(available |model.s )?context (size|window|length)" "context (window|length|size) (exceeded|is too small|overflow)" "reduce the length of the messages" "input is too long for requested model" "too large for model with \\d+ maximum context" "range of input length should be" "exceeded model token limit" "上下文.{0,8}(超出|超过|过长)" "(超出|超过).{0,8}(上下文|最大长度|长度限制|token ?限制)"]
+      :unless []
+    }
+    {
+      :category "model_not_found"
+      :counter_examples ["loading model weights"]
+      :examples ["The model `gpt-9` does not exist or you do not have access to it." "models/gemini-9.0-pro is not found for API version v1beta, or is not supported for generateContent." "No endpoints found for meta-llama/llama-9-405b." "acme/frontier-x is not a valid model ID" "model: claude-2.0 has been deprecated" "The model `llama3-70b-8192` has been decommissioned and is no longer supported." "当前分组 default 下对于模型 gpt-5 无可用渠道" "模型 qwen-ultra 不存在"]
+      :id "model_not_found"
+      :patterns ["model_not_found" "the model .{1,80} does not exist" "models?/\\S+ is not found" "model\\b.{0,80}(not found|is not supported|is not available|has been deprecated|decommissioned)" "no endpoints found for" "is not a valid model id" "unknown model" "invalid model" "no such model" "模型.{0,40}(不存在|不可用|无可用渠道)" "无可用渠道"]
+      :unless ["maximum context length"]
+    }
+    {
+      :category "content_filtered"
+      :counter_examples ["filtered 3 results from the content index"]
+      :examples ["The response was filtered due to the prompt triggering Azure OpenAI's content management policy." "Your request was rejected as a result of our safety system. content_policy_violation" "Response blocked due to safety settings (finishReason: SAFETY)" "Input data may contain inappropriate content." "输入内容可能包含敏感内容，请修改后重试"]
+      :id "content_filtered"
+      :patterns ["content_filter" "content filtered" "content management policy" "content_policy_violation" "responsible ai polic" "blocked (due to|by) safety" "finish_?reason.{0,4}safety" "data_inspection_failed" "inappropriate content" "内容.{0,4}(安全|审核|违规)" "敏感(内容|词)"]
+      :unless []
+    }
+    {
+      :category "invalid_request"
+      :counter_examples ["API key not valid. Please pass a valid API key. (INVALID_ARGUMENT)"]
+      :examples ["Unrecognized request argument supplied: reasoning_budget" "Invalid value for 'temperature': expected a number between 0 and 2." "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." "messages.1.content.0.tool_use.input: Input should be a valid dictionary; Extra inputs are not permitted" "Invalid JSON payload received. Unknown name \"tool_choice\": Cannot find field. (INVALID_ARGUMENT)" "Missing required parameter: 'messages[1].tool_call_id'." "请求参数错误：messages 不能为空"]
+      :id "invalid_request"
+      :patterns ["\\bbad request\\b" "invalid_request_error" "invalid (request|parameter|argument|value|schema|json|type for)" "invalid_argument" "unrecognized request argument" "unsupported (parameter|value)" "missing required (parameter|field|property)" "extra inputs are not permitted" "is not of type" "请求参数(错误|无效)" "参数(错误|无效|不合法)"]
+      :unless ["api[ _-]?key"]
+    }
+    {
+      :category "authentication"
+      :counter_examples ["checking authorization header format"]
+      :examples ["Incorrect API key provided: sk-proj-****abcd. You can find your API key at https://platform.openai.com/account/api-keys." "invalid x-api-key" "API key not valid. Please pass a valid API key. (INVALID_ARGUMENT)" "No auth credentials found" "401 Unauthorized" "OAuth token has expired. Please obtain a new token or refresh your existing token." "无效的令牌 (request id: 20241127123456)" "鉴权失败，请检查 API Key"]
+      :id "authentication"
+      :patterns ["invalid (x-)?api[ _-]?key" "incorrect api key" "api key not valid" "api[ _-]?key (is )?(missing|required|expired|revoked|disabled|invalid)" "authentication_error" "permission_error" "invalid authentication" "authentication (failed|error|required)" "no auth credentials found" "\\bunauthorized\\b" "oauth token (has )?expired" "status( code)?:? 40[13]\\b" "api ?key.{0,4}(无效|错误|不正确)" "(身份验证|认证|鉴权)失败" "无效的令牌"]
+      :unless []
+    }
+    {
+      :category "insufficient_quota"
+      :counter_examples ["checking quota" "checking quota before submitting the batch" "Quota exceeded for quota metric 'Generate Content API requests per minute' and limit 'GenerateContent request limit per minute for a region' of service 'generativelanguage.googleapis.com'"]
+      :examples ["You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors." "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." "Insufficient credits. Add more using https://openrouter.ai/credits" "Insufficient Balance" "Arrearage: Access denied, please make sure your account is in good standing." "该令牌额度已用尽" "账户余额不足，请充值后再试"]
+      :id "insufficient_quota"
+      :patterns ["insufficient_quota" "billing_hard_limit_reached" "exceeded your current quota" "quota (has been |was )?(exceeded|exhausted)" "out of (credits|quota)" "credit balance is too low" "insufficient (credits|balance|funds|account balance)" "payment required" "arrearage" "余额不足" "欠费" "(配额|额度)(已)?(用尽|不足|耗尽)"]
+      :unless ["per (minute|second)" "requests per" "tokens per min" "rate[ _-]?limit" "\\b(rpm|tpm)\\b" "retry in \\d"]
+    }
+    {
+      :category "rate_limit"
+      :counter_examples ["checking quota"]
+      :examples ["Rate limit reached for gpt-4o in organization org-abc on tokens per min (TPM): Limit 30000, Used 29000, Requested 2000. Please try again in 2s." "Number of request tokens has exceeded your per-minute rate limit (https://docs.anthropic.com/en/api/rate-limits); see the response headers for current usage." "Resource has been exhausted (e.g. check quota)." "Quota exceeded for quota metric 'Generate Content API requests per minute' and limit 'GenerateContent request limit per minute for a region' of service 'generativelanguage.googleapis.com'" "You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 15. Please retry in 39.2s." "429 Too Many Requests" "请求过于频繁，请稍后再试"]
+      :id "rate_limit"
+      :patterns ["rate[ _-]?limit" "too many requests" "resource_exhausted" "resource has been exhausted" "quota exceeded for quota metric" "(requests|tokens) per (minute|min|second|day)" "\\b(rpm|tpm)\\b" "throttl" "please retry in \\d" "status( code)?:? 429\\b" "请求(过于|太)频繁" "限流" "速率限制" "并发.{0,4}(超|限)"]
+      :unless []
+    }
+    {
+      :category "server"
+      :counter_examples ["the server returned 3 results"]
+      :examples ["Overloaded" "The server had an error while processing your request. Sorry about that!" "The model is overloaded. Please try again later." "anthropic server error (status 529): Overloaded" "503 Service Unavailable" "upstream connect error or disconnect/reset before headers. reset reason: connection termination" "当前分组上游负载已饱和，请稍后再试" "系统繁忙，请稍后重试"]
+      :id "server"
+      :patterns ["overloaded" "server_error" "internal server error" "server had an error" "server error \\(status 5\\d\\d\\)" "status( code)?:? 5\\d\\d\\b" "service (is )?(temporarily )?unavailable" "temporarily unavailable" "bad gateway" "no healthy upstream" "upstream (connect )?error" "负载已饱和" "服务(暂时)?不可用" "(服务器|系统)(繁忙|错误)"]
+      :unless []
+    }
+    {
+      :category "empty_output"
+      :counter_examples ["emptying the trash"]
+      :examples ["The model returned an empty response." "No content was generated by the model." "provider returned no choices" "模型返回内容为空"]
+      :id "empty_output"
+      :patterns ["empty (response|output|completion|content)" "no (output|content|choices|candidates) (was |were )?(returned|generated|produced)" "returned no (content|output|choices|candidates)" "response (contained|had) no (content|choices|candidates)" "(返回|输出)(内容)?为空"]
+      :unless []
+    }
+    {
+      :category "timeout"
+      :counter_examples ["set the output format"]
+      :examples ["Request timed out." "openai request timed out after 600s" "504 Gateway Timeout" "context deadline exceeded (Client.Timeout exceeded while awaiting headers)" "DEADLINE_EXCEEDED: Deadline expired before operation could complete." "connect ETIMEDOUT 104.18.6.192:443" "请求超时，请稍后重试"]
+      :id "timeout"
+      :patterns ["timed? ?out" "timeout" "deadline[ _]exceeded" "stream (was )?idle" "超时"]
+      :unless []
+    }
+    {
+      :category "network"
+      :counter_examples ["network of experts"]
+      :examples ["error sending request for url (https://api.openai.com/v1/chat/completions): connection closed before message completed" "read ECONNRESET" "dns error: failed to lookup address information: Name or service not known" "网络连接失败"]
+      :id "network"
+      :patterns ["connection (reset|refused|closed|aborted)" "econn(reset|refused|aborted)" "error sending request" "dns error" "failed to lookup address" "broken pipe" "network (error|is unreachable)" "unexpected eof" "网络(错误|异常|连接失败)"]
+      :unless []
+    }
+    {
+      :category "tool_error"
+      :counter_examples ["tool output was truncated"]
+      :examples ["execution error in 'shell': exit status 1" "Tool execution failed: read: no such file or directory" "tool 'search' has no handler" "工具调用失败：search"]
+      :id "tool_error"
+      :patterns ["execution error in '" "tool (execution|call) failed" "(failed to execute|error executing) tool" "tool '[^']+' has no handler" "工具(调用|执行)失败"]
+      :unless []
+    }
+  ]
+  :version 1
+}

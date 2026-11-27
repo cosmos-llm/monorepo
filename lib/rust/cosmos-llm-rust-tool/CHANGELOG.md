@@ -77,6 +77,12 @@ Fixed:
 
 ### Added
 
+- `failure` module (feature `agent`): `classify_run(events, error)` returns a
+  `RunFailure` verdict (category, code, detail, stage, mechanism, domain,
+  evidence level and evidence, repair owner, retryable, user action,
+  classifier version). Pure over the `AgentEvent` stream; reads only the
+  final attempt; always produces a code.
+
 - `output_limit` module: `OutputLimit` / `Truncate` (head, or head and tail)
   cap what a tool result adds to the model's context, cutting on line and
   UTF-8 boundaries with a note saying what was omitted. `limit_output`
