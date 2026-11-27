@@ -121,7 +121,7 @@ module Cosmos
           run_loop { |_tool_call| raise StandardError, 'boom' }
 
           result = script.requests[1].messages.last.tool_results.first
-          assert_match(/Tool error: boom/, result.text)
+          assert_equal({ 'error' => 'boom', 'type' => 'StandardError' }, JSON.parse(result.text))
           assert result.is_error
         end
 

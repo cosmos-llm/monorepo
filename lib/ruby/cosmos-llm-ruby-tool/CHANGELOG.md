@@ -1,5 +1,44 @@
 ## [Unreleased]
 
+- Added: array `items` (`parameter :tags, type: :array, items: :string`,
+  `array :ids, of: :integer`, or a block for arrays of objects), nested objects
+  (`object :address do ... end`), type helpers (`string`, `number`, `integer`, `boolean`,
+  `array`, `object`) and `parameters(json_schema)` for a raw input schema. Nested input is
+  checked before the tool runs (`Tool::SchemaCheck`, a subset of JSON Schema), and
+  problems name their path (`people[1].name: is required`).
+- Added: class tools, `class Weather < Cosmos::Llm::Tool::Base`, with the DSL as class
+  macros (`description`, parameters, `effect`, `rescue_from`, `timeout`, `idempotent`,
+  `billable`, `tool_name`, `namespace`) and `execute` as a method taking keywords.
+  The name is the class name without a `_tool` suffix. A `Registry`, `Loop.run` and
+  `Cosmos::Llm::Chat` take the class itself.
+- Added: with no parameters declared, the schema is inferred from the keywords of
+  `execute` (a class tool's method or a DSL block): string parameters, required when the
+  keyword is. `tool_call:` is reserved and receives the call being answered.
+- Added: `rescue_from Err, with: :method` (or a block): the handler's value is the result,
+  sent with `is_error`, unless it returns an `Outcome`.
+- Added: `Tool::Outcome`, the result IR (Rust `ToolOutcome` shape: content blocks,
+  `is_error`, `display`), and `Definition#call_outcome`, which never raises for bad input
+  or the tool's own errors. A tool may return content blocks (`Tool.image`,
+  `Tool.image_url`, `Tool.document`, `Tool.attachment(path)`), or text and blocks in an
+  Array, for a multimodal result.
+- Added: `Tool::Spec`, the data half of a tool (Rust `ToolSpec` shape: parameters as
+  `ParameterDef`, `timeout_ms`, `effect`, `idempotent`, `billable`), with
+  `Definition#spec` and `Definition.from_spec`.
+- Added: `timeout seconds` per tool (raises `Tool::ToolTimeoutError`, rescuable), and
+  `Tool.progress(message, value:, total:)` (or `progress` in a class tool), which the loop
+  emits as `:tool_progress` and as a `tool_output_delta` AgentEvent.
+- Changed: bad arguments, unrescued exceptions and Hash results with a truthy `error`
+  come back to the model as `is_error` results. An exception is the JSON
+  `{"error": message, "type": class}`, not `"Tool error: Error executing tool ..."`.
+  The preset tools' `{ success: false, error: ... }` results are now sent with
+  `is_error`.
+- Changed: a Hash or Array result is sent to the model as JSON, not Ruby `inspect`.
+- Changed: the three schema formats share one lowering. Anthropic schemas now carry
+  `default`, and nested `properties`/`items` appear in the OpenAI and Anthropic formats
+  (before, only the JSON Schema format had object `properties`). The JSON Schema format
+  writes `$schema` once (it was written under both a symbol and a string key).
+- Changed: the loop's `:tool` event payload adds `is_error:` and `content:`; the
+  `tool_finished` AgentEvent's `result` is the full `Outcome#to_h`.
 - Changed: `Tool::Loop.run` runs on a `Cosmos::Llm::Chat` and keeps a provider-neutral
   history of `Cosmos::Llm::Message` values. The client's protocol lowers the history and
   the tool schemas for each request, so the loop sends valid tool turns on every

@@ -6,15 +6,84 @@ module Cosmos
       # Namespace for schema generators.
       #
       # This module contains schema generators for different LLM providers,
-      # converting tool definitions into provider-specific formats.
+      # converting tool definitions into provider-specific formats. All three
+      # wrap one lowering, {Schemas.input_schema}, so a parameter reads the
+      # same in every format (as in the Rust +schemas.rs+).
+      #
+      # Generated schemas use symbol keys for JSON Schema keywords and string
+      # keys for property names.
       module Schemas
+        # Keywords whose value maps names to schemas, so the names stay
+        # strings when a raw schema is normalized.
+        NAME_MAPS = %w[properties patternProperties $defs definitions dependentSchemas].freeze
+
+        # Keywords whose value is data, not schema, and is left as given.
+        DATA_KEYWORDS = %w[enum const default examples required].freeze
+
+        # The object schema a tool's input must match: the raw schema given
+        # with +parameters(hash)+, else one built from the parameters.
+        #
+        # @param tool [Definition, Spec]
+        # @return [Hash]
+        def self.input_schema(tool)
+          raw = tool.input_schema
+          return symbolize(raw) if raw
+
+          properties = {}
+          required = []
+          tool.parameters.each do |param|
+            properties[param.name.to_s] = param.schema
+            required << param.name.to_s if param.required?
+          end
+
+          result = { type: 'object', properties: properties }
+          result[:required] = required unless required.empty?
+          result
+        end
+
+        # A raw JSON Schema in the generated convention: keyword keys as
+        # symbols, property names as strings, data values left alone.
+        #
+        # @param schema [Object]
+        # @return [Object]
+        def self.symbolize(schema)
+          case schema
+          when Hash
+            schema.to_h do |key, value|
+              name = key.to_s
+              converted =
+                if NAME_MAPS.include?(name) && value.is_a?(Hash)
+                  value.to_h { |k, v| [k.to_s, symbolize(v)] }
+                elsif DATA_KEYWORDS.include?(name)
+                  value
+                else
+                  symbolize(value)
+                end
+              [name.to_sym, converted]
+            end
+          when Array then schema.map { |item| symbolize(item) }
+          else schema
+          end
+        end
+
+        # Converts a parameter type to its JSON Schema type.
+        #
+        # @param type [Symbol] The parameter type
+        # @return [String] The JSON schema type
+        # @raise [ArgumentError] If type is unknown
+        def self.json_schema_type(type)
+          raise ArgumentError, "Unknown parameter type: #{type}" unless Parameter::VALID_TYPES.include?(type)
+
+          type.to_s
+        end
+
         # OpenAI function schema generator.
         #
         # Generates schemas compatible with OpenAI's function calling API.
         module OpenAi
           # Generates an OpenAI function schema from a tool definition.
           #
-          # @param tool [Definition] The tool to generate schema for
+          # @param tool [Definition, Spec] The tool to generate schema for
           # @return [Hash] The OpenAI function schema
           def self.generate(tool)
             {
@@ -29,59 +98,18 @@ module Cosmos
 
           # Generates the parameters section of the schema.
           #
-          # @param tool [Definition] The tool definition
+          # @param tool [Definition, Spec] The tool definition
           # @return [Hash] The parameters schema
-          def self.generate_parameters(tool)
-            properties = {}
-            required = []
-
-            tool.parameters.each do |param|
-              properties[param.name.to_s] = parameter_schema(param)
-              required << param.name.to_s if param.required?
-            end
-
-            result = {
-              type: 'object',
-              properties: properties
-            }
-
-            result[:required] = required unless required.empty?
-            result
-          end
+          def self.generate_parameters(tool) = Schemas.input_schema(tool)
 
           # Generates schema for a single parameter.
           #
           # @param param [Parameter] The parameter
           # @return [Hash] The parameter schema
-          def self.parameter_schema(param)
-            schema = {
-              type: json_schema_type(param.type)
-            }
+          def self.parameter_schema(param) = param.schema
 
-            schema[:description] = param.description unless param.description.empty?
-            schema[:enum] = param.enum if param.enum?
-            schema[:default] = param.default unless param.default.nil?
-
-            schema
-          end
-
-          # Converts a parameter type to JSON schema type.
-          #
-          # @param type [Symbol] The parameter type
-          # @return [String] The JSON schema type
-          # @raise [ArgumentError] If type is unknown
-          def self.json_schema_type(type)
-            case type
-            when :number then 'number'
-            when :integer then 'integer'
-            when :boolean then 'boolean'
-            when :array then 'array'
-            when :object then 'object'
-            when :string then 'string'
-            else
-              raise ArgumentError, "Unknown parameter type: #{type}"
-            end
-          end
+          # @see Schemas.json_schema_type
+          def self.json_schema_type(type) = Schemas.json_schema_type(type)
         end
 
         # Anthropic tool schema generator.
@@ -90,7 +118,7 @@ module Cosmos
         module Anthropic
           # Generates an Anthropic tool schema from a tool definition.
           #
-          # @param tool [Definition] The tool to generate schema for
+          # @param tool [Definition, Spec] The tool to generate schema for
           # @return [Hash] The Anthropic tool schema
           def self.generate(tool)
             {
@@ -102,58 +130,18 @@ module Cosmos
 
           # Generates the input schema section.
           #
-          # @param tool [Definition] The tool definition
+          # @param tool [Definition, Spec] The tool definition
           # @return [Hash] The input schema
-          def self.generate_input_schema(tool)
-            properties = {}
-            required = []
-
-            tool.parameters.each do |param|
-              properties[param.name.to_s] = parameter_schema(param)
-              required << param.name.to_s if param.required?
-            end
-
-            result = {
-              type: 'object',
-              properties: properties
-            }
-
-            result[:required] = required unless required.empty?
-            result
-          end
+          def self.generate_input_schema(tool) = Schemas.input_schema(tool)
 
           # Generates schema for a single parameter.
           #
           # @param param [Parameter] The parameter
           # @return [Hash] The parameter schema
-          def self.parameter_schema(param)
-            schema = {
-              type: json_schema_type(param.type)
-            }
+          def self.parameter_schema(param) = param.schema
 
-            schema[:description] = param.description unless param.description.empty?
-            schema[:enum] = param.enum if param.enum?
-
-            schema
-          end
-
-          # Converts a parameter type to JSON schema type.
-          #
-          # @param type [Symbol] The parameter type
-          # @return [String] The JSON schema type
-          # @raise [ArgumentError] If type is unknown
-          def self.json_schema_type(type)
-            case type
-            when :number then 'number'
-            when :integer then 'integer'
-            when :boolean then 'boolean'
-            when :array then 'array'
-            when :object then 'object'
-            when :string then 'string'
-            else
-              raise ArgumentError, "Unknown parameter type: #{type}"
-            end
-          end
+          # @see Schemas.json_schema_type
+          def self.json_schema_type(type) = Schemas.json_schema_type(type)
         end
 
         # Generic JSON Schema generator.
@@ -162,68 +150,24 @@ module Cosmos
         module JsonSchema
           # Generates a JSON Schema from a tool definition.
           #
-          # @param tool [Definition] The tool to generate schema for
+          # @param tool [Definition, Spec] The tool to generate schema for
           # @return [Hash] The JSON Schema
           def self.generate(tool)
-            properties = {}
-            required = []
-
-            tool.parameters.each do |param|
-              properties[param.name.to_s] = parameter_schema(param)
-              required << param.name.to_s if param.required?
-            end
-
-            result = {
-              :'$schema' => 'http://json-schema.org/draft-07/schema#',
-              '$schema' => 'http://json-schema.org/draft-07/schema#',
-              type: 'object',
+            {
+              '$schema': 'http://json-schema.org/draft-07/schema#',
               title: tool.name.to_s,
-              description: tool.description,
-              properties: properties
-            }
-
-            result[:required] = required unless required.empty?
-            result
+              description: tool.description
+            }.merge(Schemas.input_schema(tool))
           end
 
           # Generates schema for a single parameter.
           #
           # @param param [Parameter] The parameter
           # @return [Hash] The parameter schema
-          def self.parameter_schema(param)
-            schema = {
-              type: json_schema_type(param.type)
-            }
+          def self.parameter_schema(param) = param.schema
 
-            schema[:description] = param.description unless param.description.empty?
-            schema[:enum] = param.enum if param.enum?
-            schema[:default] = param.default unless param.default.nil?
-
-            # Add properties for object types
-            if param.type == :object && !param.properties.empty?
-              schema[:properties] = param.properties.transform_keys(&:to_s)
-            end
-
-            schema
-          end
-
-          # Converts a parameter type to JSON schema type.
-          #
-          # @param type [Symbol] The parameter type
-          # @return [String] The JSON schema type
-          # @raise [ArgumentError] If type is unknown
-          def self.json_schema_type(type)
-            case type
-            when :number then 'number'
-            when :integer then 'integer'
-            when :boolean then 'boolean'
-            when :array then 'array'
-            when :object then 'object'
-            when :string then 'string'
-            else
-              raise ArgumentError, "Unknown parameter type: #{type}"
-            end
-          end
+          # @see Schemas.json_schema_type
+          def self.json_schema_type(type) = Schemas.json_schema_type(type)
         end
       end
     end

@@ -35,14 +35,21 @@ module Cosmos
 
         # Registers a tool in the registry.
         #
-        # @param tool [Definition] The tool to register
+        # A {Base} subclass is registered as a new instance of it.
+        #
+        # @param tool [Definition, Class] The tool to register
         # @return [Definition] The registered tool
-        # @raise [ArgumentError] If tool is not a Definition
+        # @raise [ArgumentError] If tool is neither a Definition nor a Base subclass
         # @example Register a tool
         #   registry.register(calculator_tool)
+        # @example Register a class tool
+        #   registry.register(Weather)
         def register(tool)
-          raise ArgumentError, "Expected a Tool::Definition, got #{tool.class}" unless tool.is_a?(Definition)
+          unless tool.is_a?(Definition) || (tool.is_a?(Class) && tool < Base)
+            raise ArgumentError, "Expected a Tool::Definition, got #{tool.class}"
+          end
 
+          tool = Tool.coerce(tool)
           @tools[tool.name] = tool
         end
 
@@ -121,8 +128,8 @@ module Cosmos
         # @return [void]
         # @example Iterate over tools
         #   registry.each { |tool| puts tool.name }
-        def each(&block)
-          @tools.values.each(&block)
+        def each(&)
+          @tools.values.each(&)
         end
 
         # Converts the registry to a hash.

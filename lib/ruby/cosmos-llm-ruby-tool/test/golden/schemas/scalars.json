@@ -1,0 +1,112 @@
+{
+  "openai": {
+    "type": "function",
+    "function": {
+      "name": "scalars",
+      "description": "Every scalar type",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search text"
+          },
+          "ratio": {
+            "type": "number",
+            "default": 0.5
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most results",
+            "default": 10
+          },
+          "exact": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "relevance",
+              "date"
+            ],
+            "default": "relevance"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  "anthropic": {
+    "name": "scalars",
+    "description": "Every scalar type",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search text"
+        },
+        "ratio": {
+          "type": "number",
+          "default": 0.5
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Most results",
+          "default": 10
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "sort": {
+          "type": "string",
+          "enum": [
+            "relevance",
+            "date"
+          ],
+          "default": "relevance"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "json_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "scalars",
+    "description": "Every scalar type",
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Search text"
+      },
+      "ratio": {
+        "type": "number",
+        "default": 0.5
+      },
+      "limit": {
+        "type": "integer",
+        "description": "Most results",
+        "default": 10
+      },
+      "exact": {
+        "type": "boolean"
+      },
+      "sort": {
+        "type": "string",
+        "enum": [
+          "relevance",
+          "date"
+        ],
+        "default": "relevance"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  }
+}
