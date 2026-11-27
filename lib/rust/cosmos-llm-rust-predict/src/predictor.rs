@@ -244,6 +244,7 @@ impl Predict {
                         usage,
                         cached,
                         attempts: attempt,
+                        finish_reason: completion.finish_reason,
                         meta: Map::new(),
                     })
                 }
@@ -270,7 +271,10 @@ impl Predict {
 
     /// Sends the messages, through the cache when one is set.
     ///
-    /// Returns the completion and whether it was a cache hit. An entry that
+    /// Returns the completion and whether it was a cache hit. Only a
+    /// completion is ever written: a model error — including a truncated or
+    /// refused reply — returns before the write, so a rerun asks again
+    /// rather than replaying it. An entry that
     /// does not decode is treated as a miss and overwritten, and a failed
     /// write is ignored: losing a cache entry costs a future call, but losing
     /// the completion in hand costs this one.

@@ -30,6 +30,11 @@ pub struct Prediction {
     /// How many replies were requested, including correction turns.
     #[serde(default)]
     pub attempts: usize,
+    /// Why the model stopped on the final reply, as the provider reported it
+    /// (e.g. `"stop"`, `"end_turn"`), or `None` when the backend did not say.
+    /// Replies that did not finish normally are errors, never predictions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
     /// Notes added by wrapping modules, such as best-of-N's winning score.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub meta: Map<String, Value>,

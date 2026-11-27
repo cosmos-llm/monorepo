@@ -1,0 +1,8 @@
+{
+  "max_attempts": 4,
+  "initial_backoff_ms": 500,
+  "max_backoff_ms": 8000,
+  "multiplier": 2.0,
+  "jitter": "equal",
+  "max_retry_after_ms": 60000
+}

@@ -1,0 +1,29 @@
+[
+  {
+    "id": "203161d747d24a21f412ccab9e034bcd6ca36fe7c16c49fafef08b995fb1287c",
+    "run_id": "run-1",
+    "seq": 0,
+    "kind": "model_call",
+    "observation_id": "run-1/1/turn/1",
+    "event_type": "text_delta",
+    "timestamp_ms": 1795789845123,
+    "body": {
+      "text": "Looking at [REDACTED:local_path]",
+      "type": "text_delta"
+    }
+  },
+  {
+    "id": "c80882bee67620d93c233175fceadfda98b1af64d00507722a15d51ea76c4e3c",
+    "run_id": "run-1",
+    "seq": 1,
+    "kind": "tool",
+    "observation_id": "run-1/tool/call_1",
+    "event_type": "tool_call_ready",
+    "body": {
+      "call_id": "call_1",
+      "input": "[REDACTED:tool_input:mcp]",
+      "name": "mcp",
+      "type": "tool_call_ready"
+    }
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "records": {
+    "a": {
+      "idempotency_key": "a",
+      "status": "delivered",
+      "attempts": 1
+    },
+    "b": {
+      "idempotency_key": "b",
+      "status": "dropped",
+      "attempts": 2
+    }
+  }
+}

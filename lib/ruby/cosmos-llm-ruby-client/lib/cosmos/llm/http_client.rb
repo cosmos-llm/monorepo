@@ -8,44 +8,74 @@ require 'faraday'
 require 'json'
 require 'event_stream_parser'
 require 'ostruct'
+require 'cosmos/llm/transport'
 
 module Cosmos
   module Llm
-    # Faraday-based HTTP client that provides a common interface for HTTP operations
+    # Faraday-based HTTP client that provides a common interface for HTTP operations.
+    #
+    # Every request runs under {Transport::Settings}: Faraday timeouts, and a
+    # {Transport::Retrier} that retries timeouts, connection failures and
+    # {Transport::RETRY_STATUSES}. A stream is never replayed once bytes of a
+    # successful response have arrived.
     class HttpClient
+      # The status, body and headers of one HTTP response.
       class Response
-        attr_reader :status, :body
+        # @return [Integer, nil]
+        attr_reader :status
+        # @return [Object] parsed JSON, or the raw body
+        attr_reader :body
+        # @return [Hash] response headers ({} when unknown)
+        attr_reader :headers
 
         def initialize(faraday_response)
           @faraday_response = faraday_response
           @status = faraday_response.status
           @body = faraday_response.body
+          @headers = (faraday_response.headers if faraday_response.respond_to?(:headers)) || {}
         end
       end
 
       # @return [String] the URL this client was built with; {Egress} checks it
       attr_reader :base_url
 
-      def initialize(url:)
+      # @return [Transport::Settings] timeouts and retry policy
+      attr_reader :settings
+
+      # @param url [String]
+      # @param settings [Transport::Settings, Hash, nil] defaults to
+      #   +Cosmos::Llm.configuration.transport+
+      # @param retry_delay [#call, nil] +(headers, now) -> ms or nil+, the
+      #   provider's reading of rate-limit headers
+      # @param sleeper [#call, nil] see {Transport::Retrier}
+      # @param clock [#call, nil]
+      # @param random [#call, nil]
+      def initialize(url:, settings: nil, retry_delay: nil, sleeper: nil, clock: nil, random: nil) # rubocop:disable Metrics/ParameterLists
         @base_url = url
-        @conn = Faraday.new(url: url) do |faraday|
+        @settings = settings.nil? ? default_settings : Transport::Settings.coerce(settings)
+        @retrier = Transport::Retrier.new(@settings.retry_policy, retry_delay: retry_delay, sleeper: sleeper,
+                                                                  clock: clock, random: random)
+        @conn = Faraday.new(url: url, request: { timeout: @settings.timeout,
+                                                 open_timeout: @settings.open_timeout }.compact) do |faraday|
           faraday.request :json
           faraday.response :json
           faraday.adapter Faraday.default_adapter
         end
       end
 
+      # @param path [String]
+      # @yield [Request] to set headers and body
+      # @return [Response] the last attempt's response
+      # @raise [Cosmos::Llm::TimeoutError, Cosmos::Llm::ConnectionError] when
+      #   every attempt failed in transit
+      # @note A POST that timed out after it was sent is not replayed: the
+      #   provider may have run, and billed, it already. Connect failures and
+      #   retryable statuses are still retried.
       def post(path)
         request = Request.new(@conn, path)
         yield request if block_given?
 
-        faraday_response = @conn.post(path) do |req|
-          request.headers.each { |k, v| req.headers[k] = v }
-          req.body = request.body if request.body
-          req.options.on_data = request.options.on_data if request.options.on_data
-        end
-
-        Response.new(faraday_response)
+        @retrier.run(idempotent: false) { Response.new(@conn.post(path) { |req| apply(req, request) }) }
       end
 
       # Performs a POST request with streaming support for Server-Sent Events (SSE).
@@ -70,58 +100,20 @@ module Cosmos
       # @note Uses fluent callback style with on_chunk method
       # @note Automatically filters out '[DONE]' sentinel values
       # @note Handles error responses (non-200 status codes) during streaming
+      # @note Retried like {#post} only until bytes of a successful response
+      #   arrive; after that a failure is raised, never replayed
       def post_stream(path)
         unless respond_to?(:streaming_supported?) ? streaming_supported? : true
           raise NotImplementedError, 'This HTTP client does not support streaming'
         end
 
         stream_request = StreamRequest.new(@conn, path)
-
-        # Yield the stream request for configuration
         yield stream_request if block_given?
 
-        parser = EventStreamParser::Parser.new
-        stream_handler = stream_request.chunk_handler
-
-        # Create the streaming callback that parses SSE and yields JSON objects
-        stream_request.options.on_data = proc do |chunk, _bytes, env|
-          if env && env.status != 200
-            raise_error = Faraday::Response::RaiseError.new
-            raise_error.on_complete(env.merge(body: try_parse_json(chunk)))
-          end
-
-          parser.feed(chunk) do |_type, data|
-            next if data == '[DONE]'
-
-            begin
-              parsed_chunk = JSON.parse(data)
-              stream_handler&.call(parsed_chunk)
-            rescue JSON::ParserError
-              # Skip malformed JSON chunks
-            end
-          end
-        end
-
-        begin
-          faraday_response = @conn.post(path) do |req|
-            stream_request.headers.each { |k, v| req.headers[k] = v }
-            req.body = stream_request.body if stream_request.body
-            req.options.on_data = stream_request.options.on_data if stream_request.options.on_data
-          end
-
-          Response.new(faraday_response)
-        rescue Faraday::UnauthorizedError => e
-          # Create a fake response object for consistent error handling
-          Response.new(OpenStruct.new(status: 401, body: e.response_body))
-        rescue Faraday::TooManyRequestsError => e
-          # Create a fake response object for consistent error handling
-          Response.new(OpenStruct.new(status: 429, body: e.response_body))
-        rescue Faraday::ClientError => e
-          # Handle other 4xx errors
-          Response.new(OpenStruct.new(status: e.response_status, body: e.response_body))
-        rescue Faraday::ServerError => e
-          # Handle 5xx errors
-          Response.new(OpenStruct.new(status: e.response_status, body: e.response_body))
+        started = false
+        @retrier.run(-> { !started }) do
+          stream_request.options.on_data = sse_handler(stream_request.chunk_handler) { started = true }
+          stream_once(path, stream_request)
         end
       end
 
@@ -132,17 +124,17 @@ module Cosmos
         true
       end
 
+      # @param path [String]
+      # @yield [Request] to set headers
+      # @return [Response]
       def get(path)
         request = Request.new(@conn, path)
         yield request if block_given?
 
-        faraday_response = @conn.get(path) do |req|
-          request.headers.each { |k, v| req.headers[k] = v }
-        end
-
-        Response.new(faraday_response)
+        @retrier.run { Response.new(@conn.get(path) { |req| apply(req, request, body: false) }) }
       end
 
+      # A request being built: headers, body and Faraday options.
       class Request
         attr_accessor :headers, :body, :options
 
@@ -174,6 +166,7 @@ module Cosmos
         end
       end
 
+      # Per-request options; only +on_data+ is used.
       class RequestOptions
         attr_accessor :on_data
 
@@ -184,6 +177,62 @@ module Cosmos
       end
 
       private
+
+      def default_settings
+        config = Cosmos::Llm.configuration if Cosmos::Llm.respond_to?(:configuration)
+        config.respond_to?(:transport) ? config.transport : Transport::Settings.new
+      end
+
+      def apply(req, request, body: true, read_timeout: nil)
+        request.headers.each { |k, v| req.headers[k] = v }
+        req.body = request.body if body && request.body
+        req.options.on_data = request.options.on_data if request.options.on_data
+        req.options.read_timeout = read_timeout if read_timeout
+      end
+
+      # One streaming attempt. An HTTP error status becomes a {Response};
+      # transport failures propagate to the retrier.
+      def stream_once(path, stream_request)
+        Response.new(@conn.post(path) do |req|
+          apply(req, stream_request, read_timeout: @settings.stream_read_timeout)
+        end)
+      rescue *Transport::FARADAY_ERRORS
+        raise
+      rescue Faraday::ClientError, Faraday::ServerError => e
+        status = e.response_status || status_for(e)
+        Response.new(OpenStruct.new(status: status, body: e.response_body, headers: e.response_headers || {}))
+      end
+
+      def status_for(error)
+        case error
+        when Faraday::UnauthorizedError then 401
+        when Faraday::TooManyRequestsError then 429
+        end
+      end
+
+      # Parses SSE from a successful response and yields each JSON event to
+      # +handler+. Calls +on_bytes+ when bytes of a successful response
+      # arrive, which rules out replaying the request.
+      def sse_handler(handler, &on_bytes)
+        parser = EventStreamParser::Parser.new
+        proc do |chunk, _bytes, env|
+          raise_for_status(env, chunk) if env && env.status != 200
+          on_bytes.call
+          parser.feed(chunk) { |_type, data| deliver(handler, data) }
+        end
+      end
+
+      def raise_for_status(env, chunk)
+        Faraday::Response::RaiseError.new.on_complete(env.merge(body: try_parse_json(chunk)))
+      end
+
+      def deliver(handler, data)
+        return if data == '[DONE]'
+
+        handler&.call(JSON.parse(data))
+      rescue JSON::ParserError
+        nil # skip a malformed event
+      end
 
       # Attempts to parse a string as JSON, returning the string if parsing fails.
       #

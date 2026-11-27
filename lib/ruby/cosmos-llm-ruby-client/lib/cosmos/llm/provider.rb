@@ -34,7 +34,8 @@ module Cosmos
     # - {#base_url_for}: a base URL that depends on the model (Azure);
     # - {#prepare_request}: a request decorator (OpenRouter routing);
     # - {#finalize_body}: last edits to the rendered body;
-    # - {#error_class_for}: which error a status raises.
+    # - {#error_class_for}: which error a status raises;
+    # - {#retry_delay_ms}: how long rate-limit headers ask to wait.
     class Provider < Providers::Base
       OPERATIONS = %i[chat stream embed models].freeze
 
@@ -149,6 +150,26 @@ module Cosmos
         @base_url = base_url || default_base_url
         @connections = {}
         @protocols = {}
+        @transport_options = {}
+      end
+
+      # Timeouts and retries for this provider's requests:
+      # +Cosmos::Llm.configuration.transport+ with this provider's overrides.
+      #
+      # @return [Transport::Settings]
+      def transport
+        base = Cosmos::Llm.configuration&.transport || Transport::Settings.new
+        @transport_options.empty? ? base : base.merge(@transport_options)
+      end
+
+      # Overrides the configured transport settings for this provider.
+      #
+      # @param options [Hash, Transport::Settings] see {Transport::Settings#merge}
+      def transport=(options)
+        options = options.to_h
+        Transport::Settings.new.merge(options) # validates the keys
+        @transport_options = options
+        @connections.clear
       end
 
       # The configured key, or the one in {.api_key_env}.
@@ -310,7 +331,9 @@ module Cosmos
       private_constant :STREAM_ERROR_STATUSES
 
       def connection(url)
-        @connections[url] ||= HttpClient.new(url: url)
+        settings = transport
+        @connections[[url, settings]] ||= HttpClient.new(url: url, settings: settings,
+                                                         retry_delay: method(:retry_delay_ms))
       end
 
       # @param _model [String, nil]
@@ -352,6 +375,14 @@ module Cosmos
         else APIError
         end
       end
+
+      # How long a retryable response asks the client to wait. Override to
+      # read a provider's own reset headers.
+      #
+      # @param headers [Hash] response headers
+      # @param now [Time]
+      # @return [Integer, nil] milliseconds
+      def retry_delay_ms(headers, now) = Transport.retry_after_ms(headers, now: now)
 
       # --- plumbing -------------------------------------------------------
 

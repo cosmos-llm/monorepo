@@ -10,6 +10,12 @@
 //!   dropped payloads never echo the tool's name.
 //! - With the `agent` feature, [`events::EventRedactor`] applies both to
 //!   `cosmos_llm_tool::AgentEvent`s.
+//! - [`export`] sends redacted batches to [`Exporter`]s ([`JsonlExporter`],
+//!   [`MemoryExporter`], a network-free Langfuse mapping) with stable event
+//!   ids, and migrates between mappings with [`Shadow`]. [`Feedback`] turns
+//!   a user rating into a score. With `agent`, `trace::TraceBuilder` builds
+//!   batches from a run's events and `transcript` writes a readable JSONL
+//!   transcript.
 //!
 //! ## Redacting text
 //!
@@ -52,6 +58,8 @@
 //! assert_eq!(v, json!("[REDACTED:tool_input:mcp]"));
 //! ```
 
+pub mod export;
+pub mod feedback;
 pub mod payload;
 pub mod redactor;
 pub mod rules;
@@ -60,6 +68,16 @@ pub mod trongo;
 
 #[cfg(feature = "agent")]
 pub mod events;
+#[cfg(feature = "agent")]
+pub mod trace;
+#[cfg(feature = "agent")]
+pub mod transcript;
+
+pub use export::{
+    event_id, Delivery, DeliveryState, DropReason, ExportBatch, ExportHub, Exporter, JsonlExporter,
+    MemoryExporter, ObservationKind, Shadow, ShadowMode, ShadowOutcome, TraceEvent,
+};
+pub use feedback::{Feedback, FeedbackLabel, Verdict};
 
 pub use payload::{
     tool_family, tool_placeholder, Direction, PayloadAction, PayloadPolicy, TOOL_FAMILIES,

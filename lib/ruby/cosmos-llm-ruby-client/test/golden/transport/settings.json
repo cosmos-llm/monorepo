@@ -1,0 +1,13 @@
+{
+  "timeout": 120,
+  "open_timeout": 10,
+  "stream_idle_timeout": 30,
+  "retry_policy": {
+    "max_attempts": 3,
+    "initial_backoff_ms": 100,
+    "max_backoff_ms": 30000,
+    "multiplier": 2.0,
+    "jitter": "full",
+    "max_retry_after_ms": 60000
+  }
+}

@@ -298,6 +298,60 @@ mod loop_irs {
         ledger
     }
 
+    /// Startup, a two-second approval wait, a tool, then a finished turn.
+    pub fn run_timeline() -> cosmos_llm_tool::RunTimeline {
+        let ms = Duration::from_millis;
+        let mut t = cosmos_llm_tool::RunTimeline::new();
+        t.observe_at(&AgentEvent::TurnStarted { turn: 1 }, ms(12));
+        t.observe_at(
+            &AgentEvent::ThinkingDelta {
+                text: String::new(),
+            },
+            ms(240),
+        );
+        t.observe_at(
+            &AgentEvent::TextDelta {
+                text: "On it.".into(),
+            },
+            ms(410),
+        );
+        t.observe_at(
+            &AgentEvent::ApprovalRequested {
+                request: approval_request(),
+            },
+            ms(500),
+        );
+        t.observe_at(
+            &AgentEvent::ApprovalResolved {
+                call_id: "call_1".into(),
+                decision: Decision::Allow,
+            },
+            ms(2500),
+        );
+        t.observe_at(
+            &AgentEvent::ToolStarted {
+                call_id: "call_1".into(),
+            },
+            ms(2510),
+        );
+        t.observe_at(
+            &AgentEvent::ToolFinished {
+                call_id: "call_1".into(),
+                result: tool_outcome(),
+            },
+            ms(3010),
+        );
+        t.observe_at(
+            &AgentEvent::TurnFinished {
+                turn: 1,
+                stop: TurnStop::EndTurn,
+            },
+            ms(3200),
+        );
+        t.seal(ms(3205));
+        t
+    }
+
     pub fn user_input() -> UserInput {
         UserInput::from_blocks(vec![
             ContentBlock::text("fix the build"),
@@ -380,6 +434,19 @@ mod loop_golden {
     );
     golden!(retry_decision_golden, "retry_decision", retry_decisions());
     golden!(side_effects_golden, "side_effects", side_effects());
+    golden!(run_timeline_golden, "run_timeline", run_timeline());
+
+    #[test]
+    fn the_timeline_fixture_blames_the_approval() {
+        use cosmos_llm_tool::PhaseName;
+        let t = run_timeline();
+        assert_eq!(t.bottleneck().unwrap().name, PhaseName::ApprovalWait);
+        assert_eq!(t.tool_occupancy().duration_us, 500_000);
+        assert_eq!(
+            t.time_to_first_token(),
+            Some(std::time::Duration::from_millis(398))
+        );
+    }
 
     #[test]
     fn the_ledger_fixture_is_a_mismatch() {
@@ -423,5 +490,6 @@ mod loop_golden {
         write(dir, "run_retry_policy", &run_retry_policy());
         write(dir, "retry_decision", &retry_decisions());
         write(dir, "side_effects", &side_effects());
+        write(dir, "run_timeline", &run_timeline());
     }
 }

@@ -25,7 +25,7 @@ module Cosmos
             raise 'the loop should stream'
           end
 
-          def stream(params)
+          def stream(**params)
             @requests << params
             acc = Cosmos::Llm::StreamAccumulator.new
             @turns.fetch(@requests.length - 1).each do |chunk|

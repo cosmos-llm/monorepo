@@ -196,7 +196,10 @@ impl SessionWriter {
                         let _ = done.send(r);
                     }
                     Cmd::Close(done) => {
-                        let r = file.flush().and_then(|()| file.sync_all());
+                        let r = match failed.take() {
+                            Some(e) => Err(e),
+                            None => file.flush().and_then(|()| file.sync_all()),
+                        };
                         let _ = FileExt::unlock(&file);
                         let _ = done.send(r);
                         return;
@@ -251,6 +254,13 @@ impl SessionWriter {
 
     /// Flushes, `fsync`s, releases the lock and stops the writer.
     pub async fn close(self) -> Result<()> {
+        self.finish().await
+    }
+
+    /// [`close`](Self::close) through a shared reference, for an owner that
+    /// cannot hand the writer back. Resolves only once the lock is released;
+    /// later appends fail.
+    pub(crate) async fn finish(&self) -> Result<()> {
         let (tx, rx) = oneshot::channel();
         if self.tx.send(Cmd::Close(tx)).is_err() {
             return Ok(());

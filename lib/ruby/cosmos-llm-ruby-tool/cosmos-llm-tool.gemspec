@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
   spec.description = 'Durable-LLM-Tool provides a flexible and extensible tool system for Large Language Models, enabling function calling, tool registration, and execution management for agentic LLM interactions.'
   spec.homepage = 'https://github.com/cosmos-llm/cosmos-llm-tool'
   spec.license = 'MIT'
-  spec.required_ruby_version = '>= 2.6.0'
+  spec.required_ruby_version = '>= 3.2.0'
 
   spec.metadata['allowed_push_host'] = 'https://rubygems.org'
 

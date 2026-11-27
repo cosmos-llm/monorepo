@@ -1,0 +1,12 @@
+{
+  :approvals [
+    {:call_id "call_1" :end_us 2500000 :start_us 500000}
+  ]
+  :last_event_us 3205000
+  :last_phase "finalize"
+  :marks {:finalize_start 3200000 :first_model_event 240000 :first_token 410000 :first_tool_result 3010000 :first_tool_start 2510000 :first_visible_output 410000 :model_call_start 12000 :run_end 3205000 :run_start 0}
+  :schema_version 1
+  :tools [
+    {:call_id "call_1" :end_us 3010000 :start_us 2510000}
+  ]
+}

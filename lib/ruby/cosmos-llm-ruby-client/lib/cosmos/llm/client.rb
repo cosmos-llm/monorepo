@@ -41,6 +41,9 @@ module Cosmos
       # @option options [String] :api_key API key for authentication (provider-specific)
       # @option options [Cosmos::Llm::Egress::Policy, Hash] :egress_policy checked before
       #   every request (see {#with_egress_policy}); not passed to the provider
+      # @option options [Numeric] :timeout, :open_timeout, :stream_idle_timeout,
+      #   :max_retries, :retry_base, :retry_max, :retry_policy transport
+      #   overrides (see {#with_transport}); not passed to the provider
       # @raise [ArgumentError] If options is not a Hash
       # @raise [NameError] If the provider class cannot be found
       # @example Initialize with OpenAI provider
@@ -58,12 +61,13 @@ module Cosmos
 
         @model = options.delete('model') || options.delete(:model) if options.key?('model') || options.key?(:model)
         @egress_policy = take_egress_policy(options)
+        @transport_options = take_transport_options(options)
         @provider_options = options
 
-        if provider_name && !provider_name.to_s.strip.empty?
-          provider_class = Cosmos::Llm::Providers.provider_class_for(provider_name)
-          @provider = provider_class.new(**@provider_options)
-        end
+        return unless provider_name && !provider_name.to_s.strip.empty?
+
+        @provider = Cosmos::Llm::Providers.provider_class_for(provider_name).new(**@provider_options)
+        apply_transport
       end
 
       # Returns the default parameters to merge with request options
@@ -303,6 +307,7 @@ module Cosmos
 
         provider_class = Cosmos::Llm::Providers.provider_class_for(provider_name)
         @provider = provider_class.new(**(@provider_options || {}))
+        apply_transport
         self
       end
 
@@ -332,6 +337,24 @@ module Cosmos
       #   client.with_egress_policy(policy)
       def with_egress_policy(policy)
         @egress_policy = Egress::Policy.coerce(policy)
+        self
+      end
+
+      # Overrides timeouts and retries for this client (fluent interface).
+      # Unset options keep +Cosmos::Llm.configuration.transport+. The
+      # overrides survive {#with_provider} and {#clone_with}.
+      #
+      # @param options [Hash] +timeout:+, +open_timeout:+ and
+      #   +stream_idle_timeout:+ (seconds), +max_retries:+ (retries after the
+      #   first attempt), +retry_base:+ and +retry_max:+ (backoff seconds),
+      #   or a whole +retry_policy:+ (+false+ turns retries off)
+      # @return [Client] Returns self for method chaining
+      # @example
+      #   client.with_transport(timeout: 60, max_retries: 0)
+      def with_transport(**options)
+        Transport::Settings.new.merge(options) # raises on an unknown option
+        @transport_options = @transport_options.merge(take_transport_options(options))
+        apply_transport
         self
       end
 
@@ -453,7 +476,8 @@ module Cosmos
       #   gpt35_client = client.clone_with(model: 'gpt-3.5-turbo')
       def clone_with(**options)
         provider_name = @provider.class.name.split('::').last.downcase.to_sym
-        self.class.new(provider_name, { egress_policy: @egress_policy }.merge(options).merge(model: @model))
+        self.class.new(provider_name,
+                       { egress_policy: @egress_policy, **@transport_options }.merge(options).merge(model: @model))
       end
 
       private
@@ -511,6 +535,19 @@ module Cosmos
       # @return [Cosmos::Llm::Egress::Policy]
       def take_egress_policy(options)
         Egress::Policy.coerce(options.delete(:egress_policy) || options.delete('egress_policy'))
+      end
+
+      # Removes the transport options, so they are not passed to the provider.
+      #
+      # @param options [Hash]
+      # @return [Hash{Symbol => Object}]
+      def take_transport_options(options)
+        keys = options.keys.select { |k| Transport::OPTION_KEYS.include?(k.to_sym) }
+        keys.to_h { |k| [k.to_sym, options.delete(k)] }
+      end
+
+      def apply_transport
+        @provider.transport = @transport_options if @provider.respond_to?(:transport=)
       end
 
       # Raises {Cosmos::Llm::Egress::DeniedError} unless the egress policy

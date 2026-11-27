@@ -37,8 +37,6 @@ module Cosmos
         #
         # @param filesystem [Cosmos::Llm::VirtualFilesystem::Filesystem] The virtual filesystem to validate against
         # @return [Cosmos::Llm::Tool::Definition] A write file tool definition
-        # @raise [ArgumentError] If filesystem parameter is invalid
-        # @raise [StandardError] If an error occurs during file lookup or validation
         def self.write(filesystem)
           Cosmos::Llm::Tool.define(:write, register: false) do
             description 'Write content to a file in the virtual filesystem, creating or updating as needed'
@@ -57,12 +55,12 @@ module Cosmos
               file_path = params[:file_path]
               content = params[:content]
 
-              # Input validation
-              if file_path.nil? || !file_path.is_a?(String) || file_path.empty?
-                raise ArgumentError,
-                      'file_path parameter is required and must be a non-empty string'
+              # Input validation: report bad arguments as a failed result, like
+              # the other presets, rather than raising out of the tool call.
+              unless file_path.is_a?(String) && !file_path.empty?
+                next { success: false, error: 'file_path parameter is required and must be a non-empty string' }
               end
-              raise ArgumentError, 'content parameter must be a string' unless content.is_a?(String)
+              next { success: false, error: 'content parameter must be a string' } unless content.is_a?(String)
 
               begin
                 # Check if file already exists in virtual filesystem

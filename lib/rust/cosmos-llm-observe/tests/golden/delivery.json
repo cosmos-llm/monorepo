@@ -1,0 +1,32 @@
+[
+  {
+    "type": "delivered",
+    "id": "a"
+  },
+  {
+    "type": "dropped",
+    "id": "b",
+    "reason": {
+      "type": "rejected",
+      "status": 400,
+      "message": "invalid body"
+    }
+  },
+  {
+    "type": "dropped",
+    "id": "c",
+    "reason": {
+      "type": "retries_exhausted",
+      "status": 503,
+      "attempts": 3
+    }
+  },
+  {
+    "type": "dropped",
+    "id": "d",
+    "reason": {
+      "type": "io",
+      "message": "disk full"
+    }
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {:id "a" :type "delivered"}
+  {
+    :id "b"
+    :reason {:message "invalid body" :status 400 :type "rejected"}
+    :type "dropped"
+  }
+  {
+    :id "c"
+    :reason {:attempts 3 :status 503 :type "retries_exhausted"}
+    :type "dropped"
+  }
+  {
+    :id "d"
+    :reason {:message "disk full" :type "io"}
+    :type "dropped"
+  }
+]

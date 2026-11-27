@@ -33,32 +33,7 @@ module Cosmos
                 # Get all files from the filesystem
                 all_files = filesystem.all_files
 
-                # Convert glob pattern to regex
-                # Handle special glob characters:
-                # ** - matches any number of directories
-                # * - matches any characters except /
-                # ? - matches single character
-                # {a,b} - matches either a or b
-                regex_pattern = pattern.dup
-
-                # Escape regex special characters except glob wildcards
-                regex_pattern = regex_pattern.gsub(/([.+^$|()\[\]])/) { "\\#{Regexp.last_match(1)}" }
-
-                # Convert glob patterns to regex
-                regex_pattern = regex_pattern.gsub('**/', '(.*/)*') # ** matches any directories
-                regex_pattern = regex_pattern.gsub('**', '.*')     # ** at end matches anything
-                regex_pattern = regex_pattern.gsub('*', '[^/]*')   # * matches anything except /
-                regex_pattern = regex_pattern.gsub('?', '[^/]')    # ? matches single char
-
-                # Handle {a,b} alternation
-                regex_pattern = regex_pattern.gsub(/\{([^}]+)\}/) do
-                  options = Regexp.last_match(1).split(',').map(&:strip)
-                  "(#{options.join('|')})"
-                end
-
-                # Anchor the pattern
-                regex_pattern = "^#{regex_pattern}$"
-                regex = Regexp.new(regex_pattern)
+                regex = Cosmos::Llm::Tool::Preset.glob_regex(pattern)
 
                 # Filter files matching the pattern
                 matched_files = all_files.select { |file_info| regex.match?(file_info[:path]) }
@@ -81,6 +56,52 @@ module Cosmos
               end
             end
           end
+        end
+
+        # Splits a glob into tokens: +**/+, a trailing +/**+, +**+, +*+, +?+,
+        # a +{a,b}+ alternation, a run of literal characters, or any other
+        # single character (taken literally).
+        # @api private
+        GLOB_TOKEN = %r{\*\*/|/\*\*\z|\*\*|\*|\?|\{[^\}]*\}|[^*?\{/]+|.}m.freeze
+
+        # Regex source for each wildcard token
+        # @api private
+        GLOB_WILDCARDS = {
+          '**/' => '(?:.*/)?',
+          '/**' => '(?:/.*)?',
+          '**' => '.*',
+          '*' => '[^/]*',
+          '?' => '[^/]'
+        }.freeze
+
+        # Convert a glob pattern to an anchored regex (helper method)
+        #
+        # - +**/+ matches zero or more directories
+        # - a trailing +/**+ matches the directory itself and everything under it
+        # - +**+ elsewhere matches anything, including +/+
+        # - +*+ matches anything except +/+
+        # - +?+ matches exactly one character except +/+
+        # - +{a,b}+ matches either alternative (each may itself contain wildcards)
+        #
+        # Each token is translated once, so the regex emitted for one wildcard
+        # is never rewritten by the rule for another.
+        # @api private
+        def self.glob_regex(pattern)
+          Regexp.new("\\A#{glob_source(pattern)}\\z")
+        end
+
+        # @api private
+        def self.glob_source(pattern)
+          pattern.scan(GLOB_TOKEN).map { |token| glob_token_source(token) }.join
+        end
+
+        # @api private
+        def self.glob_token_source(token)
+          return GLOB_WILDCARDS[token] if GLOB_WILDCARDS.key?(token)
+          return Regexp.escape(token) unless token.start_with?('{') && token.end_with?('}')
+
+          alternatives = token[1...-1].split(',').map { |alt| glob_source(alt.strip) }
+          "(?:#{alternatives.join('|')})"
         end
       end
     end

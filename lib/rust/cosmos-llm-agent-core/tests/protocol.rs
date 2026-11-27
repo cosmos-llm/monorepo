@@ -492,17 +492,7 @@ async fn the_prompt_digest_is_logged_and_compared_on_resume() {
                 b
             }
         };
-        // The previous core's writer thread releases the log's lock shortly
-        // after shutdown; retry until it has.
-        for _ in 0..400 {
-            match build().start() {
-                Err(CoreError::SessionLocked(_)) => {
-                    std::thread::sleep(std::time::Duration::from_millis(5))
-                }
-                other => return other.unwrap(),
-            }
-        }
-        panic!("the session log stayed locked");
+        build().start().unwrap()
     };
     let stop = |h: cosmos_llm_agent_core::CoreHandle,
                 mut rx: tokio::sync::mpsc::Receiver<Event>| async move {

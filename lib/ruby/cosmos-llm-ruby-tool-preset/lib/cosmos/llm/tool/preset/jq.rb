@@ -48,7 +48,11 @@ module Cosmos
                     error: 'Filesystem not provided but file_path specified'
                   }
                 elsif file_path
-                  virtual_file = filesystem.find_file(file_path)
+                  begin
+                    virtual_file = filesystem.find_file(file_path)
+                  rescue StandardError => e
+                    next { success: false, error: e.message, file_path: file_path }
+                  end
                   if !virtual_file
                     {
                       success: false,
@@ -88,7 +92,7 @@ module Cosmos
                                    end
                                  when 'values'
                                    if data.is_a?(Hash)
-                                     data.values
+                                     data.keys.sort.map { |key| data[key] } # same order as `keys`
                                    elsif data.is_a?(Array)
                                      data
                                    else
@@ -149,6 +153,8 @@ module Cosmos
                                        current_part += char
                                      end
                                    end
+                                   raise 'Invalid query syntax: unclosed bracket' unless bracket_depth.zero?
+
                                    parts << current_part unless current_part.empty?
                                    parts = parts.reject(&:empty?)
                                    parts.each do |part|
@@ -236,7 +242,7 @@ module Cosmos
                                  end
                                when 'values'
                                  if data.is_a?(Hash)
-                                   data.values
+                                   data.keys.sort.map { |key| data[key] } # same order as `keys`
                                  elsif data.is_a?(Array)
                                    data
                                  else
@@ -297,6 +303,8 @@ module Cosmos
                                      current_part += char
                                    end
                                  end
+                                 raise 'Invalid query syntax: unclosed bracket' unless bracket_depth.zero?
+
                                  parts << current_part unless current_part.empty?
                                  parts = parts.reject(&:empty?)
                                  parts.each do |part|

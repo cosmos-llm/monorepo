@@ -19,7 +19,23 @@ module Cosmos
     #   rescue Cosmos::Llm::Error => e
     #     puts "LLM operation failed: #{e.message}"
     #   end
-    class Error < StandardError; end
+    class Error < StandardError
+      # The failure category this error's class stands for; see
+      # {Failure.classify_error} for one that also reads the message.
+      #
+      # @return [Symbol] one of {Failure::CATEGORIES}
+      def failure_category
+        Failure.error_category(self)
+      end
+
+      # The matching Rust +CosmosError+ variant name (+"rate_limit"+), for
+      # logs and stored verdicts that should not depend on the message.
+      #
+      # @return [String]
+      def variant_name
+        Failure.variant_name(self)
+      end
+    end
 
     # Error raised when an API request fails with an unexpected error.
     #
@@ -221,6 +237,19 @@ module Cosmos
     #   end
     class NetworkError < Error; end
 
+    # Error raised when the provider could not be reached: the connection was
+    # refused or reset, DNS failed, or TLS failed. Raised by the transport
+    # once its retries are spent; the instance answers +attempts+ and
+    # +stopped_because+ (see {Transport::AttemptHistory}).
+    #
+    # @example
+    #   begin
+    #     client.complete("Hello")
+    #   rescue Cosmos::Llm::ConnectionError => e
+    #     puts "Unreachable after #{e.attempts.size} attempt(s)"
+    #   end
+    class ConnectionError < NetworkError; end
+
     # Error raised when there is a problem with streaming responses.
     #
     # This occurs during streaming operations when the connection is interrupted,
@@ -237,5 +266,7 @@ module Cosmos
     class StreamingError < Error; end
   end
 end
+
+require 'cosmos/llm/failure'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

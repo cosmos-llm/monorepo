@@ -1,0 +1,7 @@
+{
+  "run_id": "run-1",
+  "name": "user_rating",
+  "verdict": "negative",
+  "value": -1.0,
+  "reason": "wrong file"
+}

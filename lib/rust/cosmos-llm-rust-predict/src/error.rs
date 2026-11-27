@@ -33,6 +33,29 @@ pub enum PredictError {
         attempts: usize,
     },
 
+    /// The reply was cut off by the output token limit.
+    ///
+    /// Not retried as a parse failure and never cached: asking again with the
+    /// same limit would cut it off again. Raise `max_tokens` instead.
+    #[error("the model's reply was cut off at the token limit ({})", limit_text(*.max_tokens))]
+    Truncated {
+        /// The `max_tokens` the request set, or `None` when it left the limit
+        /// to the provider's default.
+        max_tokens: Option<u32>,
+        /// The partial reply, verbatim.
+        completion: String,
+    },
+
+    /// The provider withheld the reply or the model declined to give one,
+    /// e.g. a content filter or an explicit refusal.
+    ///
+    /// Not retried as a parse failure and never cached.
+    #[error("the model refused to answer (finish_reason '{reason}')")]
+    Refused {
+        /// The finish reason the provider reported, verbatim.
+        reason: String,
+    },
+
     /// The language model failed.
     #[error("language model error: {0}")]
     Model(#[source] BoxError),
@@ -58,6 +81,13 @@ pub enum PredictError {
         /// The final attempt's error.
         last: Box<PredictError>,
     },
+}
+
+fn limit_text(max_tokens: Option<u32>) -> String {
+    match max_tokens {
+        Some(n) => format!("max_tokens {n}"),
+        None => "provider default".to_owned(),
+    }
 }
 
 impl From<AdapterError> for PredictError {

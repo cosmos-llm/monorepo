@@ -100,8 +100,8 @@ module Cosmos
         #     parameter :name, type: :string
         #     execute { |params| "Hello, #{params[:name]}!" }
         #   end
-        def define(name, register: true, &block)
-          tool = Definition.new(name, &block)
+        def define(name, register: true, &)
+          tool = Definition.new(name, &)
           global_registry.register(tool) if register
           tool
         end
@@ -142,6 +142,9 @@ require 'cosmos/llm/tool/executor'
 require 'cosmos/llm/tool/errors'
 require 'cosmos/llm/tool/session'
 require 'cosmos/llm/tool/progress'
+require 'cosmos/llm/tool/loop_guard'
+require 'cosmos/llm/tool/shell_effect'
+require 'cosmos/llm/tool/failure'
 require 'cosmos/llm/tool/loop'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

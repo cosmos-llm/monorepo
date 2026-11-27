@@ -39,6 +39,15 @@
 //! | `chat`        | each field under a `[[ ## name ## ]]` header              |
 //! | `json`        | one JSON object, requested in the prompt                  |
 //! | `json_schema` | one JSON object, also enforced through `response_format`  |
+//! | `tagged`      | each field inside its own `<name>…</name>` tag            |
+//!
+//! ## Tagged replies
+//!
+//! The [`tagged`] module holds a streaming parser for XML-ish formats,
+//! driven by a [`TaggedGrammar`](tagged::TaggedGrammar) IR: typed and
+//! range-checked attributes, raw CDATA payloads, UTF-8 byte caps, and soft
+//! warnings next to fatal errors. [`TaggedAdapter`] is the signature-shaped
+//! use of it.
 //!
 //! ## Swapping an adapter
 //!
@@ -62,9 +71,13 @@ mod error;
 mod json;
 pub mod json_stream;
 mod message;
+pub mod tagged;
+mod tagged_adapter;
 
 #[cfg(feature = "cli")]
 pub mod cli;
+#[cfg(feature = "trongo")]
+pub mod trongo;
 
 pub use adapter::{
     adapter, describe_field, input_values, output_values, render_value, Adapter, AdapterPlugin,
@@ -73,6 +86,7 @@ pub use chat::{ChatAdapter, TERMINATOR};
 pub use error::AdapterError;
 pub use json::{JsonAdapter, DEFAULT_SCHEMA_NAME};
 pub use message::Message;
+pub use tagged_adapter::TaggedAdapter;
 
 /// The registry crate, re-exported so plugins can register through it.
 pub use cosmos_llm_registry as registry;

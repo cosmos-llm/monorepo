@@ -884,14 +884,16 @@ async fn run_core(
         }
     }
 
-    // Shutdown: stop the turn, let it settle, flush the log, then drop the
+    // Shutdown: stop the turn, let it settle, close the log, then drop the
     // tools (which kills their background jobs) before saying goodbye.
+    // Closing, not just syncing, releases the log's lock before
+    // `ShutdownComplete`, so the session can be resumed right away.
     if let Some(r) = running.take() {
         r.cancel.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(5), r.handle).await;
     }
     if let Some(w) = &shared.writer {
-        if let Err(e) = w.sync().await {
+        if let Err(e) = w.finish().await {
             shared.warn(format!("session log: {e}")).await;
         }
     }

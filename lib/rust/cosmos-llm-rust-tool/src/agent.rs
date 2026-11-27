@@ -23,6 +23,7 @@ use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, L
 use crate::output_limit::{OutputLimit, SpillStore};
 use crate::spec::{ToolEffect, ToolSpec};
 use crate::thread::{merge_inputs, validate_history, InputQueue, StatusCell, ThreadStatus};
+use crate::timeline::{RunTimeline, TimelineRecorder};
 use crate::{Executor, Registry, Session, ToolDefinition};
 
 /// Anything that can answer a completion request.
@@ -326,6 +327,9 @@ pub struct RunOutcome {
     /// Each request's usage, with `usage` as its aggregate. See
     /// [`UsageLedger`] for the first request and for reconciliation.
     pub ledger: UsageLedger,
+    /// When things happened: time to first token, tool occupancy, phases.
+    /// Also sent as [`AgentEvent::Timeline`] as the run ends.
+    pub timeline: RunTimeline,
     /// The full message history, for inspection or replay.
     pub messages: Vec<Message>,
 }
@@ -395,6 +399,9 @@ pub struct RunHandles {
     pub steer: Option<InputQueue>,
     /// Updated as the run moves between phases.
     pub status: Option<StatusCell>,
+    /// Set by the loop for the run in progress; every emitted event passes
+    /// through it.
+    pub(crate) timeline: Option<Arc<Mutex<TimelineRecorder>>>,
 }
 
 impl RunHandles {
@@ -836,6 +843,8 @@ impl AgentLoop {
         if effective.events.is_none() {
             effective.events = self.events.clone();
         }
+        let recorder = Arc::new(Mutex::new(TimelineRecorder::new()));
+        effective.timeline = Some(Arc::clone(&recorder));
         let handles = &effective;
 
         let schemas = self.tool_schemas();
@@ -900,6 +909,8 @@ impl AgentLoop {
                         },
                     )
                     .await;
+                    let timeline = finish_timeline(&recorder);
+                    emit(handles, AgentEvent::Timeline { timeline }).await;
                     return Err(err);
                 }
             };
@@ -1040,12 +1051,21 @@ impl AgentLoop {
 
         set_status(handles, ThreadStatus::Idle);
         ledger.close(usage);
+        let timeline = finish_timeline(&recorder);
+        emit(
+            handles,
+            AgentEvent::Timeline {
+                timeline: timeline.clone(),
+            },
+        )
+        .await;
         Ok(RunOutcome {
             text,
             steps_taken,
             reason,
             usage,
             ledger,
+            timeline,
             messages: history.clone(),
         })
     }
@@ -1497,9 +1517,19 @@ fn add_loop_reminder(history: &mut Vec<Message>, warnings: &[LoopDetection], mer
 /// Sends an event, waiting if the channel is full. A dropped receiver is
 /// ignored: the run continues unobserved.
 async fn emit(handles: &RunHandles, event: AgentEvent) {
+    if let Some(recorder) = &handles.timeline {
+        recorder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .observe(&event);
+    }
     if let Some(tx) = &handles.events {
         let _ = tx.send(event).await;
     }
+}
+
+fn finish_timeline(recorder: &Mutex<TimelineRecorder>) -> RunTimeline {
+    recorder.lock().unwrap_or_else(|e| e.into_inner()).finish()
 }
 
 fn set_status(handles: &RunHandles, status: ThreadStatus) {
