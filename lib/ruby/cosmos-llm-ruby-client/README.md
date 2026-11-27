@@ -493,7 +493,35 @@ usage.cost                        # what the provider says it charged, or nil
 # nil when the price or the counts are unknown, never 0.
 cost = usage.estimate_cost(input: 3.0, output: 15.0, cache_read: 0.3)
 puts "Estimated cost: $#{cost.total}" if cost
+
+# Or from the model registry's list prices
+cost = Cosmos::Llm::Cost.for_model(usage, 'claude-sonnet-4-5')
+chat.cost                         # each reply priced at the model that wrote it
 ```
+
+### Model Registry
+
+Context windows, output caps, capabilities and prices for about a thousand
+models, from a snapshot built from [models.dev](https://models.dev). The
+snapshot lives in the Rust crate (`lib/rust/cosmos-llm-rust/data/models.json`)
+so both clients read the same file; `rake models:refresh` rebuilds it.
+
+```ruby
+registry = Cosmos::Llm.model_registry
+info = registry.find('claude-sonnet-4-5')          # also dated ids and aliases
+info.context_window                                 # => 200000
+info.supports?(:tools)                              # => true
+registry.find('claude-sonnet-4-5', provider: :openrouter).id # => "anthropic/claude-sonnet-4.5"
+client.model_info                                   # the client's model on its provider
+
+registry.price('my-model', provider: :openai, input: 1.0, output: 2.0)
+registry.register(id: 'llama3', context_window: 8192) # a local model, any provider
+registry.refresh!(providers: [:openai])             # merge the live model list
+```
+
+Entries in `~/.config/cosmos-llm/models.json` (or the file named by
+`CLLM_MODELS_FILE`) are laid over the snapshot: `{"models": [{"id": "gpt-4o",
+"provider": "openai", "context_window": 64000}]}`. Only the fields given change.
 
 ### Provider Utilities
 

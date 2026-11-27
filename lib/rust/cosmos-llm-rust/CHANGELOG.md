@@ -28,6 +28,10 @@
 
 ### Added
 
+- `data/models.json`: a model snapshot built from models.dev by the Ruby
+  client's `rake models:refresh`. Its entries are `ModelInfo` values (with
+  extra fields the Rust type ignores); `tests/model_snapshot.rs` keeps it
+  loadable. The built-in table (`models.trongo`) is unchanged.
 - Isoquant provider (`isoquant`): OpenAI-compatible chat completions, tool
   calling, streaming, and model listing against `https://api.isoquant.ai/v1`.
   `reasoning_effort` is rounded to the levels each model accepts (`low`/`high`/`max`

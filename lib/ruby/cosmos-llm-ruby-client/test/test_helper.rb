@@ -8,6 +8,9 @@ require 'cosmos/llm'
 
 Cosmos::Llm.configuration.clear
 
+# The shared snapshot, without the user's override file.
+Cosmos::Llm.model_registry = Cosmos::Llm::ModelRegistry.load(overrides: [])
+
 # Retries back off through this; tests never wait for real.
 Cosmos::Llm::Transport.sleeper = ->(_seconds) {}
 
