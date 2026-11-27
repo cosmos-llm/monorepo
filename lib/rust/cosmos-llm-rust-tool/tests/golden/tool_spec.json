@@ -31,5 +31,6 @@
       "type": "head"
     }
   },
-  "effect": "read_only"
+  "effect": "read_only",
+  "idempotent": true
 }

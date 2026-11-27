@@ -18,8 +18,8 @@ use tokio::sync::mpsc;
 use crate::approval::{ApprovalRequest, ApprovalScope, Approver, Decision};
 use crate::context::{ProgressSink, ToolContext};
 use crate::events::{AgentEvent, ToolOutcome, TurnStop};
-use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
 use crate::ledger::UsageLedger;
+use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
 use crate::output_limit::{OutputLimit, SpillStore};
 use crate::spec::{ToolEffect, ToolSpec};
 use crate::thread::{merge_inputs, validate_history, InputQueue, StatusCell, ThreadStatus};
@@ -754,6 +754,16 @@ impl AgentLoop {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
+    }
+
+    /// The registry, for crate-internal drivers (run retry).
+    pub(crate) fn registry_ref(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// The event channel set with [`with_events`](AgentLoop::with_events).
+    pub(crate) fn default_events(&self) -> Option<mpsc::Sender<AgentEvent>> {
+        self.events.clone()
     }
 
     /// The data half of every registered tool, in registration order.

@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Run-level retry and resume
+
+Added:
+
+- `run_retry::SideEffects`: what a run already did that a replay would
+  repeat (visible output, executed tool calls, calls to tools not marked
+  idempotent, successful writes, billable submits), counted from its
+  `AgentEvent`s and the tool specs.
+- `RunRetry::decide(failure, attempt, side_effects, policy, random)`: a pure
+  decision returning `RetryDecision` (`retry` | `resume` | `stop`, `type`
+  tagged). A stop names one `RetrySuppression`, checked in order:
+  `not_failed`, `cancel_requested`, `missing_failure_signal`, `hard_quota`,
+  `non_retryable_category`, `not_retryable`, `billable_network_rejection`,
+  `billable_status_not_retryable`, `retry_after_too_long`,
+  `unsafe_failure_stage`, `attempt_limit_reached`, `user_visible_output_seen`,
+  `tool_call_seen`, `artifact_write_seen`. Rate limits need a real 429;
+  timeouts and empty output retry only at `first_token_wait` (or resume at
+  `post_tool_resume`). One recovery by default.
+- Resume: when tools already ran and the failure came before the model
+  answered their results, the transcript is kept, dangling calls get a
+  synthetic error result (`close_dangling_tool_calls`), and
+  `CONTINUATION_MESSAGE` ("... do not repeat those tool calls") is appended.
+- Paid-request rule, on with `RunRetryPolicy::billable` or once a billable
+  tool ran: never after a network failure or timeout, only on 429/503, at
+  most once. `Retry-After` is obeyed up to 60 s, and a longer one stops.
+- Backoff: equal jitter over a doubling curve from `retry-policy`, base 1 s
+  for rate limits and 0.5 s otherwise, capped at 8 s.
+- `RunRetry::run` / `AgentLoop::run_with_retry`: the driver. Emits
+  `AgentEvent::RetryDecided` after each failed attempt, sleeps on the tokio
+  clock, and stops with the original error when cancelled during the wait.
+- `RunRetryPolicy` (serde, loads from JSON or `.trongo`), with goldens for it,
+  `RetryDecision` and `SideEffects`.
+- `ToolSpec::idempotent` and `ToolSpec::billable` (both default `false`,
+  omitted from the wire when false), with `ToolDefinition::idempotent` /
+  `billable`. With `replay_idempotent_tools`, a run whose executed calls were
+  all idempotent and wrote nothing may be retried from scratch.
+- `FailureEvidence::retry_after_ms`, from the error's `Retry-After`.
+
 ### Tool-loop guard
 
 Added:

@@ -67,4 +67,9 @@
     :type "turn_finished"
   }
   {:message "rate limited" :retryable true :type "error"}
+  {
+    :attempt 1
+    :decision {:reason "user_visible_output_seen" :type "stop"}
+    :type "retry_decided"
+  }
 ]

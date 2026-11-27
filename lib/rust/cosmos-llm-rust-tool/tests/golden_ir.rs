@@ -39,10 +39,12 @@ mod loop_irs {
     use cosmos_llm::ContentBlock;
     use cosmos_llm_tool::loop_guard::{LoopAction, LoopDetection, LoopTrigger};
     use cosmos_llm_tool::parameter::ParameterDef;
+    use cosmos_llm_tool::run_retry::CONTINUATION_MESSAGE;
     use cosmos_llm_tool::{
         AgentEvent, ApprovalRequest, ApprovalScope, Decision, LoopGuardMode, LoopPolicy,
-        OutputLimit, ParameterType, ThreadStatus, TokenUsage, ToolDefinition, ToolEffect,
-        ToolHints, ToolOutcome, ToolSpec, TurnStop, UsageLedger, UserInput,
+        OutputLimit, ParameterType, RetryDecision, RetrySuppression, RunRetryPolicy, SideEffects,
+        ThreadStatus, TokenUsage, ToolDefinition, ToolEffect, ToolHints, ToolOutcome, ToolSpec,
+        TurnStop, UsageLedger, UserInput,
     };
     use serde::{de::DeserializeOwned, Serialize};
     use serde_json::json;
@@ -58,6 +60,7 @@ mod loop_irs {
             )
             .read_only(true)
             .effect(ToolEffect::ReadOnly)
+            .idempotent(true)
             .timeout(Duration::from_secs(5))
             .output_limit(OutputLimit::new().max_lines(500))
             .spec()
@@ -190,7 +193,44 @@ mod loop_irs {
                 message: "rate limited".into(),
                 retryable: true,
             },
+            AgentEvent::RetryDecided {
+                attempt: 1,
+                decision: RetryDecision::Stop {
+                    reason: RetrySuppression::UserVisibleOutputSeen,
+                },
+            },
         ]
+    }
+
+    /// A paid-request policy allowing two recoveries, with resume off.
+    pub fn run_retry_policy() -> RunRetryPolicy {
+        RunRetryPolicy::default()
+            .max_retries(2)
+            .resume(false)
+            .replay_idempotent_tools(true)
+            .billable(true)
+    }
+
+    pub fn retry_decisions() -> Vec<RetryDecision> {
+        vec![
+            RetryDecision::Retry { delay_ms: 250 },
+            RetryDecision::Resume {
+                delay_ms: 20_000,
+                message: CONTINUATION_MESSAGE.into(),
+            },
+            RetryDecision::Stop {
+                reason: RetrySuppression::BillableNetworkRejection,
+            },
+        ]
+    }
+
+    /// What the `events()` fixture did: two visible deltas and one
+    /// successful, non-idempotent `edit` that writes.
+    pub fn side_effects() -> SideEffects {
+        let edit = ToolDefinition::new("edit")
+            .effect(ToolEffect::Mutating)
+            .spec();
+        SideEffects::from_events(&events(), &[tool_spec(), edit])
     }
 
     /// A timeout waiting for the model after a tool result, on a retry.
@@ -333,6 +373,13 @@ mod loop_golden {
     golden!(run_failure_golden, "run_failure", run_failure());
 
     golden!(usage_ledger_golden, "usage_ledger", usage_ledger());
+    golden!(
+        run_retry_policy_golden,
+        "run_retry_policy",
+        run_retry_policy()
+    );
+    golden!(retry_decision_golden, "retry_decision", retry_decisions());
+    golden!(side_effects_golden, "side_effects", side_effects());
 
     #[test]
     fn the_ledger_fixture_is_a_mismatch() {
@@ -373,5 +420,8 @@ mod loop_golden {
         write(dir, "loop_detection", &loop_detections());
         write(dir, "run_failure", &run_failure());
         write(dir, "usage_ledger", &usage_ledger());
+        write(dir, "run_retry_policy", &run_retry_policy());
+        write(dir, "retry_decision", &retry_decisions());
+        write(dir, "side_effects", &side_effects());
     }
 }
