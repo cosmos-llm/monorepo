@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/signature'
+require 'cosmos/llm/usage'
 
 require_relative 'module'
 require_relative 'prediction'
@@ -183,15 +184,15 @@ module Cosmos
             request: cacheable(request)
           )
           hit = store.read(key)
-          return [hit[:value]['completion'], hit[:value]['usage'], true] if hit
+          return [hit[:value]['completion'], Cosmos::Llm::Usage.coerce(hit[:value]['usage']), true] if hit
 
           completion, usage = call_client(request)
-          store.write(key, { 'completion' => completion, 'usage' => usage })
+          store.write(key, { 'completion' => completion, 'usage' => usage&.to_h })
           [completion, usage, false]
         end
 
         # @param request [Hash] the completion parameters
-        # @return [Array(String, Hash)] completion text and usage
+        # @return [Array(String, Cosmos::Llm::Usage)] completion text and usage
         def call_client(request)
           response = client.completion(**request)
           [text_of(response), usage_of(response)]
@@ -258,9 +259,9 @@ module Cosmos
         end
 
         # @param response [Object] the provider response
-        # @return [Hash, nil] token usage, if the provider reported any
+        # @return [Cosmos::Llm::Usage, nil] token usage, if the provider reported any
         def usage_of(response)
-          response.respond_to?(:usage) ? response.usage : nil
+          response.respond_to?(:usage) ? Cosmos::Llm::Usage.coerce(response.usage) : nil
         end
 
         # Builds the correction turn appended after a parse failure.
@@ -279,7 +280,7 @@ module Cosmos
 
         # @param values [Hash] the coerced output values
         # @param completion [String] the raw model output
-        # @param usage [Hash, nil] token usage
+        # @param usage [Cosmos::Llm::Usage, nil] token usage
         # @param cached [Boolean] whether the completion came from the cache
         # @return [Prediction] the assembled prediction
         def build_prediction(values, completion, usage, cached)

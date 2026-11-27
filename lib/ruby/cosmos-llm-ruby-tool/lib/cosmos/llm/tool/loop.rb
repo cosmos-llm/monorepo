@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -87,11 +88,11 @@ module Cosmos
         # @param session [Session, nil] per-run state shared with the tools. When
         #   given, the loop stops as soon as +session.finished?+ is true, which is
         #   how a +done+ tool ends a run before +max_steps+.
-        # @param budget [Proc, nil] called after each turn with the usage totals
-        #   accumulated so far (+{ prompt_tokens:, completion_tokens:, total_tokens:,
-        #   steps: }+). Returning false stops the run with +:budget+. OpenAI,
-        #   Anthropic and Gemini usage keys are all understood; tokens are zero
-        #   for providers that report no usage.
+        # @param budget [Proc, nil] called after each turn with the usage
+        #   accumulated so far, a +Cosmos::Llm::Usage+, and (when it takes two
+        #   arguments) the number of turns taken. Returning false stops the run
+        #   with +:budget+. A count no turn reported is nil, not 0, so compare
+        #   with +usage.total_tokens.to_i+.
         # @param on_event [Proc, nil] called with +(kind, payload)+ as the run
         #   proceeds: +:text+ with the assistant's text, +:tool+ with
         #   +{ name:, input:, result: }+ per dispatched call.
@@ -102,8 +103,8 @@ module Cosmos
         # @yieldreturn [String] the tool result content
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages: }+ —
         #   the model's final text, turns taken, why the run ended (+:finished+,
-        #   +:steps+, or +:budget+), accumulated token usage, and the full message
-        #   history.
+        #   +:steps+, or +:budget+), the summed +Cosmos::Llm::Usage+ of every
+        #   turn, and the full message history.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @example Dispatch through a registry
@@ -114,7 +115,9 @@ module Cosmos
         #   end
         # @example Stop on a token ceiling
         #   Loop.run(client: client, tools: registry, user: msg,
-        #            budget: ->(u) { u[:total_tokens] < 100_000 })
+        #            budget: ->(usage) { usage.total_tokens.to_i < 100_000 })
+        # @example Stop after two turns
+        #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, &dispatch)
           format ||= history_format(client)
@@ -127,14 +130,14 @@ module Cosmos
           messages << { role: 'user', content: user }
           last_text = ''
           steps_taken = 0
-          usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, steps: 0 }
+          usage = nil
           reason = :finished
 
           max_steps.times do |i|
             steps_taken = i + 1
             response = client.completion(messages: messages, tools: tool_schemas)
             last_text = response.text.to_s unless response.text.to_s.empty?
-            accumulate_usage(usage, response, steps_taken)
+            usage = add_usage(usage, response)
 
             calls = normalize_tool_calls(response)
             if calls.empty?
@@ -153,7 +156,7 @@ module Cosmos
               break
             end
 
-            if budget && !budget.call(usage)
+            if budget && !within_budget?(budget, usage, steps_taken)
               reason = :budget
               break
             end
@@ -161,7 +164,8 @@ module Cosmos
             reason = :steps if steps_taken >= max_steps
           end
 
-          { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage, messages: messages }
+          { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage || empty_usage,
+            messages: messages }
         end
 
         # @api private
@@ -265,58 +269,32 @@ module Cosmos
         end
         private_class_method :openai_tool_turn
 
-        # Adds a response's token usage to the running totals.
+        # Adds a response's usage to the running total. Whatever the response
+        # reports goes through +Usage.coerce+, so a +Usage+, a provider's raw
+        # hash or an object with token readers all work; a response with no
+        # usage leaves the total as it was.
         #
-        # Providers vary in what they report and some report nothing at all, so
-        # every field is read defensively — a missing usage block leaves the
-        # totals untouched rather than raising partway through a run.
-        #
         # @api private
-        def self.accumulate_usage(usage, response, steps)
-          usage[:steps] = steps
-          return unless response.respond_to?(:usage)
+        def self.add_usage(total, response)
+          reported = response.respond_to?(:usage) ? Cosmos::Llm::Usage.coerce(response.usage) : nil
+          return total if reported.nil?
 
-          reported = usage_hash(response.usage)
-          return if reported.empty?
-
-          prompt = usage_field(reported, USAGE_KEYS[:prompt_tokens])
-          completion = usage_field(reported, USAGE_KEYS[:completion_tokens])
-          total = usage_field(reported, USAGE_KEYS[:total_tokens])
-          total ||= prompt.to_i + completion.to_i if prompt || completion
-
-          usage[:prompt_tokens] += prompt.to_i
-          usage[:completion_tokens] += completion.to_i
-          usage[:total_tokens] += total.to_i
+          total.nil? ? reported : total + reported
         end
-        private_class_method :accumulate_usage
-
-        # Usage keys per field, in lookup order: OpenAI chat-completions,
-        # Anthropic, then Gemini.
-        USAGE_KEYS = {
-          prompt_tokens: %w[prompt_tokens input_tokens promptTokenCount],
-          completion_tokens: %w[completion_tokens output_tokens candidatesTokenCount],
-          total_tokens: %w[total_tokens totalTokenCount]
-        }.freeze
-        private_constant :USAGE_KEYS
+        private_class_method :add_usage
 
         # @api private
-        def self.usage_hash(reported)
-          return reported if reported.is_a?(Hash)
-          return reported.to_h if reported.respond_to?(:to_h)
-
-          {}
+        def self.empty_usage
+          Cosmos::Llm::Usage.new(source: :derived)
         end
-        private_class_method :usage_hash
+        private_class_method :empty_usage
 
         # @api private
-        def self.usage_field(reported, names)
-          names.each do |name|
-            value = reported[name] || reported[name.to_sym]
-            return value unless value.nil?
-          end
-          nil
+        def self.within_budget?(budget, usage, steps)
+          usage ||= empty_usage
+          budget.lambda? && budget.arity == 1 ? budget.call(usage) : budget.call(usage, steps)
         end
-        private_class_method :usage_field
+        private_class_method :within_budget?
 
         # Runs each call and returns the result strings, in call order. A
         # failing tool becomes a "Tool error" result the model can read.

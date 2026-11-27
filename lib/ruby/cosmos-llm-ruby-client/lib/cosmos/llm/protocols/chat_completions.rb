@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
 
@@ -209,9 +210,42 @@ module Cosmos
                                           provider_id: call['id'])
           end
           Message.new(role: :assistant, content: content,
-                      meta: { finish_reason: choice['finish_reason'], usage: body['usage'], model: body['model'],
+                      meta: { finish_reason: choice['finish_reason'], usage: usage(body['usage']), model: body['model'],
                               provider: provider, raw: body }.compact)
         end
+
+        # Maps a chat-completions +usage+ block to {Usage}.
+        #
+        # +prompt_tokens+ already includes cached input here (inclusive
+        # accounting). Cache reads come from +prompt_tokens_details+ (or
+        # DeepSeek's +prompt_cache_hit_tokens+), reasoning from
+        # +completion_tokens_details+. The charged cost is OpenRouter's
+        # +cost+ or xAI's +cost_in_usd_ticks+; absent, it is nil.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash) && !raw.empty?
+
+          input = raw['prompt_tokens_details'] || {}
+          cost = charged_cost(raw)
+          Usage.new(prompt_tokens: raw['prompt_tokens'], completion_tokens: raw['completion_tokens'],
+                    total_tokens: raw['total_tokens'],
+                    cache_read_tokens: input['cached_tokens'] || raw['prompt_cache_hit_tokens'],
+                    cache_write_tokens: input['cache_write_tokens'],
+                    reasoning_tokens: raw.dig('completion_tokens_details', 'reasoning_tokens'),
+                    cost: cost, accounting: :inclusive, source: :provider,
+                    cost_status: cost ? CostStatus.available : CostStatus.unpriced(:not_reported))
+        end
+
+        # @api private
+        def self.charged_cost(raw)
+          ticks = raw['cost_in_usd_ticks']
+          raw['cost'] || (ticks && (ticks * XAI_USD_PER_TICK))
+        end
+
+        # xAI reports its charge in ticks of 1e-10 USD.
+        XAI_USD_PER_TICK = 1e-10
 
         # --- response objects ----------------------------------------------
 

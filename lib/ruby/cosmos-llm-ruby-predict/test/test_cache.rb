@@ -120,6 +120,22 @@ class TestCache < Minitest::Test
       assert_equal 'yes', second.answer
       refute first.cached?
       assert second.cached?
+      assert_equal first.usage, second.usage, 'usage survives the JSON round trip'
+    end
+  end
+
+  def test_a_fresh_instance_reads_usage_back_from_disk
+    Dir.mktmpdir do |dir|
+      client = FakeClient.new("[[ ## answer ## ]]\nyes\n")
+      first = Cosmos::Llm::Predict::Predict.new('question -> answer', client: client, cache: Cache.new(directory: dir))
+                                           .call(question: 'Why?')
+      again = Cosmos::Llm::Predict::Predict.new('question -> answer', client: client,
+                                                                      cache: Cache.new(directory: dir))
+                                           .call(question: 'Why?')
+
+      assert again.cached?
+      assert_instance_of Cosmos::Llm::Usage, again.usage
+      assert_equal first.usage, again.usage
     end
   end
 

@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/block'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -16,9 +17,9 @@ module Cosmos
     # - +name+: optional tool name some providers attach to a result.
     # - +cache+: a prompt-cache breakpoint after the last block
     #   (+:ephemeral+ or +:ephemeral_long+).
-    # - +meta+: +finish_reason+, +usage+, +model+, +provider+ and +raw+ (the
-    #   parsed response body). Not part of the Rust shape; {#to_h} writes it
-    #   only when set, and never writes +raw+.
+    # - +meta+: +finish_reason+, +usage+ (a {Usage}), +model+, +provider+
+    #   and +raw+ (the parsed response body). Not part of the Rust shape;
+    #   {#to_h} writes it only when set, and never writes +raw+.
     #
     # {#to_h} and {.from_h} use the Rust client's serde shape, so golden
     # fixtures are shared. {.from_h} also accepts the older hash shapes
@@ -34,7 +35,7 @@ module Cosmos
         raise ArgumentError, "unknown role #{role.inspect}" unless Message::ROLES.include?(role)
 
         super(role: role, content: Block.coerce_list(content), name: name,
-              cache: Block.cache_hint(cache), meta: (meta || {}).transform_keys(&:to_sym).freeze)
+              cache: Block.cache_hint(cache), meta: Message.meta(meta))
       end
 
       # @return [Message] a +system+ message
@@ -84,6 +85,16 @@ module Cosmos
         end
         content += Array(get[:tool_calls]).map { |call| legacy_tool_call(call) }
         new(role: get[:role], content: content, name: get[:name], cache: get[:cache], meta: get[:meta] || {})
+      end
+
+      # Symbol keys, and +usage+ as a {Usage} (a hash read back from JSON is
+      # coerced).
+      #
+      # @api private
+      def self.meta(meta)
+        meta = (meta || {}).transform_keys(&:to_sym)
+        meta[:usage] = Usage.coerce(meta[:usage]) if meta[:usage].is_a?(Hash)
+        meta.freeze
       end
 
       # @api private

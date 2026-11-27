@@ -69,6 +69,7 @@ class TestChatCompletionsResponse < Minitest::Test
   def test_google_exposes_usage_metadata
     response = P::Google::GoogleResponse.new('candidates' => [], 'usageMetadata' => { 'totalTokenCount' => 7 })
 
-    assert_equal 7, response.usage['totalTokenCount']
+    assert_equal 7, response.raw_usage['totalTokenCount']
+    assert_equal 7, response.usage.total_tokens
   end
 end

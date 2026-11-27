@@ -4,6 +4,8 @@
 # LLM API calls. It offers convenient methods to work with response objects from
 # different providers, abstracting away the complexity of response structure variations.
 
+require 'cosmos/llm/usage'
+
 module Cosmos
   module Llm
     # Helper methods for working with LLM responses
@@ -59,43 +61,27 @@ module Cosmos
         end.compact
       end
 
-      # Extracts token usage information from a response
+      # Extracts token counts from a response.
       #
-      # Handles both OpenAI-shaped usage objects (responding to
-      # +#prompt_tokens+/+#completion_tokens+/+#total_tokens+) and Anthropic's
-      # raw usage hash (+{"input_tokens" => ..., "output_tokens" => ...}+,
-      # returned as-is by +AnthropicResponse#usage+, with no +total_tokens+
-      # key), so this works across providers without raising.
+      # Reads the response's {Usage} (or anything {Usage.coerce} accepts),
+      # so it works across providers. +prompt_tokens+ includes cached input
+      # for every provider, Anthropic too.
       #
       # @param response [Object] The API response object
       # @return [Hash, nil] Hash with :prompt_tokens, :completion_tokens, :total_tokens
+      #   (each nil when the provider did not report it)
       # @example Get token usage
       #   response = client.completion(messages: [...])
       #   usage = ResponseHelpers.token_usage(response)
       #   puts "Used #{usage[:total_tokens]} tokens"
       def token_usage(response)
-        return nil unless response&.respond_to?(:usage)
+        return nil unless response.respond_to?(:usage)
 
-        usage = response.usage
+        usage = Usage.coerce(response.usage)
         return nil unless usage
 
-        if usage.is_a?(Hash)
-          prompt_tokens = usage['prompt_tokens'] || usage[:prompt_tokens] || usage['input_tokens'] || usage[:input_tokens]
-          completion_tokens = usage['completion_tokens'] || usage[:completion_tokens] || usage['output_tokens'] || usage[:output_tokens]
-          total_tokens = usage['total_tokens'] || usage[:total_tokens] || (prompt_tokens.to_i + completion_tokens.to_i)
-
-          {
-            prompt_tokens: prompt_tokens,
-            completion_tokens: completion_tokens,
-            total_tokens: total_tokens
-          }
-        else
-          {
-            prompt_tokens: usage.prompt_tokens,
-            completion_tokens: usage.completion_tokens,
-            total_tokens: usage.total_tokens
-          }
-        end
+        { prompt_tokens: usage.prompt_tokens, completion_tokens: usage.completion_tokens,
+          total_tokens: usage.total_tokens }
       end
 
       # Extracts the finish reason from a response
@@ -156,45 +142,6 @@ module Cosmos
         return nil unless response&.respond_to?(:model)
 
         response.model
-      end
-
-      # Calculates the cost of a response (approximate)
-      #
-      # This is a rough estimate based on common pricing. For accurate costs,
-      # consult your provider's pricing page.
-      #
-      # @param response [Object] The API response object
-      # @param model [String, nil] Optional model name for pricing lookup
-      # @return [Float, nil] Estimated cost in USD
-      # @example Estimate cost
-      #   response = client.completion(messages: [...])
-      #   cost = ResponseHelpers.estimate_cost(response)
-      #   puts "Estimated cost: $#{cost}"
-      def estimate_cost(response, model = nil)
-        usage = token_usage(response)
-        return nil unless usage
-
-        model ||= model_used(response)
-        return nil unless model
-
-        # Rough pricing estimates (as of 2025)
-        pricing = case model
-                  when /gpt-4-turbo/
-                    { prompt: 0.01 / 1000, completion: 0.03 / 1000 }
-                  when /gpt-4/
-                    { prompt: 0.03 / 1000, completion: 0.06 / 1000 }
-                  when /gpt-3.5-turbo/
-                    { prompt: 0.0015 / 1000, completion: 0.002 / 1000 }
-                  when /claude-3-opus/
-                    { prompt: 0.015 / 1000, completion: 0.075 / 1000 }
-                  when /claude-3-sonnet/
-                    { prompt: 0.003 / 1000, completion: 0.015 / 1000 }
-                  else
-                    return nil # Unknown model
-                  end
-
-        (usage[:prompt_tokens] * pricing[:prompt]) +
-          (usage[:completion_tokens] * pricing[:completion])
       end
     end
   end

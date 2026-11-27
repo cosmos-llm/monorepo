@@ -50,7 +50,7 @@ class TestProviderAnthropic < Minitest::Test
     assert_instance_of Cosmos::Llm::Providers::Anthropic::AnthropicResponse, response
     assert_equal 'Test response', response.choices.first.to_s
     assert_equal 'end_turn', response.choices.first.stop_reason
-    assert_equal({ 'input_tokens' => 10, 'output_tokens' => 25 }, response.usage)
+    assert_equal({ 'input_tokens' => 10, 'output_tokens' => 25 }, response.raw_usage)
     assert_requested :post, 'https://api.anthropic.com/v1/messages'
   end
 

@@ -129,6 +129,16 @@ module Cosmos
           request.with(extra: request.extra.merge('provider' => @routing.to_h))
         end
 
+        # Asks for the charged cost in +usage+ (+usage: { include: true }+),
+        # as the Rust client does, unless the caller set +usage+ itself.
+        # Requesting it costs nothing; without it {Usage#cost} is nil.
+        def finalize_body(operation, body, _request)
+          return body unless %i[chat stream].include?(operation)
+          return body if body.key?('usage') || body.key?(:usage)
+
+          body.merge('usage' => { 'include' => true })
+        end
+
         # Coerces a Routing, a Hash, or nil into a Routing (or nil).
         def normalize_routing(routing)
           case routing

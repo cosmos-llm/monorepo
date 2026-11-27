@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -42,6 +43,21 @@ module Cosmos
 
         def error_text(body) = body['message']
 
+        # Maps a v2 +usage+ block to {Usage}: the +tokens+ the model saw,
+        # else the +billed_units+.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash)
+
+          counts = raw['tokens'] || raw['billed_units']
+          return nil unless counts.is_a?(Hash) && !counts.empty?
+
+          Usage.new(prompt_tokens: counts['input_tokens'], completion_tokens: counts['output_tokens'],
+                    accounting: :inclusive, source: :provider, cost_status: CostStatus.unpriced(:not_reported))
+        end
+
         # A chat response: one choice per content item.
         class Response
           attr_reader :raw_response
@@ -49,6 +65,12 @@ module Cosmos
           def initialize(response)
             @raw_response = response
           end
+
+          # @return [Usage, nil] the normalized usage
+          def usage = CohereChat.usage(raw_usage)
+
+          # @return [Hash, nil] Cohere's own +usage+ block
+          def raw_usage = @raw_response.is_a?(Hash) ? @raw_response['usage'] : nil
 
           def choices
             @raw_response.dig('message', 'content')&.map { |generation| Choice.new(generation) } || []

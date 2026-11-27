@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -215,8 +216,28 @@ module Cosmos
             end
           end
           Message.new(role: :assistant, content: content,
-                      meta: { finish_reason: body['stop_reason'], usage: body['usage'], model: body['model'],
+                      meta: { finish_reason: body['stop_reason'], usage: usage(body['usage']), model: body['model'],
                               provider: PROVIDER, raw: body }.compact)
+        end
+
+        # Maps a Messages +usage+ block to {Usage}.
+        #
+        # Anthropic's +input_tokens+ leaves out cache reads and writes
+        # (additive accounting); they are added back, so +prompt_tokens+
+        # counts every input token, as for every other provider. Anthropic
+        # never reports what it charged.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash) && !raw.empty?
+
+          read = raw['cache_read_input_tokens']
+          write = raw['cache_creation_input_tokens']
+          input = raw['input_tokens']
+          Usage.new(prompt_tokens: input && (input + read.to_i + write.to_i), completion_tokens: raw['output_tokens'],
+                    cache_read_tokens: read, cache_write_tokens: write, accounting: :additive, source: :provider,
+                    cost_status: CostStatus.unpriced(:not_reported))
         end
 
         # --- response objects ----------------------------------------------
@@ -234,7 +255,13 @@ module Cosmos
             [Choice.new(@raw_response)]
           end
 
+          # @return [Usage, nil] the normalized usage
           def usage
+            AnthropicMessages.usage(raw_usage)
+          end
+
+          # @return [Hash, nil] Anthropic's own +usage+ block
+          def raw_usage
             @raw_response['usage']
           end
 

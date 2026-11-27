@@ -432,9 +432,16 @@ puts "Used #{tokens[:total_tokens]} tokens"
 reason = Cosmos::Llm::ResponseHelpers.finish_reason(response)
 puts "Finished: #{reason}"
 
-# Estimate cost
-cost = Cosmos::Llm::ResponseHelpers.estimate_cost(response)
-puts "Estimated cost: $#{cost}"
+# Normalized usage: the same fields for every provider
+usage = response.usage            # => Cosmos::Llm::Usage
+usage.prompt_tokens               # includes cached input, Anthropic too
+usage.cache_read_tokens           # nil when the provider did not say
+usage.cost                        # what the provider says it charged, or nil
+
+# Estimate a cost from your own prices (USD per million tokens).
+# nil when the price or the counts are unknown, never 0.
+cost = usage.estimate_cost(input: 3.0, output: 15.0, cache_read: 0.3)
+puts "Estimated cost: $#{cost.total}" if cost
 ```
 
 ### Provider Utilities

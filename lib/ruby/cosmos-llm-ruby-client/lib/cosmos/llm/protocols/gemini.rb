@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/protocol'
+require 'cosmos/llm/usage'
 
 module Cosmos
   module Llm
@@ -195,8 +196,30 @@ module Cosmos
             end
           end
           Message.new(role: :assistant, content: content,
-                      meta: { finish_reason: candidate['finishReason'], usage: body['usageMetadata'],
+                      meta: { finish_reason: candidate['finishReason'], usage: usage(body['usageMetadata']),
                               model: body['modelVersion'], provider: PROVIDER, raw: body }.compact)
+        end
+
+        # Maps +usageMetadata+ to {Usage}.
+        #
+        # +promptTokenCount+ includes cached content (inclusive accounting),
+        # and tool-use prompt tokens are added to it. Gemini counts thoughts
+        # apart from +candidatesTokenCount+; they are added back, so
+        # +completion_tokens+ includes reasoning as it does elsewhere.
+        #
+        # @param raw [Hash, nil]
+        # @return [Usage, nil]
+        def self.usage(raw)
+          return nil unless raw.is_a?(Hash) && !raw.empty?
+
+          prompt = raw['promptTokenCount']
+          output = raw.values_at('candidatesTokenCount', 'thoughtsTokenCount')
+          thoughts = output.last
+          Usage.new(prompt_tokens: prompt && (prompt + raw['toolUsePromptTokenCount'].to_i),
+                    completion_tokens: (output.sum(&:to_i) if output.any?),
+                    total_tokens: raw['totalTokenCount'], cache_read_tokens: raw['cachedContentTokenCount'],
+                    reasoning_tokens: thoughts, accounting: :inclusive, source: :provider,
+                    cost_status: CostStatus.unpriced(:not_reported))
         end
 
         # --- response objects ----------------------------------------------
@@ -223,9 +246,13 @@ module Cosmos
             parts.any? { |p| p.is_a?(Hash) && p['functionCall'] }
           end
 
-          # @return [Hash, nil] Gemini's +usageMetadata+ (+promptTokenCount+,
-          #   +candidatesTokenCount+, +totalTokenCount+)
+          # @return [Usage, nil] the normalized usage
           def usage
+            Gemini.usage(raw_usage)
+          end
+
+          # @return [Hash, nil] Gemini's own +usageMetadata+
+          def raw_usage
             @raw_response['usageMetadata']
           end
 
