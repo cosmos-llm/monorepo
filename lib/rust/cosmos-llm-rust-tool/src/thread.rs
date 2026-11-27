@@ -465,6 +465,7 @@ impl Thread {
             reason: StopReason::Finished,
             usage: TokenUsage::default(),
             ledger: UsageLedger::new(),
+            timeline: crate::timeline::RunTimeline::new(),
             messages: self.history.clone(),
         });
         ledger.close(total);

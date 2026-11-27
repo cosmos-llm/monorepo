@@ -119,7 +119,8 @@ impl EventRedactor {
             | AgentEvent::ApprovalResolved { .. }
             | AgentEvent::ToolStarted { .. }
             | AgentEvent::Usage { .. }
-            | AgentEvent::TurnFinished { .. } => {}
+            | AgentEvent::TurnFinished { .. }
+            | AgentEvent::Timeline { .. } => {}
             // A variant added later: mask every string in it rather than
             // export it unexamined.
             _ => return self.masked_event(event),

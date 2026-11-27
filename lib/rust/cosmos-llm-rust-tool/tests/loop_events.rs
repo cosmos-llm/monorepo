@@ -118,6 +118,11 @@ async fn run_collect(
     while let Some(e) = rx.recv().await {
         events.push(e);
     }
+    // The run's last event is its timeline, the same one the outcome holds.
+    match events.pop() {
+        Some(AgentEvent::Timeline { timeline }) => assert_eq!(timeline, outcome.timeline),
+        other => panic!("expected a closing timeline, got {other:?}"),
+    }
     (outcome, events)
 }
 
@@ -300,7 +305,14 @@ async fn a_slow_consumer_on_a_tiny_channel_loses_nothing() {
         .unwrap();
     drop(tx);
 
-    assert_eq!(consumer.await.unwrap(), reference);
+    // Everything but the timeline, whose clock readings differ run to run.
+    let got: Vec<AgentEvent> = consumer
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| !matches!(e, AgentEvent::Timeline { .. }))
+        .collect();
+    assert_eq!(got, reference);
 }
 
 #[tokio::test]
@@ -901,4 +913,43 @@ async fn a_thread_keeps_queued_input_after_an_interrupt() {
     assert_eq!(outcome.reason, StopReason::Interrupted);
     assert_eq!(thread.queue().len(), 1);
     assert_eq!(thread.status(), ThreadStatus::Idle);
+}
+
+// ---- -1124: lifecycle marks and phases -------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn parallel_tools_occupy_their_union_on_the_outcome_timeline() {
+    use cosmos_llm_tool::timeline::{Mark, PhaseName};
+
+    let mut registry = Registry::new();
+    for (name, ms) in [("slow", 1000u64), ("slower", 1500)] {
+        registry.register(ToolDefinition::new(name).async_handler(move |_| {
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                Ok(json!("done"))
+            })
+        }));
+    }
+    let spy = Spy(MockProvider::new()
+        .respond_with_blocks(vec![
+            tool_use("a", "slow", json!({})),
+            tool_use("b", "slower", json!({})),
+        ])
+        .respond("finished"));
+    let agent = AgentLoop::new(registry).with_model("m");
+    let mut history = vec![Message::user("go")];
+
+    let (outcome, _) = run_collect(&agent, &spy, &mut history, &CancellationToken::new()).await;
+
+    let t = &outcome.timeline;
+    assert!(t.mark(Mark::FirstModelEvent).is_some());
+    assert!(t.mark(Mark::FirstToolStart).is_some());
+    assert_eq!(
+        t.mark(Mark::FirstToolResult),
+        Some(Duration::from_millis(1000))
+    );
+    // 1s and 1.5s in parallel: 1.5s of wall clock, not 2.5s.
+    assert_eq!(t.tool_occupancy().duration_us, 1_500_000);
+    assert_eq!(t.bottleneck().unwrap().name, PhaseName::ToolExecution);
+    assert_eq!(t.last_phase(), Some(PhaseName::Finalize));
 }

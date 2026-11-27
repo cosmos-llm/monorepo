@@ -1,0 +1,11 @@
+[
+  {:type "matched"}
+  {
+    :diff [
+      {:candidate "text" :path "/0/event_type" :primary "text_delta"}
+      {:candidate true :path "/1/body/extra"}
+    ]
+    :type "mismatch"
+  }
+  {:message "no mapping for score" :side "candidate" :type "render_failed"}
+]

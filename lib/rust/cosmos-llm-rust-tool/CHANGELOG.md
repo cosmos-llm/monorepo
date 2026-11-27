@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Lifecycle marks and phases
+
+Added:
+
+- `timeline::RunTimeline`: a data-only record of a run's `Mark`s
+  (`run_start`, `model_call_start`, `first_model_event`, `first_token`,
+  `first_visible_output`, `first_tool_call`, `first_tool_start`,
+  `first_tool_result`, `finalize_start`, `run_end`) and its tool and
+  approval intervals, in microseconds since the run started. Filled from
+  the run's own `AgentEvent`s. Empty reasoning frames count as a model
+  event but not as a token or visible output.
+- `phases()` (`startup`, `first_event_wait`, `stream_output`,
+  `approval_wait`, `tool_execution`, `finalize`), `bottleneck()`,
+  `last_phase()` (where a stalled run stopped), `time_to_first_token()`,
+  and `tool_occupancy()`, an interval union clipped to the active window
+  that carries its `method`. Boundaries are versioned by
+  `RUN_PHASE_SCHEMA_VERSION` (1), stored on each timeline.
+- `observe_produced` takes a producer's own start time, which wins over
+  arrival for a tool reported only once it ended.
+- `RunOutcome::timeline`, and `AgentEvent::Timeline`, sent once as a run
+  ends (also after `Error`). Golden files `run_timeline.{json,trongo}`.
+
 ### Run-level retry and resume
 
 Added:

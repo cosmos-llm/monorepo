@@ -3,7 +3,7 @@ name = "cosmos-llm-observe"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
-description = "Secret and PII redaction, and fail-closed tool payload policy, for LLM logs and traces"
+description = "Secret and PII redaction, fail-closed tool payload policy, and trace exporters for LLM logs and traces"
 license = "MIT"
 repository = "https://github.com/durableprogramming/cosmos-llm-rust"
 documentation = "https://docs.rs/cosmos-llm-observe"
@@ -17,8 +17,9 @@ default = ["trongo"]
 # `from_trongo`/`to_trongo` for the serde IRs (`RuleSet`, `PayloadPolicy`).
 # The IR types themselves never depend on it.
 trongo = ["dep:trongoscript"]
-# `EventRedactor`, which redacts `cosmos_llm_tool::AgentEvent`s. Off by default
-# because it pulls in the tool crate's agent loop and the HTTP client behind it.
+# `EventRedactor`, which redacts `cosmos_llm_tool::AgentEvent`s, and the
+# `trace` and `transcript` modules built on it. Off by default because it pulls
+# in the tool crate's agent loop and the HTTP client behind it.
 agent = ["dep:cosmos-llm-tool", "dep:cosmos-llm"]
 
 [dependencies]
@@ -26,6 +27,7 @@ regex = "1.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+sha2 = "0.10"
 trongoscript = { version = "0.1", optional = true }
 cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"], optional = true }
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }

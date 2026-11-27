@@ -1,0 +1,22 @@
+[
+  {:run_id "run-1" :schema "cosmos-llm-transcript" :type "header" :v 1}
+  {:text "Fix the test, then mail [REDACTED:email]" :type "user"}
+  {:text "Run it first." :type "thinking"}
+  {:text "Running the tests." :type "text"}
+  {
+    :call_id "c1"
+    :input {:command "cargo test"}
+    :name "bash"
+    :type "tool_call"
+  }
+  {
+    :call_id "c1"
+    :result {
+      :content [
+        {:text "test result: ok" :type "text"}
+      ]
+      :is_error false
+    }
+    :type "tool_result"
+  }
+]

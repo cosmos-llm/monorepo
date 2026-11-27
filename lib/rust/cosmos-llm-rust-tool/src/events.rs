@@ -13,6 +13,7 @@ use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
 use crate::loop_guard::LoopDetection;
 use crate::run_retry::RetryDecision;
+use crate::timeline::RunTimeline;
 
 /// Text shown to the model for a call that was cut short by an interrupt.
 pub const INTERRUPTED_TEXT: &str = "Interrupted by user";
@@ -289,5 +290,11 @@ pub enum AgentEvent {
         attempt: u32,
         /// Retry, resume, or stop.
         decision: RetryDecision,
+    },
+    /// The run's lifecycle marks and phases, sent once as it ends (after
+    /// `Error` on a failed run). The same value is on `RunOutcome::timeline`.
+    Timeline {
+        /// The sealed timeline.
+        timeline: RunTimeline,
     },
 }

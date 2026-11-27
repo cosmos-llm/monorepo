@@ -1,0 +1,41 @@
+[
+  {
+    "type": "header",
+    "schema": "cosmos-llm-transcript",
+    "v": 1,
+    "run_id": "run-1"
+  },
+  {
+    "type": "user",
+    "text": "Fix the test, then mail [REDACTED:email]"
+  },
+  {
+    "type": "thinking",
+    "text": "Run it first."
+  },
+  {
+    "type": "text",
+    "text": "Running the tests."
+  },
+  {
+    "type": "tool_call",
+    "call_id": "c1",
+    "name": "bash",
+    "input": {
+      "command": "cargo test"
+    }
+  },
+  {
+    "type": "tool_result",
+    "call_id": "c1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "test result: ok"
+        }
+      ],
+      "is_error": false
+    }
+  }
+]
