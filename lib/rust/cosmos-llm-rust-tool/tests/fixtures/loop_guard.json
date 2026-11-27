@@ -1,0 +1,733 @@
+{
+  "v": 1,
+  "about": "Shared LoopGuard cases, read by tests/loop_guard_fixtures.rs here and by the Ruby cosmos-llm-tool gem. Each scenario expands its calls (times defaults to 1) into numbered observations from 1; expect lists every detection and the observation that fired it. A policy object holds only the fields that differ from the default.",
+  "signatures": [
+    {
+      "tool": "bash",
+      "input": {
+        "command": "ls",
+        "timeout_ms": 5
+      },
+      "key": "bash\u0000ls",
+      "display": "bash: ls"
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "echo héllo ✓"
+      },
+      "key": "bash\u0000echo héllo ✓",
+      "display": "bash: echo héllo ✓"
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx a"
+      },
+      "key": "bash\u0000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx a",
+      "display": "bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx b"
+      },
+      "key": "bash\u0000xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx b",
+      "display": "bash: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": "✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓"
+      },
+      "key": "bash\u0000✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓",
+      "display": "bash: ✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓✓…"
+    },
+    {
+      "tool": "bash",
+      "input": {
+        "command": 5
+      },
+      "key": "bash\u0000{\"command\":5}",
+      "display": "bash: {\"command\":5}"
+    },
+    {
+      "tool": "edit",
+      "input": {
+        "file_path": "a.rs",
+        "old_string": "x",
+        "new_string": "1"
+      },
+      "key": "edit\u0000a.rs: x",
+      "display": "edit: a.rs: x"
+    },
+    {
+      "tool": "edit",
+      "input": {
+        "path": "b.rs",
+        "old_string": "fn old()",
+        "new_string": "fn new()"
+      },
+      "key": "edit\u0000b.rs: fn old()",
+      "display": "edit: b.rs: fn old()"
+    },
+    {
+      "tool": "edit",
+      "input": {
+        "old_string": "x",
+        "new_string": "1"
+      },
+      "key": "edit\u0000{\"new_string\":\"1\",\"old_string\":\"x\"}",
+      "display": "edit: {\"new_string\":\"1\",\"old_string\":\"x\"}"
+    },
+    {
+      "tool": "t",
+      "input": {
+        "b": {
+          "d": [
+            1,
+            2
+          ],
+          "c": 2
+        },
+        "a": 1
+      },
+      "key": "t\u0000{\"a\":1,\"b\":{\"c\":2,\"d\":[1,2]}}",
+      "display": "t: {\"a\":1,\"b\":{\"c\":2,\"d\":[1,2]}}"
+    },
+    {
+      "tool": "t",
+      "input": {
+        "s": "é\u001f\"/\\\n",
+        "n": null,
+        "t": true,
+        "i": -3
+      },
+      "key": "t\u0000{\"i\":-3,\"n\":null,\"s\":\"é\\u001f\\\"/\\\\\\n\",\"t\":true}",
+      "display": "t: {\"i\":-3,\"n\":null,\"s\":\"é\\u001f\\\"/\\\\\\n\",\"t\":true}"
+    },
+    {
+      "tool": "t",
+      "input": "bare string",
+      "key": "t\u0000\"bare string\"",
+      "display": "t: \"bare string\""
+    },
+    {
+      "tool": "t",
+      "input": [],
+      "key": "t\u0000[]",
+      "display": "t: []"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "a repeated failure warns, survives a read-only success, then halts",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 4
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cat src/lib.rs"
+          },
+          "effect": "read_only",
+          "failed": false
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 4
+        }
+      ],
+      "expect": [
+        {
+          "at": 4,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 9,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "halt",
+            "count": 8,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a mutating success clears every count",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 3
+        },
+        {
+          "tool": "edit",
+          "input": {
+            "file_path": "src/lib.rs",
+            "old_string": "a",
+            "new_string": "b"
+          },
+          "effect": "mutating",
+          "failed": false
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 4
+        }
+      ],
+      "expect": [
+        {
+          "at": 8,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown-effect success counts as progress",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 3
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "make"
+          },
+          "effect": "unknown",
+          "failed": false
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 3
+        }
+      ],
+      "expect": []
+    },
+    {
+      "name": "the failing call succeeding clears only its own count",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "read_only",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo build"
+          },
+          "effect": "read_only",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "read_only",
+          "failed": false
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo build"
+          },
+          "effect": "read_only",
+          "failed": true,
+          "times": 3
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "read_only",
+          "failed": true,
+          "times": 3
+        }
+      ],
+      "expect": [
+        {
+          "at": 6,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo build"
+          }
+        },
+        {
+          "at": 8,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 5,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "consecutive failures of different calls warn at 5 and halt at 10",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 0"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 1"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 2"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 3"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 4"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 5"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 6"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 7"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 8"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 9"
+          },
+          "effect": "unknown",
+          "failed": true
+        }
+      ],
+      "expect": [
+        {
+          "at": 5,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 5,
+            "tool": "bash",
+            "call": "bash: try 4"
+          }
+        },
+        {
+          "at": 10,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "halt",
+            "count": 10,
+            "tool": "bash",
+            "call": "bash: try 9"
+          }
+        }
+      ]
+    },
+    {
+      "name": "any success resets the consecutive count",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 0"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 1"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 2"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "try 3"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "ls"
+          },
+          "effect": "read_only",
+          "failed": false
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "again 0"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "again 1"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "again 2"
+          },
+          "effect": "unknown",
+          "failed": true
+        },
+        {
+          "tool": "bash",
+          "input": {
+            "command": "again 3"
+          },
+          "effect": "unknown",
+          "failed": true
+        }
+      ],
+      "expect": []
+    },
+    {
+      "name": "warn mode reports every threshold as a warning",
+      "policy": {},
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 12
+        }
+      ],
+      "expect": [
+        {
+          "at": 4,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 5,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 5,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 8,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 8,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 10,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 10,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "halt mode with one call failing reports both triggers",
+      "policy": {
+        "mode": "halt"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 12
+        }
+      ],
+      "expect": [
+        {
+          "at": 4,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "warn",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 5,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 5,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 8,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "halt",
+            "count": 8,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 10,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "halt",
+            "count": 10,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a consecutive halt beats a repeat warning on the same call",
+      "policy": {
+        "mode": "halt",
+        "consecutive_warn": 2,
+        "consecutive_halt": 4
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 4
+        }
+      ],
+      "expect": [
+        {
+          "at": 2,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "warn",
+            "count": 2,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        },
+        {
+          "at": 4,
+          "detection": {
+            "trigger": "consecutive_failures",
+            "action": "halt",
+            "count": 4,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a zero threshold is disabled",
+      "policy": {
+        "mode": "halt",
+        "consecutive_warn": 0,
+        "consecutive_halt": 0,
+        "repeat_warn": 0
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 9
+        }
+      ],
+      "expect": [
+        {
+          "at": 8,
+          "detection": {
+            "trigger": "repeated_failure",
+            "action": "halt",
+            "count": 8,
+            "tool": "bash",
+            "call": "bash: cargo test"
+          }
+        }
+      ]
+    },
+    {
+      "name": "off never fires",
+      "policy": {
+        "mode": "off"
+      },
+      "calls": [
+        {
+          "tool": "bash",
+          "input": {
+            "command": "cargo test"
+          },
+          "effect": "unknown",
+          "failed": true,
+          "times": 20
+        }
+      ],
+      "expect": []
+    }
+  ]
+}

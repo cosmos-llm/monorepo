@@ -165,8 +165,8 @@ module Cosmos
         class ProviderClient < FakeClient
           attr_reader :provider
 
-          def initialize(provider, &responder)
-            super(&responder)
+          def initialize(provider, &)
+            super(&)
             @provider = provider
           end
         end
@@ -398,6 +398,118 @@ module Cosmos
           result = Loop.run(client: client, tools: [@echo_tool], user: 'hi', max_steps: 5)
 
           assert_equal [{ role: 'user', content: 'hi' }], result[:messages]
+        end
+
+        # --- loop guard ------------------------------------------------------
+
+        def looping_tools
+          run = Definition.new(:run) do
+            parameter :command, type: :string, required: true
+            execute { |_params| raise 'tests failed' }
+          end
+          cat = Definition.new(:cat) do
+            effect :read_only
+            parameter :path, type: :string, required: true
+            execute { |_params| 'contents' }
+          end
+          [run, cat]
+        end
+
+        def cargo_test(id)
+          FakeResponse.new('', true, [{ 'id' => "c#{id}", 'name' => 'run', 'input' => { 'command' => 'cargo test' } }])
+        end
+
+        def reminder_texts(messages)
+          messages.flat_map do |m|
+            next [] unless m[:role] == 'user'
+
+            texts = m[:content].is_a?(Array) ? m[:content].filter_map { |b| b['text'] } : [m[:content]]
+            texts.grep(/<system-reminder>/)
+          end
+        end
+
+        def test_a_repeated_failing_call_is_warned_about_then_halted
+          script = (0...4).map { |i| cargo_test(i) }
+          read = { 'id' => 'r', 'name' => 'cat', 'input' => { 'path' => 'src/lib.rs' } }
+          script << FakeResponse.new('', true, [read])
+          script.concat((4...8).map { |i| cargo_test(i) })
+          script << FakeResponse.new('never reached', false, [])
+          client = FakeClient.new { |_params, n| script[n - 1] }
+          events = []
+
+          result = Loop.run(client: client, tools: looping_tools, user: 'fix the tests', max_steps: 20,
+                            loop_guard: :halt, on_event: ->(kind, payload) { events << [kind, payload] })
+
+          assert_equal :loop_detected, result[:reason]
+          assert_equal 9, result[:steps_taken]
+          # One reminder, inside the fourth failure's tool-result turn, after the result.
+          reminders = result[:messages].each_index.select { |i| reminder_texts([result[:messages][i]]).any? }
+          assert_equal 1, reminders.length
+          turn = result[:messages][reminders.first][:content]
+          assert_equal(%w[tool_result text], turn.map { |b| b['type'] })
+          assert_includes turn.last['text'], 'cargo test'
+
+          kinds = events.map(&:first).grep(/loop/)
+          assert_equal %i[loop_warned loop_halted], kinds
+          warned = events.find { |k, _| k == :loop_warned }[1]
+          halted = events.find { |k, _| k == :loop_halted }[1]
+          assert_equal 4, warned['count']
+          assert_equal 8, halted['count']
+          assert_equal 'halt', halted['action']
+          assert_equal [4, 8], result[:loop_detections].map(&:count)
+        end
+
+        def test_the_default_guard_only_warns_and_off_is_silent
+          script = (0...8).map { |i| cargo_test(i) } << FakeResponse.new('giving up', false, [])
+
+          client = FakeClient.new { |_params, n| script[n - 1] }
+          result = Loop.run(client: client, tools: looping_tools, user: 'fix', max_steps: 20)
+          assert_equal :finished, result[:reason]
+          assert_equal 3, reminder_texts(result[:messages]).length # repeat 4, consecutive 5, repeat 8
+
+          client = FakeClient.new { |_params, n| script[n - 1] }
+          result = Loop.run(client: client, tools: looping_tools, user: 'fix', max_steps: 20, loop_guard: :off)
+          assert_empty reminder_texts(result[:messages])
+          assert_empty result[:loop_detections]
+        end
+
+        def test_openai_history_gets_the_reminder_as_a_user_message
+          script = (0...4).map { |i| cargo_test(i) } << FakeResponse.new('ok', false, [])
+          client = FakeClient.new { |_params, n| script[n - 1] }
+
+          result = Loop.run(client: client, tools: looping_tools, user: 'fix', max_steps: 20, format: :openai)
+
+          at = result[:messages].index { |m| m[:role] == 'user' && m[:content].to_s.include?('<system-reminder>') }
+          refute_nil at
+          assert_equal 'tool', result[:messages][at - 1][:role]
+        end
+
+        def test_a_non_zero_exit_code_counts_as_a_failure
+          exec = Definition.new(:exec) do
+            parameter :command, type: :string, required: true
+            execute { |params| { success: false, command: params[:command], exit_code: 1 } }
+          end
+          script = (0...4).map do |i|
+            FakeResponse.new('', true, [{ 'id' => "c#{i}", 'name' => 'exec', 'input' => { 'command' => 'make' } }])
+          end
+          script << FakeResponse.new('ok', false, [])
+          client = FakeClient.new { |_params, n| script[n - 1] }
+
+          result = Loop.run(client: client, tools: [exec], user: 'build', max_steps: 20)
+
+          assert_equal [:repeated_failure], result[:loop_detections].map(&:trigger)
+        end
+
+        def test_successful_mutating_calls_never_trip_the_guard
+          script = (0...12).map { |i| cargo_test(i) } << FakeResponse.new('ok', false, [])
+          client = FakeClient.new { |_params, n| script[n - 1] }
+
+          result = Loop.run(client: client, tools: [@echo_tool], user: 'x', max_steps: 20, loop_guard: :halt) do |_call|
+            'passed'
+          end
+
+          assert_equal :finished, result[:reason]
+          assert_empty result[:loop_detections]
         end
       end
     end

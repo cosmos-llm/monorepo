@@ -80,6 +80,8 @@ Added:
   `<system-reminder>` user message after the tool results and emits
   `AgentEvent::LoopWarned`; a halt emits `AgentEvent::LoopHalted` and ends the
   run with `StopReason::LoopDetected` / `TurnStop::LoopDetected`.
+- `tests/fixtures/loop_guard.json`: signature and scenario cases shared with
+  the Ruby `cosmos-llm-tool` gem, run by `tests/loop_guard_fixtures.rs`.
 
 ### Agent loop: events, threads, approvals, interrupts
 
@@ -142,6 +144,9 @@ Fixed:
   evidence level and evidence, repair owner, retryable, user action,
   classifier version). Pure over the `AgentEvent` stream; reads only the
   final attempt; always produces a code.
+  `tests/fixtures/run_failure.json` holds cases (events, error, verdict
+  without `detail`) shared with the Ruby `cosmos-llm-tool` gem, run by
+  `tests/run_failure_fixtures.rs`; `UPDATE_FIXTURES=1` regenerates the verdicts.
 
 - `output_limit` module: `OutputLimit` / `Truncate` (head, or head and tail)
   cap what a tool result adds to the model's context, cutting on line and
