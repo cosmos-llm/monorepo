@@ -5,6 +5,8 @@
 - `shell::is_read_only` / `shell::command_effect`: classify a parsed command
   as read-only for the loop guard. The `bash` tool reports it per call through
   `ToolDefinition::effect_fn`; its approval hints are unchanged.
+  `tests/fixtures/shell_effect.json` holds cases shared with the Ruby
+  `cosmos-llm-tool` gem's `ShellEffect`.
 - `DiskFs`: a `ToolFs` over a real working tree. Root-confined paths with
   symlink checks, optional extra roots, optional unrestricted reads, atomic
   writes.

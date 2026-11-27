@@ -51,6 +51,18 @@ module Cosmos
       #                +Session#finish!+
       #   +:steps+     +max_steps+ was reached with the model still working
       #   +:budget+    the +budget+ callback stopped the run mid-flight
+      #   +:loop_detected+  the loop guard, in +:halt+ mode, saw the model
+      #                repeating failing calls without progress
+      #
+      # ## Loop guard
+      #
+      # Each run has a {LoopGuard} (+loop_guard:+, default {LoopPolicy.new}:
+      # warn only). A call counts as failed when it raised, or returned a Hash
+      # whose +success+ is false or whose integer +exit_code+ is not zero (the
+      # preset +exec+ tool's shape). Whether a success is progress comes from
+      # {Definition#call_effect}. A warning appends a +<system-reminder>+ to the
+      # history after the turn's tool results and emits +:loop_warned+; a halt
+      # emits +:loop_halted+ and ends the run with +:loop_detected+.
       #
       # @example Run a tool loop against the Anthropic provider
       #   client = Cosmos::Llm::Client.new(:anthropic, model: 'claude-3-5-sonnet-20240620')
@@ -94,16 +106,21 @@ module Cosmos
         #   for providers that report no usage.
         # @param on_event [Proc, nil] called with +(kind, payload)+ as the run
         #   proceeds: +:text+ with the assistant's text, +:tool+ with
-        #   +{ name:, input:, result: }+ per dispatched call.
+        #   +{ name:, input:, result: }+ per dispatched call, +:loop_warned+ and
+        #   +:loop_halted+ with a {LoopDetection#to_h}.
+        # @param loop_guard [LoopPolicy, Hash, Symbol, false, nil] the loop
+        #   guard's policy (see {LoopPolicy.coerce}); +false+ or +:off+ turns
+        #   it off.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
         # @yieldparam call [ToolCall] a normalized tool call to execute
         # @yieldreturn [String] the tool result content
-        # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages: }+ —
-        #   the model's final text, turns taken, why the run ended (+:finished+,
-        #   +:steps+, or +:budget+), accumulated token usage, and the full message
-        #   history.
+        # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
+        #   loop_detections: }+ — the model's final text, turns taken, why the
+        #   run ended (+:finished+, +:steps+, +:budget+ or +:loop_detected+),
+        #   accumulated token usage, the full message history, and every
+        #   {LoopDetection} in order.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @example Dispatch through a registry
@@ -116,7 +133,7 @@ module Cosmos
         #   Loop.run(client: client, tools: registry, user: msg,
         #            budget: ->(u) { u[:total_tokens] < 100_000 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
-                     session: nil, budget: nil, on_event: nil, &dispatch)
+                     session: nil, budget: nil, on_event: nil, loop_guard: nil, &dispatch)
           format ||= history_format(client)
           registry = as_registry(tools)
           tool_schemas = registry.all.map { |tool| tool_schema(tool, schema || format) }
@@ -129,6 +146,8 @@ module Cosmos
           steps_taken = 0
           usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, steps: 0 }
           reason = :finished
+          guard = LoopGuard.new(loop_guard)
+          detections = []
 
           max_steps.times do |i|
             steps_taken = i + 1
@@ -143,26 +162,65 @@ module Cosmos
               break
             end
 
-            results = run_calls(calls, on_event, &dispatch)
+            results, failed = run_calls(calls, on_event, &dispatch)
             messages.concat(tool_turn(format, response.text.to_s, calls, results))
+            warnings, halt = watch_loop(guard, registry, calls, failed)
+            detections.concat(warnings)
+            detections << halt if halt
 
             # A tool that called `finish!` ends the run here rather than at the
             # next model turn, so a `done` call does not cost an extra request.
-            if session&.finished?
-              reason = :finished
+            stop = if session&.finished? then :finished
+                   elsif halt then :loop_detected
+                   elsif budget && !budget.call(usage) then :budget
+                   end
+            warnings.each { |d| on_event&.call(:loop_warned, d.to_h) }
+            on_event&.call(:loop_halted, halt.to_h) if stop == :loop_detected
+            if stop
+              reason = stop
               break
             end
 
-            if budget && !budget.call(usage)
-              reason = :budget
-              break
-            end
-
+            add_loop_reminder(format, messages, warnings) unless warnings.empty?
             reason = :steps if steps_taken >= max_steps
           end
 
-          { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage, messages: messages }
+          { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage, messages: messages,
+            loop_detections: detections }
         end
+
+        # Feeds one turn's calls to the guard. Returns the warnings and the
+        # first halt, if any.
+        # @api private
+        def self.watch_loop(guard, registry, calls, failed)
+          warnings = []
+          halt = nil
+          calls.zip(failed).each do |call, call_failed|
+            effect = registry.get(call.name)&.call_effect(call.input) || :unknown
+            detection = guard.observe(CallObservation.of(call.name, call.input, effect: effect, failed: call_failed))
+            next unless detection
+
+            detection.halt? ? (halt ||= detection) : warnings << detection
+          end
+          [warnings, halt]
+        end
+        private_class_method :watch_loop
+
+        # Tells the model it is looping. Goes after the turn's tool results,
+        # so the history stays valid for every provider: in the Anthropic
+        # format it joins the tool-result turn as a text block, in the OpenAI
+        # format it is a user message after the tool messages.
+        # @api private
+        def self.add_loop_reminder(format, messages, warnings)
+          text = "<system-reminder>\n#{warnings.map(&:reminder).join("\n")}\n</system-reminder>"
+          last = messages.last
+          if format == :openai || !last[:content].is_a?(Array)
+            messages << { role: 'user', content: text }
+          else
+            last[:content] << { 'type' => 'text', 'text' => text }
+          end
+        end
+        private_class_method :add_loop_reminder
 
         # @api private
         def self.as_registry(tools)
@@ -205,7 +263,7 @@ module Cosmos
           tool = registry.get(call.name)
           raise ToolNotFoundError, "No tool registered for '#{call.name}'" unless tool
 
-          tool.call(call.input).to_s
+          tool.call(call.input)
         end
         private_class_method :registry_dispatch
 
@@ -318,23 +376,41 @@ module Cosmos
         end
         private_class_method :usage_field
 
-        # Runs each call and returns the result strings, in call order. A
-        # failing tool becomes a "Tool error" result the model can read.
+        # Runs each call and returns the result strings and whether each
+        # failed, both in call order. A failing tool becomes a "Tool error"
+        # result the model can read.
         # @api private
         def self.run_calls(calls, on_event = nil, &dispatch)
-          calls.map do |call|
+          outcomes = calls.map do |call|
+            failed = false
             result = begin
-              dispatch.call(call)
+              raw = dispatch.call(call)
+              failed = failed_result?(raw)
+              raw.to_s
             rescue ToolNotFoundError
               raise
             rescue StandardError => e
+              failed = true
               "Tool error: #{e.message}"
             end
             on_event&.call(:tool, { name: call.name, input: call.input, result: result })
-            result.to_s
+            [result, failed]
           end
+          [outcomes.map(&:first), outcomes.map(&:last)]
         end
         private_class_method :run_calls
+
+        # Whether a tool's return value reports failure: a Hash whose
+        # +success+ is false or whose integer +exit_code+ is not zero.
+        # @api private
+        def self.failed_result?(raw)
+          return false unless raw.is_a?(Hash)
+
+          success = raw.key?(:success) ? raw[:success] : raw['success']
+          code = raw.key?(:exit_code) ? raw[:exit_code] : raw['exit_code']
+          success == false || (code.is_a?(Integer) && !code.zero?)
+        end
+        private_class_method :failed_result?
       end
     end
   end

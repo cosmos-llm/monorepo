@@ -36,14 +36,16 @@ module Cosmos
         # @param name [Symbol, String] The name of the tool
         # @yield Block to configure the tool using the DSL
         # @return [Definition] A new tool definition
-        def initialize(name, &block)
+        def initialize(name, &)
           raise ArgumentError, 'Tool name cannot be nil' if name.nil?
 
           @name = name.to_s.to_sym
           @description = ''
           @parameters = []
           @handler = nil
-          instance_eval(&block) if block_given?
+          @effect = nil
+          @effect_fn = nil
+          instance_eval(&) if block_given?
         end
 
         # Sets the description for the tool.
@@ -69,8 +71,8 @@ module Cosmos
         # @return [Parameter] The created parameter
         # @example Add a parameter
         #   parameter :name, type: :string, required: true, description: 'User name'
-        def parameter(name, **options)
-          param = Parameter.new(name, **options)
+        def parameter(name, **)
+          param = Parameter.new(name, **)
           @parameters << param
           param
         end
@@ -90,6 +92,38 @@ module Cosmos
         def execute(block = nil, &blk)
           @handler = blk || block if blk || block
           @handler
+        end
+
+        # Sets what calls to this tool can change, for the {LoopGuard}: a
+        # static effect, or a block that derives it per call from the input.
+        #
+        # A shell tool uses the block to report +cat+ as read-only and +rm+ as
+        # not. Without either, calls are +:unknown+, which the guard counts as
+        # progress when they succeed.
+        #
+        # @param value [Symbol, String, nil] one of {EFFECTS}
+        # @yield [input] the call's raw input (usually string keys)
+        # @yieldreturn [Symbol] one of {EFFECTS}
+        # @return [Symbol, nil] the static effect
+        # @example A read-only tool
+        #   effect :read_only
+        # @example Per call
+        #   effect { |input| ShellEffect.command_effect(input['command'] || input[:command]) }
+        def effect(value = nil, &block)
+          @effect = Tool.effect(value) unless value.nil?
+          @effect_fn = block if block
+          @effect
+        end
+
+        # The effect of one call: the {#effect} block if set, else the static
+        # effect, else +:unknown+.
+        #
+        # @param input [Hash] the call's input
+        # @return [Symbol] one of {EFFECTS}
+        def call_effect(input = {})
+          return Tool.effect(@effect_fn.call(input)) if @effect_fn
+
+          @effect || :unknown
         end
 
         # Calls the tool with the given parameters.
@@ -133,14 +167,17 @@ module Cosmos
 
         # Converts the tool to a hash representation.
         #
-        # @return [Hash] Hash with name, description, parameters, and has_handler
+        # @return [Hash] Hash with name, description, parameters, and
+        #   has_handler, plus effect when a static one is set
         def to_h
-          {
+          h = {
             name: @name,
             description: @description,
             parameters: @parameters.map(&:to_h),
             has_handler: !@handler.nil?
           }
+          h[:effect] = @effect if @effect
+          h
         end
 
         # Returns a string representation of the tool.

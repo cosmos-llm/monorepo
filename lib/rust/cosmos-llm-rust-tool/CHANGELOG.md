@@ -58,6 +58,8 @@ Added:
   `<system-reminder>` user message after the tool results and emits
   `AgentEvent::LoopWarned`; a halt emits `AgentEvent::LoopHalted` and ends the
   run with `StopReason::LoopDetected` / `TurnStop::LoopDetected`.
+- `tests/fixtures/loop_guard.json`: signature and scenario cases shared with
+  the Ruby `cosmos-llm-tool` gem, run by `tests/loop_guard_fixtures.rs`.
 
 ### Agent loop: events, threads, approvals, interrupts
 
