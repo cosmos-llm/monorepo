@@ -69,6 +69,16 @@
 //! [`metrics::rubric_adherence`] scores it. That is what the model
 //! *reported*; pair it with a judge or lint for what it did.
 //!
+//! ## Model qualification
+//!
+//! [`conformance`] classifies whether a run followed its output protocol
+//! (`shipped`, `degraded`, `failed`) by ordered rules over what the parser
+//! saw, and collects a [`ConformanceReport`](conformance::ConformanceReport)
+//! per model and module. [`ratchet::evaluate`] turns daily numbers into
+//! promote / hold / demote, with separate up and down thresholds. Both are
+//! pure; the runner that calls a model is `Conformance` in
+//! `cosmos-llm-predict`.
+//!
 //! ## Command line
 //!
 //! With the `cli` feature this crate builds `cosmos-llm-evaluate`, which
@@ -78,6 +88,7 @@
 
 #![warn(missing_docs)]
 
+pub mod conformance;
 mod error;
 mod evaluator;
 pub mod evidence;
@@ -85,6 +96,7 @@ pub mod lint;
 mod metric;
 pub mod metrics;
 pub mod panel;
+pub mod ratchet;
 mod report;
 pub mod rubric;
 

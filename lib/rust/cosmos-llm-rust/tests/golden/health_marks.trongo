@@ -1,0 +1,4 @@
+[
+  {:detail "duplicate <SHIP> skipped at byte 912" :expires_at_ms 1795881600000 :marked_at_ms 1795795200000 :model "anthropic/claude-sonnet-5-5" :reason "warning" :source "conformance"}
+  {:expires_at_ms 1795798800000 :marked_at_ms 1795795200000 :model "openai/gpt-5" :reason "server" :source "failure"}
+]

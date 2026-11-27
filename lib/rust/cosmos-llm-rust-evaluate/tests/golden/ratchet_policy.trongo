@@ -1,0 +1,1 @@
+{:window_days 14 :shipped_threshold 0.9 :clean_parse_threshold 0.95 :demote_ratio 0.5}

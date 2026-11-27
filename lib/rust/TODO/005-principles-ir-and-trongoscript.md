@@ -60,6 +60,9 @@ truncation) are functions IR → IR.
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
 | `Rubric`, `RubricRule`, `Scorecard`, `Coverage` | `cosmos-llm-evaluate` | rubric files; memory's `rubric_from_snapshot`; `rubric::split` (from a reply) | `Rubric::prompt_text` → memory's `rubric_section`; `rubric::check`, `metrics::rubric_adherence` | ../TODO/-1109 |
+| `Observation`, `Outcome`, `ConformanceReport` | `cosmos-llm-evaluate` | predict's `Protocol::observe` / `Conformance::run` | `DailyStat::from_report`, predict's `record_health` | ../TODO/-1112 |
+| `DailyStat`, `RatchetPolicy`, `RatchetDecision` | `cosmos-llm-evaluate` | conformance reports, config | `ratchet::evaluate` → whoever sets a module's default model | ../TODO/-1112 |
+| `HealthMark` | `cosmos-llm` | `ModelHealth::mark` (conformance, failure classes, manual) | fallback routing (`first_healthy`), persistence (`marks`/`load`) | ../TODO/-1112 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |

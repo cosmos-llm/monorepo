@@ -13,6 +13,14 @@
 
 ### Added
 
+- `conformance` module: `Protocol` (a tagged grammar, a render function,
+  and a result reader; `Protocol::critique` for the one-call critique
+  format, which requires every panel role in the shipped round and counts
+  host re-scoring warnings), `Protocol::observe`, which drains a whole reply
+  through a lenient parser, and `Conformance`, which runs a model over a
+  devset concurrently into a `cosmos_llm_evaluate::conformance`
+  `ConformanceReport`. With `client`, `record_health` marks the model in a
+  `cosmos_llm::ModelHealth` on the first protocol problem.
 - `Critique`, which runs an author module and a panel of judge modules
   (concurrently) each round, feeds must-fix items back as the next round's
   `feedback`, and stops when the `cosmos_llm_evaluate::panel::Panel` ships a

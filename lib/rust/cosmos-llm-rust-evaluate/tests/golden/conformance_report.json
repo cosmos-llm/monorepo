@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "model": "mock-model",
+  "module": "critique",
+  "rows": [
+    {
+      "index": 0,
+      "outcome": {
+        "status": "shipped"
+      },
+      "clean_parse": true
+    },
+    {
+      "index": 1,
+      "outcome": {
+        "status": "degraded",
+        "reason": "warning",
+        "detail": "unknown tag <NOTE> skipped at byte 120"
+      },
+      "clean_parse": false
+    },
+    {
+      "index": 2,
+      "outcome": {
+        "status": "degraded",
+        "reason": "incomplete_result",
+        "detail": "missing: copy"
+      },
+      "clean_parse": true
+    },
+    {
+      "index": 3,
+      "outcome": {
+        "status": "failed",
+        "reason": "error",
+        "detail": "model call failed: timeout"
+      },
+      "clean_parse": true
+    },
+    {
+      "index": 4,
+      "outcome": {
+        "status": "shipped"
+      },
+      "clean_parse": true
+    }
+  ]
+}

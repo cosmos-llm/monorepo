@@ -1,0 +1,23 @@
+[
+  {
+    "decision": "promote",
+    "evidence_days": 14
+  },
+  {
+    "decision": "hold",
+    "reason": {
+      "kind": "missing_days",
+      "dates": [
+        "2026-11-25"
+      ]
+    },
+    "passing_days": 1,
+    "observed_days": 2
+  },
+  {
+    "decision": "demote",
+    "date": "2026-11-20",
+    "shipped_rate": 0.4,
+    "floor": 0.45
+  }
+]

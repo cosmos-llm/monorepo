@@ -4,6 +4,18 @@
 
 ### Added
 
+- `conformance` module: `Observation` (parser error, other error, parser
+  warnings, result state), `classify` with open-design's ordered rules
+  (`shipped`, `degraded: parse_error | warning | incomplete_result`,
+  `failed: error | no_result`), and `ConformanceReport` with shipped and
+  clean-parse rates and the first protocol problem.
+- `ratchet` module: `evaluate(stats, policy, today)`, a pure promote / hold
+  / demote decision over run-weighted `DailyStat`s. Promote needs every day
+  of the window (14) at shipped ≥ 0.90 and clean parse ≥ 0.95; any day
+  under half the shipped threshold demotes; everything else holds with a
+  `HoldReason` naming missing or failing dates, bad rows, or a bad policy.
+- JSON and trongo golden files for `Observation`, `ConformanceReport`,
+  `RatchetPolicy`, `DailyStat` and `RatchetDecision`.
 - `rubric` module: a versioned `Rubric` of `RubricRule`s (id, assertion,
   check) that lowers to self-check prompt text and a scorecard JSON schema;
   the `Scorecard` IR (claimed status, summary, `pass | fail | fixed` rows);

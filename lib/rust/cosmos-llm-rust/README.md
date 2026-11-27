@@ -191,6 +191,30 @@ the same lookup without the network. Register local or proxied models with
 `Client::with_model_info`. The built-in table (`models.trongo`) is a starting
 point and drifts; unknown models come back with `None` limits.
 
+## Model health
+
+`ModelHealth` is the dynamic half: an in-memory map of models marked
+degraded, each `HealthMark` carrying a reason, a source (`conformance`,
+`failure`, `manual`) and an expiry, 24 hours by default. An expired mark is
+gone on the next read. Fallback routing asks `first_healthy(&candidates)`
+before picking a model.
+
+```rust
+use cosmos_llm::{classify_error, health::DEFAULT_HEALTH_TTL, ModelHealth};
+
+let health = ModelHealth::new();             // or .with_clock(|| ms) in tests
+if let Err(e) = &result {
+    // Only failures about the model or its provider mark it: server, rate
+    // limit, timeout, network, model not found, empty or unreadable output.
+    health.mark_failure(model, classify_error(e).category, DEFAULT_HEALTH_TTL);
+}
+let model = health.first_healthy(&["primary", "fallback"]);
+```
+
+Marks are plain serde data, so `health.marks()` can be saved and
+`health.load(saved)` restores the live ones. Conformance runs in
+`cosmos-llm-predict` write marks with `record_health`.
+
 ## TrongoScript
 
 With the default `trongo` feature, `from_trongo` and `to_trongo` read and write

@@ -48,6 +48,8 @@ Mirrors the Ruby `cosmos-llm-evaluate` gem.
 - **`evidence`** — verifies quotes against a source document.
 - **`lint`**, **`panel`**, **`rubric`** — rule lint, judge panels, and the
   rule self-check scorecard, below.
+- **`conformance`**, **`ratchet`** — protocol conformance and the rollout
+  ratchet, below.
 
 ## Why it behaves the way it does
 
@@ -186,6 +188,47 @@ This measures what the model **reported**, not whether it complied: a
 model can mark a rule `pass` that it broke. Pair it with a judge panel or a
 lint pack for that question. `cosmos-llm-memory` builds a rubric from the
 active `rule` entries and renders it as a tail prompt section.
+
+## Model qualification
+
+Task metrics ask whether an answer is right. `conformance` asks whether the
+reply followed the output protocol a module depends on, and `ratchet`
+decides when a model has earned, or lost, a module's default.
+
+`conformance::classify` turns what a runner saw while draining a reply (an
+`Observation`) into an `Outcome`, by the first rule that matches:
+
+1. a parser error is `degraded` (`parse_error`);
+2. any other error is `failed` (`error`);
+3. any parser warning is `degraded` (`warning`), even one after the result;
+4. a result missing a required part is `degraded` (`incomplete_result`);
+5. a complete result is `shipped`;
+6. no result is `failed` (`no_result`).
+
+A `ConformanceReport` holds one row per example, with shipped and
+clean-parse rates. `Conformance` in `cosmos-llm-predict` is the runner.
+
+```rust
+use cosmos_llm_evaluate::ratchet::{evaluate, DailyStat, RatchetDecision, RatchetPolicy};
+
+let stats: Vec<DailyStat> = history.iter().map(|(date, r)| DailyStat::from_report(date, r)).collect();
+match evaluate(&stats, &RatchetPolicy::default(), "2026-11-27") {
+    RatchetDecision::Promote { .. } => make_default(model),
+    RatchetDecision::Demote { date, .. } => revert_default(model, &date),
+    RatchetDecision::Hold { reason, .. } => println!("holding: {reason}"),
+    _ => {}
+}
+```
+
+- **Promote** only when all 14 days of the window have data and each clears
+  shipped ≥ 0.90 and clean parse ≥ 0.95.
+- **Demote** when any day's shipped rate is under half the shipped
+  threshold. The floor is well below the bar, so one day at 0.50 holds
+  rather than bouncing the model.
+- **Hold** otherwise, always with a reason: the missing dates, the days
+  below the bar, bad rows, or a bad policy. Demote is checked first, so a
+  gap in the data cannot hide a breakage.
+- Days are run-weighted: rows on the same date add their runs.
 
 ## Adding or replacing a metric
 

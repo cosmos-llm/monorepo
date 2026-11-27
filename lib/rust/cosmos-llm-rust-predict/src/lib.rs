@@ -10,7 +10,8 @@
 //! answer, [`BestOfN`] samples any [`Module`] several times and keeps the
 //! best draw, [`Refine`] re-runs one with lint findings as feedback until
 //! no blocking finding is left, and [`Critique`] revises one until a weighted
-//! judge panel ships it.
+//! judge panel ships it. [`conformance::Conformance`] measures whether a
+//! model follows a tagged output protocol at all.
 //!
 //! ## Quick start
 //!
@@ -61,6 +62,7 @@
 #![warn(missing_docs)]
 
 mod best_of_n;
+pub mod conformance;
 pub mod critique;
 mod error;
 mod model;
