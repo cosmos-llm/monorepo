@@ -1,0 +1,43 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- `extract` (default feature): `Extractor`, memory extraction as a
+  `cosmos-llm-predict` signature (`signature()`, `predictor()`) with the
+  admission test as its instructions and the JSON adapter. Post-processing in
+  code: type filter (`DEFAULT_KINDS`), optional candidate filter, repeats
+  dropped, a cap of 6, de-duplication against the store by type and
+  lowercased name. `ExtractMode::Propose | Write`; writing needs the store's
+  `write` config. A turn key over `[conversation_id, user_message,
+  assistant_reply]` is recorded in `cosmos_llm_tool::IdempotencyKeys` only
+  after success, so truncated, refused, failed and unparseable replies stay
+  retryable. Each call returns an `ExtractionAttempt`
+  (`skipped | succeeded | failed`) and passes it to `on_attempt`.
+  `MemoryEntryDraft`, `ExtractionInput` and `ExtractionAttempt` have JSON and
+  trongo goldens. `DEVSET` and `admission_score` measure the admission
+  prompt.
+- `MemoryEntry { id, name, description, kind, source, body, updated_at,
+  extra }`, with `MemoryKind` (`profile | user | feedback | project |
+  reference | rule`) and `MemorySource` (`heuristic | llm | manual |
+  connector | brand | annotation`). `from_markdown` / `to_markdown` read and
+  write `<id>.md` front matter, including Claude Code's `metadata:` block.
+- `mint_id`: `<kind>_<slug>`, slug cut to 48 characters, FNV-1a fallback for
+  names with no ASCII letters or digits, matching open-design. `valid_id`
+  allows `[A-Za-z0-9_-]`, at most 96 characters.
+- `MemoryIndex { active }`, parsed from `MEMORY.md` link lines. Only active
+  entries render; unlinking keeps the file.
+- `MemoryStore` trait (`config`, `snapshot`, `put`, `set_active`, `remove`,
+  `get`, `render`, `merge_profile`). `put` writes the entry before linking
+  it, and `remove` unlinks before deleting.
+- `MarkdownStore<F: FileSet>` with `DirStore` (atomic writes on disk) and
+  `VfsStore` (a folder in the virtual filesystem).
+- `render_text` / `render_section`: a `cosmos_llm_context::PromptSection` of
+  kind `memory`, stability `conversation`, label `memory`. The bucket order
+  is `RenderOptions::order`, the profile first and rules last by default.
+- `MemoryConfig { v, read, write }`, defaulting to read on, write off, from
+  `.config.json`.
+- `merge_profile`: merges `- Label: value` fields by label into the
+  `user_profile` entry.
+- JSON and TrongoScript golden files for every IR.

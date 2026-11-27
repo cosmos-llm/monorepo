@@ -1,0 +1,54 @@
+[
+  {
+    "v": 1,
+    "key": "ab12",
+    "conversation_id": "conv-1",
+    "mode": "propose",
+    "user_preview": "thanks!",
+    "status": "skipped",
+    "reason": "already_extracted"
+  },
+  {
+    "v": 1,
+    "key": "cd34",
+    "conversation_id": "conv-1",
+    "mode": "write",
+    "user_preview": "Please keep replies short.",
+    "usage": {
+      "prompt_tokens": 420,
+      "completion_tokens": 38
+    },
+    "status": "succeeded",
+    "proposed": [
+      {
+        "type": "feedback",
+        "name": "Short replies",
+        "description": "Keep replies brief",
+        "body": "The user wants short replies."
+      },
+      {
+        "type": "reference",
+        "name": "PAY board",
+        "body": "Bugs are tracked on the Linear board PAY."
+      }
+    ],
+    "written": [
+      "feedback_short_replies",
+      "reference_pay_board"
+    ],
+    "dropped": {
+      "invalid": 1,
+      "repeated": 0,
+      "over_cap": 0,
+      "known": 2
+    }
+  },
+  {
+    "v": 1,
+    "mode": "propose",
+    "user_preview": "Why does this fail?",
+    "status": "failed",
+    "failure": "truncated",
+    "message": "the model's reply was cut off at the token limit (max_tokens 256)"
+  }
+]
