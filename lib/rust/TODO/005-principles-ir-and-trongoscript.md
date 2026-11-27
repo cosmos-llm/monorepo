@@ -54,6 +54,7 @@ truncation) are functions IR → IR.
 | `RunProfile`, `ProfilePredicate` | `cosmos-llm-context` | core (tools, mode) | `PromptPlan::prepare` | ../TODO/-1100 |
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
 | `TaggedGrammar`, `TaggedEvent`, `ParserWarning` | `cosmos-llm-adapter` | grammar files; `TaggedStreamParser` | predict adapters (`TaggedAdapter`), critique consumers | ../TODO/-1111 |
+| `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |

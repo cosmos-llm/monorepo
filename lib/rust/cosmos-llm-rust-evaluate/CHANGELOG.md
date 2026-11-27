@@ -4,6 +4,17 @@
 
 ### Added
 
+- `lint` module: data-defined `LintRule`s (regex patterns, severity P0-P2,
+  message, fix) in a versioned `LintPack`, code checks through
+  `Linter::with_check`, `Finding`s with offsets and occurrence counts, and
+  `repair_message`, which renders findings worst first with per-severity
+  counts and snippets clipped to 200 characters. A default pack flags
+  invented metrics, filler copy, and unresolved placeholders.
+- `metrics::lint` and the registered `lint` metric: `1 - Σ weight(severity)`,
+  or a no-P0 gate, with an optional `rules` parameter.
+- A `trongo` feature, on by default, with `from_trongo`/`to_trongo` and JSON
+  and TrongoScript golden files for `LintPack` and `Finding`.
+
 - Initial release, porting the Ruby `cosmos-llm-evaluate` gem.
 - `Program` trait for anything that maps input values to output values
   asynchronously, with a blanket impl for async closures.

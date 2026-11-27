@@ -13,6 +13,11 @@
 
 ### Added
 
+- `Refine`, which re-runs a module with lint findings from
+  `cosmos-llm-evaluate` as feedback until no P0 finding is left, and
+  `repair_inputs`, which adds the optional `feedback` and `draft` inputs it
+  fills. The crate now depends on `cosmos-llm-evaluate` (default features
+  off).
 - `Completion::finish_reason` and `Prediction::finish_reason`, the provider's
   reason for stopping, as reported.
 

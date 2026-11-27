@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "rules": [
+    {
+      "id": "invented-metric",
+      "severity": "p0",
+      "patterns": [
+        "(?i)\\b\\d+(?:\\.\\d+)?\\s*[×x]\\s+(?:faster|better|easier|cheaper|more\\s+(?:productive|efficient))\\b",
+        "(?i)\\b99\\.\\d+\\s*%\\s+(?:uptime|availability)\\b",
+        "(?i)\\bzero[- ]downtime\\b"
+      ],
+      "message": "Suspected invented metric: a number with no source behind it.",
+      "fix": "Remove the claim, or mark it as a stub until a real figure is supplied."
+    },
+    {
+      "id": "filler-copy",
+      "severity": "p0",
+      "patterns": [
+        "(?i)\\blorem\\s+ipsum\\b",
+        "(?i)\\bdolor\\s+sit\\s+amet\\b",
+        "(?i)\\bfeature\\s+(?:one|two|three|[123])\\b",
+        "(?i)\\bplaceholder\\s+text\\b",
+        "(?i)\\bsample\\s+content\\b"
+      ],
+      "message": "Filler copy where real text belongs.",
+      "fix": "Write text specific to the request, or drop the section."
+    },
+    {
+      "id": "unresolved-placeholder",
+      "severity": "p0",
+      "patterns": [
+        "\\bTODO\\b",
+        "(?i)\\[\\s*insert\\b",
+        "\\{\\{"
+      ],
+      "message": "An unresolved placeholder was left in the output.",
+      "fix": "Fill the placeholder in, or remove it."
+    }
+  ]
+}

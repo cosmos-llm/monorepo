@@ -190,6 +190,13 @@ fn plugins_lists_the_builtin_metrics() {
         .collect();
     assert_eq!(
         names,
-        ["contains", "exact_match", "f1", "grounded", "set_overlap"]
+        [
+            "contains",
+            "exact_match",
+            "f1",
+            "grounded",
+            "lint",
+            "set_overlap"
+        ]
     );
 }

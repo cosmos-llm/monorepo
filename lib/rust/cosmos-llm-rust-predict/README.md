@@ -69,6 +69,14 @@ so a fully cached prediction reports `None`, which means "nothing spent", not
     first draw N times.
   - The winner's `usage` is the total across all draws, since that is what the
     answer cost.
+- **`Refine::new(module, linter, field)`:** lints one output field with a
+  `cosmos_llm_evaluate::lint::Linter` and, while a P0 finding is left, calls
+  the module again with the rendered repair prompt in a `feedback` input and
+  the rejected text in `draft`. `repair_inputs(&signature)` declares both as
+  optional inputs so the model sees them. `max_rounds` (default 2) counts
+  every call. Out of rounds, it keeps the round with the fewest P0 findings.
+  `meta` gains `refine_rounds`, `refine_clean` and `refine_findings`. No judge
+  model is involved, so a repair costs one call.
 
 Anything implementing `Module` (inputs and `CallOptions` in, a `Prediction`
 out) nests inside the others. `CallOptions` passed to an outer module are

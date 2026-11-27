@@ -7,8 +7,9 @@
 //! makes one model call that satisfies it: an adapter renders the prompt, a
 //! [`LanguageModel`] answers, and the adapter parses the reply into typed
 //! values. [`Predict::chain_of_thought`] adds a reasoning field ahead of the
-//! answer, and [`BestOfN`] samples any [`Module`] several times and keeps the
-//! best draw.
+//! answer, [`BestOfN`] samples any [`Module`] several times and keeps the
+//! best draw, and [`Refine`] re-runs one with lint findings as feedback until
+//! no blocking finding is left.
 //!
 //! ## Quick start
 //!
@@ -64,6 +65,7 @@ mod model;
 mod module;
 mod prediction;
 mod predictor;
+mod refine;
 pub mod strategy;
 
 #[cfg(feature = "cli")]
@@ -79,6 +81,7 @@ pub use prediction::Prediction;
 pub use predictor::{
     Predict, DEFAULT_ADAPTER, DEFAULT_MAX_PARSE_RETRIES, REASONING_DESC, REASONING_FIELD,
 };
+pub use refine::{repair_inputs, Refine, DEFAULT_REFINE_ROUNDS, DRAFT_FIELD, FEEDBACK_FIELD};
 pub use strategy::{strategy, Parts, StrategyPlugin};
 
 /// The registry crate, re-exported so plugins can register through it.
