@@ -104,3 +104,65 @@ fn memory_snapshot() {
         .push("weird.md: skipped, unknown type 'mood'".into());
     check("memory_snapshot", &snap);
 }
+
+#[cfg(feature = "extract")]
+mod extract_irs {
+    use super::check;
+    use cosmos_llm_memory::extract::{ExtractionAttempt, ExtractionInput, MemoryEntryDraft};
+    use cosmos_llm_memory::MemoryKind;
+    use serde_json::json;
+
+    fn drafts() -> Vec<MemoryEntryDraft> {
+        vec![
+            MemoryEntryDraft::new(
+                MemoryKind::Feedback,
+                "Short replies",
+                "Keep replies brief",
+                "The user wants short replies.",
+            ),
+            MemoryEntryDraft::new(
+                MemoryKind::Reference,
+                "PAY board",
+                "",
+                "Bugs are tracked on the Linear board PAY.",
+            ),
+        ]
+    }
+
+    #[test]
+    fn memory_entry_draft() {
+        check("memory_entry_draft", &drafts());
+    }
+
+    #[test]
+    fn extraction_input() {
+        let input = ExtractionInput::new("I lead the payments team.")
+            .in_conversation("conv-1")
+            .with_reply("Noted.");
+        check("extraction_input", &input);
+        // The key is a fixed recipe, so it is stable across runs and ports.
+        let key = input.key().unwrap();
+        assert_eq!(key.len(), 64);
+        assert_eq!(key, input.clone().key().unwrap());
+        assert_ne!(Some(key), input.in_conversation("conv-2").key());
+    }
+
+    #[test]
+    fn extraction_attempt() {
+        let attempts: Vec<ExtractionAttempt> = serde_json::from_value(json!([
+            {"v": 1, "key": "ab12", "conversation_id": "conv-1", "mode": "propose",
+             "user_preview": "thanks!", "status": "skipped", "reason": "already_extracted"},
+            {"v": 1, "key": "cd34", "conversation_id": "conv-1", "mode": "write",
+             "user_preview": "Please keep replies short.",
+             "usage": {"prompt_tokens": 420, "completion_tokens": 38},
+             "status": "succeeded", "proposed": serde_json::to_value(drafts()).unwrap(),
+             "written": ["feedback_short_replies", "reference_pay_board"],
+             "dropped": {"invalid": 1, "repeated": 0, "over_cap": 0, "known": 2}},
+            {"v": 1, "mode": "propose", "user_preview": "Why does this fail?",
+             "status": "failed", "failure": "truncated",
+             "message": "the model's reply was cut off at the token limit (max_tokens 256)"}
+        ]))
+        .unwrap();
+        check("extraction_attempt", &attempts);
+    }
+}

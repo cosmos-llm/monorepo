@@ -1,0 +1,4 @@
+[
+  {:type "feedback" :name "Short replies" :description "Keep replies brief" :body "The user wants short replies."}
+  {:type "reference" :name "PAY board" :body "Bugs are tracked on the Linear board PAY."}
+]

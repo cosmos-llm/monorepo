@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Idempotency keys
+
+- `IdempotencyKeys`: a bounded LRU set of keys for work that must not run
+  twice, with `commit_after_success`, which records a key only when the
+  `Result` is `Ok`, so a failure stays retryable. Not feature-gated.
+
 ### Foreign agent backends
 
 - `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool

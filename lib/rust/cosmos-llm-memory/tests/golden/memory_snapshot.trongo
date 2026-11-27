@@ -1,14 +1,14 @@
 {
   :entries [
-    {:body "Indent with tabs." :description "indentation preference" :id "feedback_tabs_not_spaces" :kind "feedback" :name "Tabs, not spaces" :source "llm" :updated_at "2026-11-27T14:30:45.123Z"}
+    {:id "feedback_tabs_not_spaces" :name "Tabs, not spaces" :description "indentation preference" :kind "feedback" :source "llm" :body "Indent with tabs." :updated_at "2026-11-27T14:30:45.123Z"}
     {
-      :body "The staging latency board is https://grafana.example.test/d/staging."
-      :description "Grafana board for staging: latency and error rate"
-      :extra {:metadata.node_type "memory" :metadata.originSessionId "00000000-0000-4000-8000-000000000002"}
       :id "staging-dashboard"
-      :kind "reference"
       :name "staging-dashboard"
+      :description "Grafana board for staging: latency and error rate"
+      :kind "reference"
+      :body "The staging latency board is https://grafana.example.test/d/staging."
       :updated_at "2026-11-02T09:15:00.000Z"
+      :extra {:metadata.node_type "memory" :metadata.originSessionId "00000000-0000-4000-8000-000000000002"}
     }
   ]
   :index {

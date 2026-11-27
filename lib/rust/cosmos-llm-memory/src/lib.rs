@@ -19,6 +19,10 @@
 //!   `conversation`.
 //! - [`MemoryConfig`] reads memory by default and does not let extractors
 //!   write it unless `write` is turned on.
+//! - With the default `extract` feature, `extract::Extractor` proposes (or
+//!   writes) entries from a chat turn through a `cosmos-llm-predict`
+//!   signature, with a cap, de-duplication, and a turn key recorded only
+//!   after success.
 //!
 //! ```
 //! use cosmos_llm_memory::{MemoryEntry, MemoryKind, MemoryStore, RenderOptions, VfsStore};
@@ -46,6 +50,8 @@
 
 mod entry;
 mod error;
+#[cfg(feature = "extract")]
+pub mod extract;
 mod frontmatter;
 mod index;
 mod profile;

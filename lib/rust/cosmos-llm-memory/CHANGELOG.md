@@ -4,6 +4,20 @@
 
 ### Added
 
+- `extract` (default feature): `Extractor`, memory extraction as a
+  `cosmos-llm-predict` signature (`signature()`, `predictor()`) with the
+  admission test as its instructions and the JSON adapter. Post-processing in
+  code: type filter (`DEFAULT_KINDS`), optional candidate filter, repeats
+  dropped, a cap of 6, de-duplication against the store by type and
+  lowercased name. `ExtractMode::Propose | Write`; writing needs the store's
+  `write` config. A turn key over `[conversation_id, user_message,
+  assistant_reply]` is recorded in `cosmos_llm_tool::IdempotencyKeys` only
+  after success, so truncated, refused, failed and unparseable replies stay
+  retryable. Each call returns an `ExtractionAttempt`
+  (`skipped | succeeded | failed`) and passes it to `on_attempt`.
+  `MemoryEntryDraft`, `ExtractionInput` and `ExtractionAttempt` have JSON and
+  trongo goldens. `DEVSET` and `admission_score` measure the admission
+  prompt.
 - `MemoryEntry { id, name, description, kind, source, body, updated_at,
   extra }`, with `MemoryKind` (`profile | user | feedback | project |
   reference | rule`) and `MemorySource` (`heuristic | llm | manual |

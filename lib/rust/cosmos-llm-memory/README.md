@@ -103,9 +103,54 @@ only propose entries. Writes through the store API are always allowed.
 a `cosmos-llm-virtual-filesystem` tree. Implement `FileSet` for another flat
 file store, or `MemoryStore` itself for something else, such as SQL.
 
+## Extraction
+
+The default `extract` feature adds `extract::Extractor`, which reads one chat
+turn and proposes entries through a `cosmos-llm-predict` signature:
+`existing_memory, user_message, assistant_reply -> entries`. The admission
+test (about the user, still true in a week, would change a later unrelated
+chat; not transient, known, a question, self-talk or a paste) is the
+signature's instructions, so an optimizer can tune it.
+
+```rust
+use cosmos_llm_memory::extract::{ExtractMode, ExtractionInput, Extractor};
+
+let extractor = Extractor::new(model).mode(ExtractMode::Write);
+let turn = ExtractionInput::new(user_text)
+    .in_conversation(conversation_id)
+    .with_reply(reply_text);
+let attempt = extractor.extract(&mut store, &turn).await;
+```
+
+What is kept is decided in plain code after the call: drafts with an unknown
+or disallowed type (by default `user`, `feedback`, `project`, `reference`) or
+an empty name or body are dropped, repeats within the reply are dropped, at
+most 6 are kept, and drafts whose type and lowercased name are already in the
+store are dropped. `ExtractMode::Write` writes the rest as active entries
+with `source: llm`, but only when the store's config has `write` on;
+otherwise it proposes.
+
+A turn with a conversation id has a key (SHA-256 of
+`[conversation_id, user_message, assistant_reply]`). The key is checked
+before the call and recorded only after the attempt succeeds, in an
+`IdempotencyKeys` set from `cosmos-llm-tool`. A model error, a refusal, a
+reply cut off at the token limit (predict's `PredictError::Refused` and
+`Truncated`), a reply that does not parse, or a store failure leaves the key
+unrecorded, so the turn can be retried; a success never runs twice.
+
+Every call returns an `ExtractionAttempt` (skipped, succeeded or failed, with
+counts, usage and a 200-character preview of the user message) and passes it
+to the `on_attempt` hook, the `extraction.attempt` event. The preview is not
+redacted.
+
+`extract::DEVSET` is a JSONL devset of turns worth remembering and junk
+turns, and `admission_score` compares drafts with its labels by type, so a
+change to the admission prompt can be measured.
+
 ## IRs
 
-`MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot` and
-`RenderOptions` are data-only serde types with JSON and TrongoScript golden
+`MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`,
+`RenderOptions`, and with `extract` `MemoryEntryDraft`, `ExtractionInput` and
+`ExtractionAttempt`, are data-only serde types with JSON and TrongoScript golden
 files under `tests/golden/`. The default `trongo` feature adds
 `trongo::{from_trongo, to_trongo}`.
