@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/tool'
+require_relative 'workspace'
 
 # Cosmos LLM Tool Preset Module
 #
@@ -11,65 +12,56 @@ module Cosmos
     module Tool
       # Preset tools for common LLM operations
       module Preset
-        # List files preset tool (virtual filesystem)
+        # List files preset tool
         #
-        # Provides functionality to list all files in the virtual filesystem
-        # with their paths and metadata.
+        # Lists the files in the workspace with their root-relative paths
+        # (the paths +read+ takes) and metadata, optionally filtered by a glob
+        # with the same syntax as the +glob+ tool ({Preset.path_matcher}).
         #
         # @example Using the list tool
         #   tool = Cosmos::Llm::Tool::Preset.list(filesystem)
         #   result = tool.call()
         #
-        # @param filesystem [Cosmos::Llm::VirtualFilesystem::Filesystem] The virtual filesystem to list
+        # @param filesystem [Workspace, VirtualFilesystem::Store, VirtualFilesystem::Filesystem]
+        #   what to list, coerced with {Workspace.for}
         # @return [Cosmos::Llm::Tool::Definition] A list files tool
         def self.list(filesystem)
+          workspace = Workspace.for(filesystem)
           Cosmos::Llm::Tool.define(:list, register: false) do
             description 'List all files in the virtual filesystem with their paths and metadata'
+            effect :read_only
 
             parameter :pattern,
                       type: :string,
                       required: false,
                       description: 'Optional glob pattern to filter files (e.g., "*.rb", "src/**/*.js")'
 
-            execute do |params|
-              pattern = params[:pattern]
+            execute { |params| workspace.deliver(:list, Preset::List.run(workspace, params[:pattern])) }
+          end
+        end
 
-              begin
-                # Get all files from the filesystem
-                all_files = filesystem.all_files
-
-                # Filter by pattern if provided
-                filtered_files = if pattern
-                                   # Use Ruby's File.fnmatch for proper glob pattern matching with extended globbing
-                                   all_files.select { |file_info| File.fnmatch?(pattern, file_info[:path], File::FNM_EXTGLOB) }
-                                 else
-                                   all_files
-                                 end
-
-                # Format file information
-                files = filtered_files.map do |file_info|
-                  file = file_info[:file]
-                  {
-                    path: file_info[:path],
-                    name: file.name,
-                    size: file.content&.bytesize || 0,
-                    attributes: file.attributes
-                  }
-                end
-
-                {
-                  success: true,
-                  files: files,
-                  count: files.length,
-                  pattern: pattern
-                }
-              rescue StandardError => e
-                {
-                  success: false,
-                  error: e.message
-                }
-              end
+        # The list tool's implementation.
+        # @api private
+        module List
+          # @param workspace [Workspace]
+          # @param pattern [String, nil]
+          # @return [Hash]
+          def self.run(workspace, pattern)
+            entries = workspace.entries(pattern)
+            if pattern
+              matcher = Preset.path_matcher(pattern)
+              entries = entries.select { |entry| matcher.call(entry[:path]) }
             end
+            files = entries.map { |entry| describe(entry) }
+            { success: true, files: files, count: files.length, pattern: pattern }
+          rescue StandardError => e
+            { success: false, error: e.message }
+          end
+
+          # @api private
+          def self.describe(entry)
+            file = entry[:file]
+            { path: entry[:path], name: file.name, size: file.content&.bytesize || 0, attributes: file.attributes }
           end
         end
       end
