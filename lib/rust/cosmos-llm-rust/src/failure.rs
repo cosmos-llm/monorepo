@@ -104,7 +104,8 @@ pub enum FailureCategory {
     /// [`CosmosError::Streaming`].
     Streaming,
     /// Local configuration is missing or wrong.
-    /// [`CosmosError::Configuration`] and [`CosmosError::UnsupportedProvider`].
+    /// [`CosmosError::Configuration`], [`CosmosError::UnsupportedProvider`] and
+    /// [`CosmosError::EgressDenied`].
     Configuration,
     /// The caller cancelled. [`CosmosError::Cancelled`].
     Cancelled,
@@ -371,7 +372,11 @@ impl CosmosError {
             Self::ResourceNotFound { .. } => C::ResourceNotFound,
             Self::Timeout { .. } => C::Timeout,
             Self::Server { .. } => C::Server,
-            Self::UnsupportedProvider { .. } | Self::Configuration { .. } => C::Configuration,
+            // The local egress policy refused the request: a configuration
+            // decision, not a provider failure, and never retryable.
+            Self::UnsupportedProvider { .. }
+            | Self::Configuration { .. }
+            | Self::EgressDenied { .. } => C::Configuration,
             Self::ModelNotFound { .. } => C::ModelNotFound,
             Self::InsufficientQuota { .. } => C::InsufficientQuota,
             Self::InvalidResponse { .. } | Self::Json(_) => C::InvalidResponse,
@@ -405,6 +410,7 @@ impl CosmosError {
             Self::ContentFiltered { .. } => "content_filtered",
             Self::ContextLength { .. } => "context_length",
             Self::Cancelled => "cancelled",
+            Self::EgressDenied { .. } => "egress_denied",
             Self::Http(_) => "http",
             Self::Json(_) => "json",
         }

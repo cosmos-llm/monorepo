@@ -1,0 +1,27 @@
+{
+  :path_rules [
+    {:kind "local_path" :pattern "/(?:Users|home|root)/[^/\\s\"'`<>()\\[\\]]+(?:/[^\\s\"'`<>()\\[\\]]*)?"}
+    {:kind "local_path" :pattern "[A-Za-z]:\\\\Users\\\\[^\\\\\\s\"'`<>()\\[\\]]+(?:\\\\[^\\s\"'`<>()\\[\\]]*)?"}
+  ]
+  :rules [
+    {:kind "langfuse" :pattern "\\b(?:pk|sk)-lf-[A-Za-z0-9-]{16,}"}
+    {:kind "anthropic" :pattern "\\bsk-ant-[A-Za-z0-9_-]{20,}"}
+    {:kind "openai" :pattern "\\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}"}
+    {:kind "github" :pattern "\\b(?:gh[opsur]_[A-Za-z0-9]{36,251}|github_pat_[A-Za-z0-9_]{22,255})\\b"}
+    {:kind "aws_access_key" :pattern "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b"}
+    {:kind "google_api_key" :pattern "\\bAIza[0-9A-Za-z_-]{35}"}
+    {:kind "google_api_key" :pattern "\\bAQ\\.[A-Za-z0-9_-]{20,}"}
+    {:kind "slack" :pattern "\\bxox[abposr]-[0-9A-Za-z-]{10,}"}
+    {:kind "stripe" :pattern "\\b(?:sk|pk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\\b"}
+    {:kind "jwt" :pattern "\\beyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"}
+    {:kind "bearer" :pattern "(?i)\\bbearer[ \\t]+(?<secret>[A-Za-z0-9._~+/-]{16,}=*)"}
+    {:kind "api_key_query" :pattern "(?i)[?&](?:key|api_key|api-key|apikey|access_token|token)=(?<secret>[^&\#\\s,;\"'\\[\\]]+)"}
+    {:kind "api_key_header" :pattern "(?i)\\b(?:x-api-key|x-goog-api-key|api[_-]key|apikey)[\"']?[ \\t]*[:=][ \\t]*[\"']?(?<secret>[^\\s,;\"'\#}&\\[\\]]+)"}
+    {:kind "email" :pattern "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}\\b"}
+    {:kind "card" :pattern "\\b(?:[0-9][ -]?){12,18}[0-9]\\b" :validator "luhn"}
+    {:kind "ipv4" :pattern "\\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9]?[0-9])\\b"}
+    {:boundary "digit" :kind "phone" :pattern "(?:\\+?[0-9]{1,3}[ .-]?)?(?:\\([0-9]{3}\\)|[0-9]{3})[ .-]?[0-9]{3}[ .-]?[0-9]{4}"}
+  ]
+  :v 1
+  :version "2026-11-27.1"
+}

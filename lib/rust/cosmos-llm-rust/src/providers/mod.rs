@@ -120,6 +120,15 @@ pub trait Provider: Send + Sync {
         "unknown"
     }
 
+    /// The API root this provider sends requests to, if it has one.
+    ///
+    /// Checked against an [`EgressPolicy`](crate::egress::EgressPolicy) in
+    /// allowlist mode, which denies a provider that returns `None`. The
+    /// default is `None`; every HTTP provider overrides it.
+    fn base_url(&self) -> Option<&str> {
+        None
+    }
+
     /// Returns `true` if this provider implements streaming completions.
     ///
     /// This reports what the provider can actually do here, not what the

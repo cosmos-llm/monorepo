@@ -43,6 +43,18 @@
   ones. `PatternMatcher` / `classify_text` run it; `classify_error` uses the
   variant when it is specific and refines generic ones from the text.
 
+- Egress policy: `EgressPolicy { mode, base_urls, models, deny_routes }` with
+  `EgressMode` (`enabled`, `disabled`, `allowlist`), `EgressRoute`
+  (`completion`, `stream`, `models`) and the typed `EgressDenial`.
+  `Client::with_egress_policy` / `egress_policy` and
+  `Config::set_egress_policy` / `egress_policy`. The client checks the policy
+  before every completion, stream and model listing and fails with the new
+  `CosmosError::EgressDenied { provider, reason }` (not retryable) without
+  sending anything. Base URLs are compared after `normalize_base_url` (fragment,
+  query and trailing slashes stripped, scheme and host lowercased). Allowlist
+  mode fails closed: empty lists allow nothing. The default is `enabled`, so
+  existing clients behave as before. `Provider::base_url` (default `None`)
+  reports the API root; the three HTTP providers implement it.
 - Content blocks: `ContentBlock` (`Text`, `Image`, `Thinking`,
   `RedactedThinking`, `ToolUse`, `ToolResult`), `ImageSource`, `Role`,
   `Message::user_blocks` / `assistant_blocks` / `tool_result_blocks` /

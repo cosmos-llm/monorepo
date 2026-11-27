@@ -87,6 +87,12 @@ fn model_info() {
 }
 
 #[test]
+fn egress_policy_and_denial() {
+    check::<cosmos_llm::EgressPolicy>("egress_policy");
+    check::<cosmos_llm::EgressDenial>("egress_denial");
+}
+
+#[test]
 fn completion_request() {
     check::<CompletionRequestEq>("completion_request");
 }

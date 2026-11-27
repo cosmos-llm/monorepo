@@ -347,6 +347,10 @@ impl Provider for IsoquantProvider {
         PROVIDER_NAME
     }
 
+    fn base_url(&self) -> Option<&str> {
+        Some(&self.base_url)
+    }
+
     fn models<'a>(
         &'a self,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, CosmosError>> + Send + 'a>> {
@@ -405,6 +409,12 @@ mod tests {
         let p = provider(Some("iq-test"));
         assert_eq!(p.name(), "isoquant");
         assert!(p.supports_streaming());
+    }
+
+    #[test]
+    fn reports_its_base_url_for_egress_checks() {
+        let p = provider(Some("iq-test")).with_base_url("http://localhost:8080/v1/");
+        assert_eq!(Provider::base_url(&p), Some("http://localhost:8080/v1"));
     }
 
     #[test]

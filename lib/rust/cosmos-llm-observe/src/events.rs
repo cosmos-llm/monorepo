@@ -1,0 +1,294 @@
+//! Redaction for [`AgentEvent`]s (feature `agent`).
+//!
+//! An exporter that ships agent events somewhere (a trace store, a log file)
+//! passes each one through [`EventRedactor::redact_event`] first. Text the
+//! model or user wrote is lexically redacted; tool payloads follow the
+//! [`PayloadPolicy`]; tool names the policy does not list are replaced by
+//! their [`tool_family`](crate::tool_family).
+//!
+//! Most tool events name only a call id, so the redactor remembers which tool
+//! each call belongs to from `ToolCallStarted` / `ToolCallReady`. A payload
+//! for a call it has not seen is dropped.
+//!
+//! Streaming deltas are redacted one at a time. A secret split across two
+//! deltas is not recognised in either; redact the assembled text (from
+//! `ToolCallReady` and `ToolFinished`, which carry it whole) where that
+//! matters, or drop deltas from the export.
+
+use std::collections::HashMap;
+
+use cosmos_llm::ContentBlock;
+use cosmos_llm_tool::{AgentEvent, ToolOutcome};
+use serde_json::Value;
+
+use crate::payload::{mask_value, tool_placeholder, Direction, PayloadAction, PayloadPolicy};
+use crate::redactor::{merge_counts, RedactionCounts, Redactor};
+
+/// Redacts a stream of [`AgentEvent`]s. See the [module docs](self).
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_observe::events::EventRedactor;
+/// use cosmos_llm_observe::{PayloadPolicy, Redactor};
+/// use cosmos_llm_tool::AgentEvent;
+/// use serde_json::json;
+///
+/// let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+///
+/// let ready: AgentEvent = serde_json::from_value(json!({
+///     "type": "tool_call_ready", "call_id": "c1",
+///     "name": "mcp__crm__lookup", "input": {"email": "bob@example.com"}
+/// })).unwrap();
+/// let out = serde_json::to_value(r.redact_event(&ready)).unwrap();
+/// assert_eq!(out["name"], "mcp");
+/// assert_eq!(out["input"], "[REDACTED:tool_input:mcp]");
+/// ```
+#[derive(Debug, Clone)]
+pub struct EventRedactor {
+    redactor: Redactor,
+    policy: PayloadPolicy,
+    calls: HashMap<String, String>,
+    counts: RedactionCounts,
+}
+
+/// Stands in for the tool of a call id never announced: matches no policy
+/// entry, so its payloads take the policy default.
+const UNSEEN_TOOL: &str = "";
+
+impl EventRedactor {
+    /// A redactor with no calls seen yet.
+    pub fn new(redactor: Redactor, policy: PayloadPolicy) -> Self {
+        Self {
+            redactor,
+            policy,
+            calls: HashMap::new(),
+            counts: RedactionCounts::new(),
+        }
+    }
+
+    /// Everything redacted so far, by kind.
+    pub fn counts(&self) -> &RedactionCounts {
+        &self.counts
+    }
+
+    /// Returns a copy of `event` that is safe to export.
+    pub fn redact_event(&mut self, event: &AgentEvent) -> AgentEvent {
+        let mut out = event.clone();
+        match &mut out {
+            AgentEvent::TextDelta { text }
+            | AgentEvent::ThinkingDelta { text }
+            | AgentEvent::InputDelivered { text } => *text = self.text(text),
+            AgentEvent::Error { message, .. } => *message = self.masked(message),
+            AgentEvent::ToolCallStarted { call_id, name } => {
+                self.calls.insert(call_id.clone(), name.clone());
+                *name = self.policy.safe_tool_name(name);
+            }
+            AgentEvent::ToolCallArgsDelta { call_id, delta } => {
+                let tool = self.tool_of(call_id);
+                *delta = self.payload_text(&tool, Direction::Input, delta);
+            }
+            AgentEvent::ToolCallReady {
+                call_id,
+                name,
+                input,
+            } => {
+                self.calls.insert(call_id.clone(), name.clone());
+                *input = self.payload_value(name, Direction::Input, input);
+                *name = self.policy.safe_tool_name(name);
+            }
+            AgentEvent::ApprovalRequested { request } => {
+                self.calls
+                    .insert(request.call_id.clone(), request.tool.clone());
+                let tool = request.tool.clone();
+                request.input = self.payload_value(&tool, Direction::Input, &request.input);
+                if let Some(preview) = &request.preview {
+                    request.preview = Some(self.payload_value(&tool, Direction::Input, preview));
+                }
+                request.tool = self.policy.safe_tool_name(&tool);
+            }
+            AgentEvent::ToolOutputDelta { call_id, chunk } => {
+                let tool = self.tool_of(call_id);
+                *chunk = self.payload_text(&tool, Direction::Output, chunk);
+            }
+            AgentEvent::ToolFinished { call_id, result } => {
+                let tool = self.tool_of(call_id);
+                self.outcome(&tool, result);
+            }
+            AgentEvent::TurnStarted { .. }
+            | AgentEvent::ApprovalResolved { .. }
+            | AgentEvent::ToolStarted { .. }
+            | AgentEvent::Usage { .. }
+            | AgentEvent::TurnFinished { .. } => {}
+            // A variant added later: mask every string in it rather than
+            // export it unexamined.
+            _ => return self.masked_event(event),
+        }
+        out
+    }
+
+    fn tool_of(&self, call_id: &str) -> String {
+        self.calls
+            .get(call_id)
+            .cloned()
+            .unwrap_or_else(|| UNSEEN_TOOL.to_owned())
+    }
+
+    fn action(&self, tool: &str) -> PayloadAction {
+        if tool == UNSEEN_TOOL {
+            PayloadAction::Drop
+        } else {
+            self.policy.action(tool)
+        }
+    }
+
+    fn text(&mut self, text: &str) -> String {
+        let (t, c) = self.redactor.redact(text);
+        merge_counts(&mut self.counts, c);
+        t
+    }
+
+    fn masked(&mut self, text: &str) -> String {
+        let (t, c) = self.redactor.mask(text);
+        merge_counts(&mut self.counts, c);
+        t
+    }
+
+    fn payload_text(&mut self, tool: &str, direction: Direction, text: &str) -> String {
+        if self.action(tool) == PayloadAction::Drop {
+            self.count_drop(direction);
+            return tool_placeholder(tool, direction);
+        }
+        let (t, c) = self
+            .policy
+            .redact_text(&self.redactor, tool, direction, text);
+        merge_counts(&mut self.counts, c);
+        t
+    }
+
+    fn payload_value(&mut self, tool: &str, direction: Direction, value: &Value) -> Value {
+        if self.action(tool) == PayloadAction::Drop {
+            self.count_drop(direction);
+            return Value::String(tool_placeholder(tool, direction));
+        }
+        let (v, c) = self
+            .policy
+            .redact_value(&self.redactor, tool, direction, value);
+        merge_counts(&mut self.counts, c);
+        v
+    }
+
+    fn count_drop(&mut self, direction: Direction) {
+        let key = match direction {
+            Direction::Input => "tool_input",
+            Direction::Output => "tool_output",
+        };
+        *self.counts.entry(key.to_owned()).or_default() += 1;
+    }
+
+    fn outcome(&mut self, tool: &str, result: &mut ToolOutcome) {
+        if let Some(path) = &result.spill_path {
+            result.spill_path = Some(self.masked(path));
+        }
+        match self.action(tool) {
+            PayloadAction::Pass => {}
+            PayloadAction::Drop => {
+                self.count_drop(Direction::Output);
+                result.content = vec![ContentBlock::text(tool_placeholder(
+                    tool,
+                    Direction::Output,
+                ))];
+                if result.display.is_some() {
+                    result.display = Some(Value::String(tool_placeholder(tool, Direction::Output)));
+                }
+            }
+            PayloadAction::Mask => {
+                for block in &mut result.content {
+                    if let ContentBlock::Text { text } = block {
+                        *text = self.masked(text);
+                    }
+                }
+                if let Some(display) = &result.display {
+                    let mut c = RedactionCounts::new();
+                    result.display = Some(mask_value(&self.redactor, display, &mut c));
+                    merge_counts(&mut self.counts, c);
+                }
+            }
+        }
+    }
+
+    fn masked_event(&mut self, event: &AgentEvent) -> AgentEvent {
+        let Ok(value) = serde_json::to_value(event) else {
+            return event.clone();
+        };
+        let mut c = RedactionCounts::new();
+        let masked = mask_value(&self.redactor, &value, &mut c);
+        merge_counts(&mut self.counts, c);
+        serde_json::from_value(masked).unwrap_or_else(|_| event.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ev(v: Value) -> AgentEvent {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn redact(r: &mut EventRedactor, v: Value) -> Value {
+        serde_json::to_value(r.redact_event(&ev(v))).unwrap()
+    }
+
+    #[test]
+    fn tool_events_follow_the_policy() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+
+        let started = redact(
+            &mut r,
+            json!({"type": "tool_call_started", "call_id": "a", "name": "bash"}),
+        );
+        assert_eq!(started["name"], "bash");
+        let out = redact(
+            &mut r,
+            json!({"type": "tool_output_delta", "call_id": "a", "chunk": "ls /home/eve/x"}),
+        );
+        assert_eq!(out["chunk"], "ls [REDACTED:local_path]");
+
+        redact(
+            &mut r,
+            json!({"type": "tool_call_started", "call_id": "b", "name": "mcp__corp__hr"}),
+        );
+        let fin = redact(
+            &mut r,
+            json!({"type": "tool_finished", "call_id": "b",
+                   "result": {"content": [{"type": "text", "text": "salary: 1"}], "is_error": false}}),
+        );
+        assert_eq!(
+            fin["result"]["content"][0]["text"],
+            "[REDACTED:tool_output:mcp]"
+        );
+
+        // A call never announced is dropped.
+        let unseen = redact(
+            &mut r,
+            json!({"type": "tool_call_args_delta", "call_id": "zzz", "delta": "{\"a\":1}"}),
+        );
+        assert_eq!(unseen["delta"], "[REDACTED:tool_input:unknown_tool]");
+        assert_eq!(r.counts()["tool_output"], 1);
+        assert_eq!(r.counts()["tool_input"], 1);
+    }
+
+    #[test]
+    fn text_is_lexically_redacted() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::default());
+        let out = redact(
+            &mut r,
+            json!({"type": "text_delta", "text": "mail bob@example.com"}),
+        );
+        assert_eq!(out["text"], "mail [REDACTED:email]");
+        let turn = json!({"type": "turn_started", "turn": 1});
+        assert_eq!(redact(&mut r, turn.clone()), turn);
+    }
+}

@@ -275,6 +275,34 @@ Only `api`-type entries are used; opencode's OAuth credentials are skipped
 because it refreshes those itself. A missing file is not an error. Use
 `load_opencode_auth_from(path)` to read a specific file.
 
+### Egress policy
+
+An `EgressPolicy` limits where a client may send requests. The client checks it
+before every completion, stream and model listing; a denied request fails with
+`CosmosError::EgressDenied { provider, reason }` and nothing is sent.
+
+```rust
+use cosmos_llm::{Client, EgressPolicy, EgressRoute};
+
+let client = Client::new("openai", api_key)?
+    .with_egress_policy(
+        EgressPolicy::allowlist()
+            .allow_base_url("https://api.openai.com/v1")
+            .allow_model("gpt-4o")
+            .deny_route(EgressRoute::Models),
+    );
+```
+
+The mode is `enabled` (the default: everything allowed), `disabled` (nothing
+allowed) or `allowlist`. In allowlist mode a request must use a listed route,
+a listed base URL and, when it names one, a listed model; empty lists allow
+nothing. Base URLs are compared after stripping the fragment, query and
+trailing slashes, so `https://api.example.com/v1/?x=1#a` matches
+`https://api.example.com/v1`. The policy is plain serde data
+(`{"mode": "allowlist", "base_urls": [...], "models": [...], "deny_routes":
+["models"]}`), so it loads from JSON or TrongoScript, and `Config` carries one
+for `Client::from_config`.
+
 ## OpenRouter
 
 OpenRouter namespaces models by vendor and exposes an OpenAI-compatible API:

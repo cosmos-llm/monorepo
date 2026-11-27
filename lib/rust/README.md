@@ -11,6 +11,7 @@ Async client for OpenAI and Anthropic.
 - Chat completions and streaming via `reqwest`
 - Model discovery
 - `tokio` runtime, `rustls` TLS, no OpenSSL dependency
+- `EgressPolicy` (enabled, disabled, or an allowlist of base URLs and models), checked before every request
 
 ```rust
 use cosmos_llm::Client;
@@ -34,6 +35,10 @@ cosmos-llm-tool = { version = "0.1", features = ["webfetch"] }
 ### `cosmos-llm-virtual-filesystem` — [cosmos-llm-rust-virtual-filesystem](cosmos-llm-rust-virtual-filesystem/)
 
 Minimal in-memory virtual filesystem with `serde` serialization. No async, no heavy deps — just `serde` and `thiserror`.
+
+### `cosmos-llm-observe` — [cosmos-llm-observe](cosmos-llm-observe/)
+
+Redaction for logs and traces. `Redactor` replaces secrets and PII with `[REDACTED:<kind>]` using ordered rules from a shared data file (with fixtures), and is idempotent. `PayloadPolicy` passes, masks or drops each tool's payloads, dropping by default. The `agent` feature adds `EventRedactor` for `AgentEvent`s.
 
 ### `retry-policy` — [retry-policy](retry-policy/)
 
