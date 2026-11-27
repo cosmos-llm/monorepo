@@ -286,7 +286,18 @@ impl RunTimeline {
                     self.stamp(Mark::FirstToken, at);
                 }
             }
-            AgentEvent::Usage { .. } => self.model_event(at),
+            AgentEvent::Usage { .. }
+            | AgentEvent::ThinkingTokens { .. }
+            | AgentEvent::ToolCallTarget { .. } => self.model_event(at),
+            // A foreign agent's call that is already running: called and
+            // started at once.
+            AgentEvent::ToolInFlight { call_id, .. } => {
+                self.model_event(at);
+                self.stamp(Mark::FirstToolCall, at);
+                self.stamp(Mark::FirstToolStart, at);
+                open(&mut self.tools, call_id, at_us);
+                self.set_phase(PhaseName::ToolExecution);
+            }
             AgentEvent::ApprovalRequested { request } => {
                 open(&mut self.approvals, &request.call_id, at_us);
                 self.set_phase(PhaseName::ApprovalWait);
@@ -661,6 +672,7 @@ mod tests {
             &AgentEvent::ToolCallStarted {
                 call_id: "a".into(),
                 name: "read".into(),
+                origin: crate::ToolOrigin::Native,
             },
             ms(10),
         );

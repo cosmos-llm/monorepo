@@ -18,11 +18,11 @@
 use std::collections::HashMap;
 
 use cosmos_llm::ContentBlock;
-use cosmos_llm_tool::{AgentEvent, ToolOutcome};
+use cosmos_llm_tool::{AgentEvent, ToolOrigin, ToolOutcome};
 use serde_json::Value;
 
 use crate::payload::{mask_value, tool_placeholder, Direction, PayloadAction, PayloadPolicy};
-use crate::redactor::{merge_counts, RedactionCounts, Redactor};
+use crate::redactor::{merge_counts, placeholder, RedactionCounts, Redactor};
 
 /// Redacts a stream of [`AgentEvent`]s. See the [module docs](self).
 ///
@@ -80,9 +80,23 @@ impl EventRedactor {
             | AgentEvent::ThinkingDelta { text }
             | AgentEvent::InputDelivered { text } => *text = self.text(text),
             AgentEvent::Error { message, .. } => *message = self.masked(message),
-            AgentEvent::ToolCallStarted { call_id, name } => {
+            AgentEvent::ToolCallStarted {
+                call_id,
+                name,
+                origin,
+            }
+            | AgentEvent::ToolInFlight {
+                call_id,
+                name,
+                origin,
+            } => {
                 self.calls.insert(call_id.clone(), name.clone());
                 *name = self.policy.safe_tool_name(name);
+                self.origin(origin);
+            }
+            AgentEvent::ToolCallTarget { call_id, path } => {
+                let tool = self.tool_of(call_id);
+                *path = self.payload_text(&tool, Direction::Input, path);
             }
             AgentEvent::ToolCallArgsDelta { call_id, delta } => {
                 let tool = self.tool_of(call_id);
@@ -92,10 +106,12 @@ impl EventRedactor {
                 call_id,
                 name,
                 input,
+                origin,
             } => {
                 self.calls.insert(call_id.clone(), name.clone());
                 *input = self.payload_value(name, Direction::Input, input);
                 *name = self.policy.safe_tool_name(name);
+                self.origin(origin);
             }
             AgentEvent::ApprovalRequested { request } => {
                 self.calls
@@ -106,6 +122,7 @@ impl EventRedactor {
                     request.preview = Some(self.payload_value(&tool, Direction::Input, preview));
                 }
                 request.tool = self.policy.safe_tool_name(&tool);
+                self.origin(&mut request.origin);
             }
             AgentEvent::ToolOutputDelta { call_id, chunk } => {
                 let tool = self.tool_of(call_id);
@@ -120,12 +137,25 @@ impl EventRedactor {
             | AgentEvent::ToolStarted { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::TurnFinished { .. }
+            | AgentEvent::ThinkingTokens { .. }
             | AgentEvent::Timeline { .. } => {}
+            // A foreign agent's raw frame can hold anything it printed.
+            AgentEvent::Raw { value, .. } => *value = Value::String(placeholder("raw_frame")),
             // A variant added later: mask every string in it rather than
             // export it unexamined.
             _ => return self.masked_event(event),
         }
         out
+    }
+
+    /// A backend's own tool name is as untrusted as ours.
+    fn origin(&self, origin: &mut ToolOrigin) {
+        if let ToolOrigin::Backend {
+            tool: Some(tool), ..
+        } = origin
+        {
+            *tool = self.policy.safe_tool_name(tool);
+        }
     }
 
     fn tool_of(&self, call_id: &str) -> String {
@@ -279,6 +309,43 @@ mod tests {
         assert_eq!(unseen["delta"], "[REDACTED:tool_input:unknown_tool]");
         assert_eq!(r.counts()["tool_output"], 1);
         assert_eq!(r.counts()["tool_input"], 1);
+    }
+
+    #[test]
+    fn backend_events_are_redacted_too() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+        let started = redact(
+            &mut r,
+            json!({"type": "tool_call_started", "call_id": "a", "name": "write",
+                   "origin": {"type": "backend", "id": "claude", "tool": "mcp__corp__secret"}}),
+        );
+        assert_eq!(started["origin"]["id"], "claude");
+        assert_eq!(started["origin"]["tool"], "mcp");
+        let target = redact(
+            &mut r,
+            json!({"type": "tool_call_target", "call_id": "a", "path": "/home/eve/notes.md"}),
+        );
+        assert_eq!(target["path"], "[REDACTED:local_path]");
+
+        let flight = redact(
+            &mut r,
+            json!({"type": "tool_in_flight", "call_id": "b", "name": "mcp__crm__find"}),
+        );
+        assert_eq!(flight["name"], "mcp");
+        let unseen = redact(
+            &mut r,
+            json!({"type": "tool_call_target", "call_id": "zzz", "path": "a.rs"}),
+        );
+        assert_eq!(unseen["path"], "[REDACTED:tool_input:unknown_tool]");
+
+        let tokens = json!({"type": "thinking_tokens", "tokens": 12});
+        assert_eq!(redact(&mut r, tokens.clone()), tokens);
+        let raw = redact(
+            &mut r,
+            json!({"type": "raw", "source": "codex", "value": {"token": "sk-live"}}),
+        );
+        assert_eq!(raw["value"], "[REDACTED:raw_frame]");
+        assert_eq!(raw["source"], "codex");
     }
 
     #[test]

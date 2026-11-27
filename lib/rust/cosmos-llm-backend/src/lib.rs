@@ -15,6 +15,9 @@
 //!   [`Invocation`]: the exact command line, with the prompt on stdin when
 //!   it is too big for the arguments.
 //! - [`spawn`] starts it.
+//! - [`run`] does all of that and turns the CLI's stream into our
+//!   `AgentEvent`s through a per-format [`Normalizer`] and a data-driven
+//!   [`ToolNameMap`].
 //!
 //! ## Posture
 //!
@@ -42,10 +45,14 @@
 
 pub mod detect;
 mod exec;
+pub mod framer;
 pub mod launch;
+pub mod normalize;
 pub mod process;
 pub mod registry;
+pub mod run;
 pub mod spec;
+pub mod tool_names;
 #[cfg(feature = "trongo")]
 pub mod trongo;
 
@@ -55,10 +62,13 @@ pub use detect::{
 pub use launch::{
     check_posture, plan, Invocation, LaunchError, PlanOptions, Posture, PromptFile, Turn,
 };
+pub use normalize::{for_format, NormalizeOptions, Normalizer};
 pub use process::{spawn, BackendProcess, ExitInfo, SpawnError};
 pub use registry::{LoadReport, Registry, RegistryError};
+pub use run::{run, run_invocation, BackendError, RunOptions, RunOutcome};
 pub use spec::{
     ApprovalRouting, ArgRule, AuthProbe, BackendSet, BackendSpec, CapabilityProbe, Condition,
     McpInjection, ModelListFormat, ModelOption, ModelSource, ProbeMethod, PromptDelivery,
     PromptMethod, ResumeMode, ResumeSpec, StdinFormat, StreamFormat, BACKEND_SET_V,
 };
+pub use tool_names::{ToolNameMap, ToolNameRule};

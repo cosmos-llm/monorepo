@@ -100,6 +100,48 @@ each CLI's "don't ask" flags with the `unattended` condition, and they are
 approval on its own; `none` means it may act without asking, or wait on a
 prompt. No built-in spec routes approvals yet; that is the ACP client.
 
+## Running a turn and normalizing events
+
+`run` plans, spawns and reads a turn, and sends `cosmos_llm_tool::AgentEvent`s
+on a channel as they happen, so a frontend that renders our own loop renders
+a foreign agent the same way:
+
+```rust
+let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+let outcome = run(spec, detected, &turn, RunOptions::default(), tx).await?;
+// outcome.session_id continues the backend's own session next turn.
+```
+
+- `framer::JsonLines` splits stdout into frames. A frame pretty-printed
+  across lines is reassembled (up to 256 lines or 128 kB); if that fails,
+  each absorbed line is replayed on its own, so a valid frame is never lost.
+- One `Normalizer` per stream format: Claude Code stream-json, Codex
+  `exec --json`, OpenCode `run --format json`, Gemini CLI stream-json, and
+  plain text. ACP (`acp_json_rpc`) needs the ACP client and is not here yet.
+- A turn is one model call where the stream shows it (Claude Code messages,
+  OpenCode steps), otherwise the backend's whole turn. Tool calls go
+  `ToolCallStarted` → `ToolCallArgsDelta`s → `ToolCallReady` → `ToolStarted`
+  → `ToolFinished`, carry `ToolOrigin::Backend` with the backend's own tool
+  name, and `Usage` comes before the last `TurnFinished`.
+- Claude Code frames with a `parent_tool_use_id` belong to a sub-agent and
+  are dropped, so its turn ending never ends the parent's. The
+  `stop_reason`, which arrives on one of three frames depending on the CLI
+  version, is used once.
+- Write tools get a `ToolCallTarget` with the file path as soon as its
+  closing quote streams in (`cosmos_llm_tool::PartialArgsFieldExtractor`).
+- `ToolNameMap` (`data/tool_names.json`) maps backend tool names onto ours
+  (`Bash`, `command_execution`, `run_shell_command` → `bash`), as data.
+- A process that exits non-zero, or ends without its result frame, gets an
+  `Error` event with the tail of its stderr. Cancelling kills the process
+  and ends the turn with `TurnStop::Interrupted`.
+- `RunOptions::emit_raw` sends frames nothing else carries as
+  `AgentEvent::Raw`. They can hold anything the agent printed.
+
+`tests/fixtures/<backend>/*.jsonl` are streams with the events they must
+produce next to them. `scripts/record-fixtures.sh` records new streams from
+the installed CLIs (it spends tokens); `UPDATE_FIXTURES=1 cargo test --test
+fixtures` rewrites the expected events for review.
+
 ## Features
 
 | Feature | Default | Adds |

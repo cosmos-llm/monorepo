@@ -1,0 +1,270 @@
+//! Running a turn on a backend and streaming our events.
+
+use cosmos_llm::CancellationToken;
+use cosmos_llm_tool::AgentEvent;
+use tokio::sync::mpsc;
+
+use crate::detect::Detected;
+use crate::framer::{Frame, JsonLines};
+use crate::launch::{plan, Invocation, LaunchError, PlanOptions, Turn};
+use crate::normalize::{for_format, NormalizeOptions, Normalizer, Unsupported};
+use crate::process::{spawn, ExitInfo, SpawnError};
+use crate::spec::{BackendSpec, StreamFormat};
+use crate::tool_names::ToolNameMap;
+
+/// Settings for [`run`].
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct RunOptions {
+    /// Where prompt files go, for specs that deliver by file.
+    pub plan: PlanOptions,
+    /// How tool names are mapped. Defaults to the built-in map.
+    pub tool_names: Option<ToolNameMap>,
+    /// Send frames no other event carries as `AgentEvent::Raw`.
+    pub emit_raw: bool,
+    /// Stops the run: the process is killed and the open turn ends with
+    /// `TurnStop::Interrupted`.
+    pub cancel: Option<CancellationToken>,
+}
+
+impl RunOptions {
+    /// Sets the cancellation token.
+    #[must_use]
+    pub fn cancel(mut self, token: CancellationToken) -> Self {
+        self.cancel = Some(token);
+        self
+    }
+
+    /// Sends unrecognized frames as `Raw` events.
+    #[must_use]
+    pub fn emit_raw(mut self, on: bool) -> Self {
+        self.emit_raw = on;
+        self
+    }
+
+    /// Sets the tool-name map.
+    #[must_use]
+    pub fn tool_names(mut self, map: ToolNameMap) -> Self {
+        self.tool_names = Some(map);
+        self
+    }
+
+    /// Sets the planning options.
+    #[must_use]
+    pub fn plan(mut self, plan: PlanOptions) -> Self {
+        self.plan = plan;
+        self
+    }
+}
+
+/// How a run went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RunOutcome {
+    /// How the process exited.
+    pub exit: ExitInfo,
+    /// The backend's own session id, to continue it next turn.
+    pub session_id: Option<String>,
+    /// The backend reported the end of its turn (or, for plain text, exited
+    /// cleanly).
+    pub completed: bool,
+    /// The run failed; an `Error` event was sent.
+    pub failed: bool,
+    /// The cancellation token fired.
+    pub interrupted: bool,
+}
+
+/// Why a run could not start.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum BackendError {
+    /// See [`LaunchError`].
+    #[error(transparent)]
+    Launch(#[from] LaunchError),
+    /// See [`SpawnError`].
+    #[error(transparent)]
+    Spawn(#[from] SpawnError),
+    /// See [`Unsupported`].
+    #[error(transparent)]
+    Unsupported(#[from] Unsupported),
+    /// Reading the process failed.
+    #[error("reading the backend failed: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// Plans, spawns and normalizes one turn, sending events on `events` as
+/// they happen. A dropped receiver is ignored.
+///
+/// A process that exits non-zero, or ends without saying its turn is over,
+/// gets an `Error` event with the tail of its stderr, unless the stream
+/// already carried one.
+///
+/// # Errors
+///
+/// When the turn cannot be planned or started. Once the process runs,
+/// failures are reported as events and in [`RunOutcome`].
+pub async fn run(
+    spec: &BackendSpec,
+    detected: &Detected,
+    turn: &Turn,
+    options: RunOptions,
+    events: mpsc::Sender<AgentEvent>,
+) -> Result<RunOutcome, BackendError> {
+    let inv = plan(spec, detected, turn, &options.plan)?;
+    run_invocation(&inv, spec.stream_format, options, events).await
+}
+
+/// Like [`run`], for an [`Invocation`] already planned.
+///
+/// # Errors
+///
+/// As for [`run`].
+pub async fn run_invocation(
+    inv: &Invocation,
+    format: StreamFormat,
+    options: RunOptions,
+    events: mpsc::Sender<AgentEvent>,
+) -> Result<RunOutcome, BackendError> {
+    let norm_opts = NormalizeOptions::new(inv.backend.clone())
+        .tool_names(options.tool_names.unwrap_or_default())
+        .emit_raw(options.emit_raw);
+    let mut normalizer = for_format(format, norm_opts)?;
+    let mut process = spawn(inv).await?;
+    let mut reader = Reader::new(format);
+    let cancel = options.cancel.unwrap_or_default();
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut interrupted = false;
+
+    loop {
+        let n = tokio::select! {
+            r = process.read(&mut buf) => r?,
+            () = cancel.cancelled() => {
+                interrupted = true;
+                break;
+            }
+        };
+        if n == 0 {
+            break;
+        }
+        for frame in reader.push(&buf[..n]) {
+            send(&events, normalizer.feed(frame)).await;
+        }
+    }
+
+    if interrupted {
+        process.kill().await;
+        send(&events, normalizer.interrupt()).await;
+    } else {
+        for frame in reader.finish() {
+            send(&events, normalizer.feed(frame)).await;
+        }
+    }
+    let exit = process.wait().await?;
+    let completed = normalizer.ended() || (format == StreamFormat::Plain && exit.success());
+
+    let mut failed = normalizer.errored();
+    if !interrupted && !failed && (!exit.success() || !completed) {
+        failed = true;
+        send(&events, vec![exit_error(&inv.backend, &exit, completed)]).await;
+    }
+    if !interrupted && !failed {
+        send(&events, normalizer.finish()).await;
+    }
+    Ok(RunOutcome {
+        exit,
+        session_id: normalizer.session_id().map(str::to_owned),
+        completed,
+        failed,
+        interrupted,
+    })
+}
+
+fn exit_error(backend: &str, exit: &ExitInfo, completed: bool) -> AgentEvent {
+    let how = match exit.code {
+        Some(0) if !completed => "exited before finishing its turn".to_owned(),
+        Some(c) => format!("exited with code {c}"),
+        None => "was killed by a signal".to_owned(),
+    };
+    let tail = exit.stderr_tail.trim();
+    let message = if tail.is_empty() {
+        format!("{backend} {how}")
+    } else {
+        format!("{backend} {how}: {tail}")
+    };
+    AgentEvent::Error {
+        message,
+        retryable: false,
+    }
+}
+
+async fn send(tx: &mpsc::Sender<AgentEvent>, events: Vec<AgentEvent>) {
+    for e in events {
+        let _ = tx.send(e).await;
+    }
+}
+
+/// Frames for JSON formats; whole untrimmed lines for plain text.
+enum Reader {
+    Json(JsonLines),
+    Plain(Vec<u8>),
+}
+
+impl Reader {
+    fn new(format: StreamFormat) -> Self {
+        if format == StreamFormat::Plain {
+            Self::Plain(Vec::new())
+        } else {
+            Self::Json(JsonLines::new())
+        }
+    }
+
+    fn push(&mut self, bytes: &[u8]) -> Vec<Frame> {
+        match self {
+            Self::Json(j) => j.push(bytes),
+            Self::Plain(partial) => {
+                partial.extend_from_slice(bytes);
+                let mut out = Vec::new();
+                while let Some(pos) = partial.iter().position(|b| *b == b'\n') {
+                    let line: Vec<u8> = partial.drain(..=pos).collect();
+                    out.push(Frame::Text(String::from_utf8_lossy(&line).into_owned()));
+                }
+                out
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Vec<Frame> {
+        match self {
+            Self::Json(j) => j.finish(),
+            Self::Plain(partial) if !partial.is_empty() => {
+                vec![Frame::Text(
+                    String::from_utf8_lossy(&std::mem::take(partial)).into_owned(),
+                )]
+            }
+            Self::Plain(_) => Vec::new(),
+        }
+    }
+}
+
+/// Feeds a whole recorded stream through a normalizer, as [`run`] would.
+/// For fixtures and tests.
+///
+/// # Errors
+///
+/// [`Unsupported`] for a format with no normalizer.
+pub fn normalize_all(
+    format: StreamFormat,
+    options: NormalizeOptions,
+    stdout: &[u8],
+) -> Result<Vec<AgentEvent>, Unsupported> {
+    let mut n: Box<dyn Normalizer> = for_format(format, options)?;
+    let mut reader = Reader::new(format);
+    let mut out = Vec::new();
+    for frame in reader.push(stdout).into_iter().chain(reader.finish()) {
+        out.extend(n.feed(frame));
+    }
+    if !n.errored() {
+        out.extend(n.finish());
+    }
+    Ok(out)
+}

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use cosmos_llm_backend::trongo::{from_trongo, to_trongo};
 use cosmos_llm_backend::{
-    plan, BackendSet, Detected, Invocation, PlanOptions, Posture, Registry, Turn,
+    plan, BackendSet, Detected, Invocation, PlanOptions, Posture, Registry, ToolNameMap, Turn,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -91,4 +91,10 @@ fn invocation() {
     )
     .unwrap();
     assert_eq!(planned, inv);
+}
+
+#[test]
+fn builtin_tool_names() {
+    let map: ToolNameMap = check("data/tool_names");
+    assert_eq!(map, ToolNameMap::builtin());
 }

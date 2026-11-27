@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Foreign agent backends
+
+- `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool
+  name), on `ToolCallStarted`, `ToolCallReady` and `ApprovalRequest`, so a
+  policy can tell a call our loop runs from one a foreign agent runs. It is
+  omitted on the wire when native, so existing JSON is unchanged. Code that
+  builds these variants with struct literals needs an `origin` field.
+- `AgentEvent::ToolCallTarget` (a write's path, known mid-stream),
+  `ToolInFlight` (a backend's call already running before its arguments are
+  known), `ThinkingTokens` (cumulative reasoning tokens in the current
+  block) and `Raw` (a backend frame, for debugging). `SideEffects` counts
+  `ToolInFlight` as a started call, and failure classification treats the
+  new model-output variants as output.
+- `PartialArgsFieldExtractor`: a resumable scanner that reports top-level
+  string fields of streaming tool arguments once their closing quote
+  arrives, never a partial value. `for_write_tool` gives the target-path
+  scanner for write tools.
+
 ### Lifecycle marks and phases
 
 Added:

@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 
 use crate::approval::{ApprovalRequest, ApprovalScope, Approver, Decision};
 use crate::context::{ProgressSink, ToolContext};
-use crate::events::{AgentEvent, ToolOutcome, TurnStop};
+use crate::events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 use crate::ledger::UsageLedger;
 use crate::loop_guard::{CallObservation, LoopAction, LoopDetection, LoopGuard, LoopPolicy};
 use crate::output_limit::{OutputLimit, SpillStore};
@@ -967,6 +967,7 @@ impl AgentLoop {
                         call_id: call.id.clone(),
                         name: call.name.clone(),
                         input: call.input.clone(),
+                        origin: ToolOrigin::Native,
                     },
                 )
                 .await;
@@ -1174,6 +1175,7 @@ impl AgentLoop {
                             AgentEvent::ToolCallStarted {
                                 call_id: id.clone(),
                                 name: delta.name.clone().unwrap_or_default(),
+                                origin: ToolOrigin::Native,
                             },
                         )
                         .await;

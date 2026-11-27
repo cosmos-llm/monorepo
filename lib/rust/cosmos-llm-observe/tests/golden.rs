@@ -218,11 +218,13 @@ fn transcript() {
         AgentEvent::ToolCallStarted {
             call_id: "c1".into(),
             name: "bash".into(),
+            origin: cosmos_llm_tool::ToolOrigin::Native,
         },
         AgentEvent::ToolCallReady {
             call_id: "c1".into(),
             name: "bash".into(),
             input: json!({"command": "cargo test"}),
+            origin: cosmos_llm_tool::ToolOrigin::Native,
         },
         AgentEvent::ToolStarted {
             call_id: "c1".into(),

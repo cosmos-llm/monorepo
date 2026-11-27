@@ -1,0 +1,8 @@
+{"type":"step_start","timestamp":1,"sessionID":"ses_abc","part":{"type":"step-start"}}
+{"type":"text","timestamp":2,"sessionID":"ses_abc","part":{"type":"text","text":"Checking the tree."}}
+{"type":"tool_use","timestamp":3,"sessionID":"ses_abc","part":{"type":"tool","callID":"call_1","tool":"bash","state":{"status":"completed","input":{"command":"ls"},"output":"a.txt\n","metadata":{"exit":0}}}}
+{"type":"tool_use","timestamp":4,"sessionID":"ses_abc","part":{"type":"tool","callID":"call_2","tool":"read","state":{"status":"error","input":{"filePath":"/nope"},"error":"File not found"}}}
+{"type":"step_finish","timestamp":5,"sessionID":"ses_abc","part":{"type":"step-finish","reason":"tool-calls","cost":0.001,"tokens":{"input":100,"output":20,"reasoning":0,"cache":{"read":50,"write":0}}}}
+{"type":"step_start","timestamp":6,"sessionID":"ses_abc","part":{"type":"step-start"}}
+{"type":"text","timestamp":7,"sessionID":"ses_abc","part":{"type":"text","text":"One file: a.txt."}}
+{"type":"step_finish","timestamp":8,"sessionID":"ses_abc","part":{"type":"step-finish","reason":"stop","cost":0.002,"tokens":{"input":30,"output":10,"reasoning":5,"cache":{"read":150,"write":0}}}}

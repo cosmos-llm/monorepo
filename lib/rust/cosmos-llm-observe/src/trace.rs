@@ -105,6 +105,8 @@ fn call_id(event: &AgentEvent) -> Option<&str> {
         AgentEvent::ToolCallStarted { call_id, .. }
         | AgentEvent::ToolCallArgsDelta { call_id, .. }
         | AgentEvent::ToolCallReady { call_id, .. }
+        | AgentEvent::ToolCallTarget { call_id, .. }
+        | AgentEvent::ToolInFlight { call_id, .. }
         | AgentEvent::ApprovalResolved { call_id, .. }
         | AgentEvent::ToolStarted { call_id }
         | AgentEvent::ToolOutputDelta { call_id, .. }
@@ -242,6 +244,7 @@ mod tests {
                 call_id: "c1".into(),
                 name: "read".into(),
                 input: json!({"path": "/home/eve/notes"}),
+                origin: cosmos_llm_tool::ToolOrigin::Native,
             },
             AgentEvent::ToolFinished {
                 call_id: "c1".into(),

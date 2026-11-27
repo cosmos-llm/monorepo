@@ -1,0 +1,41 @@
+[
+  {:tokens 150 :type "thinking_tokens"}
+  {
+    :call_id "toolu_1"
+    :name "write"
+    :origin {:id "claude" :tool "Write" :type "backend"}
+    :type "tool_call_started"
+  }
+  {:call_id "toolu_1" :path "src/main.rs" :type "tool_call_target"}
+  {
+    :call_id "toolu_1"
+    :input {:content "fn main() {}\n" :file_path "src/main.rs"}
+    :name "write"
+    :origin {:id "claude" :tool "Write" :type "backend"}
+    :type "tool_call_ready"
+  }
+  {
+    :request {
+      :call_id "toolu_2"
+      :hints {:destructive false :read_only false}
+      :input {:command "ls"}
+      :origin {:id "codex" :tool "command_execution" :type "backend"}
+      :tool "bash"
+    }
+    :type "approval_requested"
+  }
+  {
+    :call_id "ws_1"
+    :name "web_search"
+    :origin {:id "codex" :type "backend"}
+    :type "tool_in_flight"
+  }
+  {
+    :source "codex"
+    :type "raw"
+    :value {
+      :item {:type "todo_list"}
+      :type "item.completed"
+    }
+  }
+]

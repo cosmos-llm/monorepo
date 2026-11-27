@@ -137,6 +137,7 @@ pub mod fs;
 pub mod loop_guard;
 pub mod output_limit;
 pub mod parameter;
+pub mod partial_args;
 pub mod preset;
 pub mod progress;
 pub mod registry;
@@ -171,6 +172,7 @@ pub use executor::Executor;
 pub use loop_guard::{LoopGuard, LoopGuardMode, LoopPolicy};
 pub use output_limit::{limit_output, LimitedOutput, OutputLimit, SpillStore, Truncate};
 pub use parameter::ParameterType;
+pub use partial_args::{FieldHit, PartialArgsFieldExtractor};
 pub use progress::Progress;
 pub use registry::Registry;
 pub use session::Session;
@@ -183,7 +185,7 @@ pub use agent::{
 #[cfg(feature = "agent")]
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};
 #[cfg(feature = "agent")]
-pub use events::{AgentEvent, ToolOutcome, TurnStop};
+pub use events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 #[cfg(feature = "agent")]
 pub use failure::{classify_run, FailureStage, RunFailure};
 #[cfg(feature = "agent")]

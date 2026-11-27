@@ -1,0 +1,36 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "text_delta",
+    "text": "Starting."
+  },
+  {
+    "type": "usage",
+    "turn": {
+      "prompt_tokens": 3,
+      "completion_tokens": 1,
+      "total_tokens": 4,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    },
+    "total": {
+      "prompt_tokens": 3,
+      "completion_tokens": 1,
+      "total_tokens": 4,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    }
+  },
+  {
+    "type": "error",
+    "message": "Reached maximum number of turns (1)",
+    "retryable": false
+  }
+]

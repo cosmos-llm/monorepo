@@ -10,7 +10,7 @@ use cosmos_llm_tool::failure::{
     classify_run, EvidenceLevel, FailureMechanism, FailureStage, RepairOwner, TextSource,
     UserAction,
 };
-use cosmos_llm_tool::{AgentEvent, ToolOutcome, TurnStop};
+use cosmos_llm_tool::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 use serde_json::json;
 
 fn turn(n: u32) -> AgentEvent {
@@ -36,11 +36,13 @@ fn tool_turn(result: ToolOutcome) -> Vec<AgentEvent> {
         AgentEvent::ToolCallStarted {
             call_id: "call_1".into(),
             name: "read".into(),
+            origin: ToolOrigin::Native,
         },
         AgentEvent::ToolCallReady {
             call_id: "call_1".into(),
             name: "read".into(),
             input: json!({"path": "src/lib.rs"}),
+            origin: ToolOrigin::Native,
         },
         AgentEvent::ToolStarted {
             call_id: "call_1".into(),

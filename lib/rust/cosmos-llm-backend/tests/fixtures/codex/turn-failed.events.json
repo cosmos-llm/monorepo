@@ -1,0 +1,11 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "error",
+    "message": "stream disconnected before completion",
+    "retryable": false
+  }
+]

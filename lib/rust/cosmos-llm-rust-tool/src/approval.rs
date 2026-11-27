@@ -8,6 +8,7 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::events::ToolOrigin;
 use crate::spec::ToolHints;
 
 /// What the approver is asked about one tool call.
@@ -37,6 +38,10 @@ pub struct ApprovalRequest {
     /// Metadata the policy can read without knowing the tool.
     #[serde(default)]
     pub hints: ToolHints,
+    /// Who would run the call. Omitted on the wire for
+    /// [`ToolOrigin::Native`].
+    #[serde(default, skip_serializing_if = "ToolOrigin::is_native")]
+    pub origin: ToolOrigin,
 }
 
 impl ApprovalRequest {
@@ -48,7 +53,15 @@ impl ApprovalRequest {
             input,
             preview: None,
             hints: ToolHints::default(),
+            origin: ToolOrigin::Native,
         }
+    }
+
+    /// Marks the request as coming from a foreign agent.
+    #[must_use]
+    pub fn with_origin(mut self, origin: ToolOrigin) -> Self {
+        self.origin = origin;
+        self
     }
 }
 

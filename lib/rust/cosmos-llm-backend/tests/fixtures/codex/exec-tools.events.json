@@ -1,0 +1,254 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "thinking_delta",
+    "text": "**Listing files**"
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "item_1",
+    "name": "bash",
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "command_execution"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "item_1",
+    "name": "bash",
+    "input": {
+      "command": "bash -lc ls"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "command_execution"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "item_1"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "item_1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "README.md\nsrc\n"
+        }
+      ],
+      "is_error": false,
+      "display": {
+        "exit_code": 0
+      }
+    }
+  },
+  {
+    "type": "tool_in_flight",
+    "call_id": "ws_1",
+    "name": "web_search",
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "web_search"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "ws_1",
+    "name": "web_search",
+    "input": {
+      "query": "rust tokio select"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "web_search"
+    }
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "ws_1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": ""
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "item_2#0",
+    "name": "edit",
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "file_change"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "item_2#0",
+    "name": "edit",
+    "input": {
+      "kind": "update",
+      "path": "/w/src/lib.rs"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "file_change"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "item_2#0"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "item_2#0",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "update /w/src/lib.rs"
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "item_2#1",
+    "name": "edit",
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "file_change"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "item_2#1",
+    "name": "edit",
+    "input": {
+      "kind": "add",
+      "path": "/w/NOTES.md"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "file_change"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "item_2#1"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "item_2#1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "add /w/NOTES.md"
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "item_3",
+    "name": "bash",
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "command_execution"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "item_3",
+    "name": "bash",
+    "input": {
+      "command": "cargo test"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "codex",
+      "tool": "command_execution"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "item_3"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "item_3",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "error[E0425]"
+        }
+      ],
+      "is_error": false,
+      "display": {
+        "exit_code": 101
+      }
+    }
+  },
+  {
+    "type": "text_delta",
+    "text": "Updated lib.rs."
+  },
+  {
+    "type": "text_delta",
+    "text": "\n"
+  },
+  {
+    "type": "text_delta",
+    "text": "Tests still fail."
+  },
+  {
+    "type": "usage",
+    "turn": {
+      "prompt_tokens": 1200,
+      "completion_tokens": 80,
+      "total_tokens": 1280,
+      "cache_read_tokens": 1000,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 30,
+      "steps": 1
+    },
+    "total": {
+      "prompt_tokens": 1200,
+      "completion_tokens": 80,
+      "total_tokens": 1280,
+      "cache_read_tokens": 1000,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 30,
+      "steps": 1
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "end_turn"
+    }
+  }
+]

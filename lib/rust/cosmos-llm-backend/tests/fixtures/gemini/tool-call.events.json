@@ -1,0 +1,127 @@
+[
+  {
+    "type": "turn_started",
+    "turn": 1
+  },
+  {
+    "type": "text_delta",
+    "text": "I'll list "
+  },
+  {
+    "type": "text_delta",
+    "text": "them."
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "ld-1",
+    "name": "ls",
+    "origin": {
+      "type": "backend",
+      "id": "gemini",
+      "tool": "list_directory"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "ld-1",
+    "name": "ls",
+    "input": {
+      "dir_path": "."
+    },
+    "origin": {
+      "type": "backend",
+      "id": "gemini",
+      "tool": "list_directory"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "ld-1"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "ld-1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Listed 2 item(s)."
+        }
+      ],
+      "is_error": false
+    }
+  },
+  {
+    "type": "tool_call_started",
+    "call_id": "wf-1",
+    "name": "write",
+    "origin": {
+      "type": "backend",
+      "id": "gemini",
+      "tool": "write_file"
+    }
+  },
+  {
+    "type": "tool_call_ready",
+    "call_id": "wf-1",
+    "name": "write",
+    "input": {
+      "content": "x",
+      "file_path": "/w/out.txt"
+    },
+    "origin": {
+      "type": "backend",
+      "id": "gemini",
+      "tool": "write_file"
+    }
+  },
+  {
+    "type": "tool_started",
+    "call_id": "wf-1"
+  },
+  {
+    "type": "tool_finished",
+    "call_id": "wf-1",
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "Tool not allowed in non-interactive mode"
+        }
+      ],
+      "is_error": true
+    }
+  },
+  {
+    "type": "text_delta",
+    "text": "Two files."
+  },
+  {
+    "type": "usage",
+    "turn": {
+      "prompt_tokens": 400,
+      "completion_tokens": 20,
+      "total_tokens": 420,
+      "cache_read_tokens": 300,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    },
+    "total": {
+      "prompt_tokens": 400,
+      "completion_tokens": 20,
+      "total_tokens": 420,
+      "cache_read_tokens": 300,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "steps": 1
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "end_turn"
+    }
+  }
+]
