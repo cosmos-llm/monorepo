@@ -8,6 +8,7 @@
 # default parameters including model selection.
 
 require 'zeitwerk'
+require 'cosmos/llm/wire'
 require 'cosmos/llm/providers'
 
 module Cosmos
@@ -422,8 +423,11 @@ module Cosmos
         params[:stop] = @next_stop if @next_stop
         params[:provider] = provider_routing_hash if @next_provider_routing
 
-        # Handle system message
-        if @next_system
+        # Handle system message. With Message values it becomes a leading
+        # system message, which every provider can lower.
+        if @next_system && Cosmos::Llm::Wire.ir?(params[:messages])
+          params[:messages] = [Cosmos::Llm::Message.system(@next_system), *params[:messages]]
+        elsif @next_system
           params[:system] = @next_system
         end
 
@@ -437,7 +441,22 @@ module Cosmos
         @next_stop = nil
         @next_provider_routing = nil
 
-        params
+        lower_messages(params)
+      end
+
+      # Lowers {Message} values to chat-completions hashes for a provider
+      # that does not lower them itself. Anthropic, OpenAI and Google do;
+      # every other provider here speaks chat completions or close to it.
+      #
+      # @param params [Hash]
+      # @return [Hash]
+      def lower_messages(params)
+        return params unless Cosmos::Llm::Wire.ir?(params[:messages])
+        return params if @provider.class.respond_to?(:renders_messages?) && @provider.class.renders_messages?
+
+        slug = @provider.class.respond_to?(:slug) ? @provider.class.slug : nil
+        params.merge(messages: Cosmos::Llm::Wire::ChatCompletions.render(params[:messages], provider: slug,
+                                                                                            model: params[:model]))
       end
 
       # Normalizes the pending routing preference to the hash the API expects

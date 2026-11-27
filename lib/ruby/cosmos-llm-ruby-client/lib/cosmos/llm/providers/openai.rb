@@ -8,6 +8,7 @@ require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
 require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/providers/embedding_vectors'
+require 'cosmos/llm/wire'
 
 module Cosmos
   module Llm
@@ -90,6 +91,7 @@ module Cosmos
         # @raise [Cosmos::Llm::InvalidRequestError] If request parameters are invalid
         # @raise [Cosmos::Llm::ServerError] If OpenAI's servers encounter an error
         def completion(options)
+          options = lower_messages(options)
           response = @conn.post('chat/completions') do |req|
             req.headers['Authorization'] = "Bearer #{@api_key}"
             req.headers['OpenAI-Organization'] = @organization if @organization
@@ -149,6 +151,7 @@ module Cosmos
         # @raise [Cosmos::Llm::InvalidRequestError] If request parameters are invalid
         # @raise [Cosmos::Llm::ServerError] If OpenAI's servers encounter an error
         def stream(options, &block)
+          options = lower_messages(options)
           options[:stream] = true
           options['temperature'] = options['temperature'].to_f if options['temperature']
 
@@ -163,7 +166,26 @@ module Cosmos
           handle_response(response)
         end
 
+        # @return [Boolean] true: this provider lowers {Cosmos::Llm::Message} values itself
+        def self.renders_messages?
+          true
+        end
+
         private
+
+        # Lowers {Cosmos::Llm::Message} values in +messages+ to
+        # chat-completions hashes; legacy hashes pass through untouched.
+        #
+        # @param options [Hash]
+        # @return [Hash]
+        def lower_messages(options)
+          key = options.key?('messages') ? 'messages' : :messages
+          return options unless Cosmos::Llm::Wire.ir?(options[key])
+
+          model = options[:model] || options['model']
+          options.merge(key => Cosmos::Llm::Wire::ChatCompletions.render(options[key], provider: 'openai',
+                                                                                       model: model))
+        end
 
         # Processes the API response and handles errors appropriately.
         #

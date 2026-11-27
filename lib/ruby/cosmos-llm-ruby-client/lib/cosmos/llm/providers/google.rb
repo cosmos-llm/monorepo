@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/wire'
 
 module Cosmos
   module Llm
@@ -101,6 +102,12 @@ module Cosmos
         def self.stream?
           true
         end
+
+        # @return [Boolean] true: this provider lowers {Cosmos::Llm::Message} values itself
+        def self.renders_messages?
+          true
+        end
+
         def stream(options, &block)
           model = options[:model]
           url = "/v1beta/models/#{model}:streamGenerateContent?key=#{@api_key}&alt=sse"
@@ -120,6 +127,29 @@ module Cosmos
 
         def transform_options(options)
           messages = options[:messages] || []
+          body = if Cosmos::Llm::Wire.ir?(messages)
+                   rendered = Cosmos::Llm::Wire::Gemini.render(messages, model: options[:model])
+                   { contents: rendered['contents'], systemInstruction: rendered['systemInstruction'] }.compact
+                 else
+                   legacy_contents(messages)
+                 end
+
+          tools = transform_tools(options[:tools])
+          body[:tools] = tools if tools
+
+          generation_config = {}
+          generation_config[:temperature] = options[:temperature] if options[:temperature]
+          generation_config[:maxOutputTokens] = options[:max_tokens] if options[:max_tokens]
+          generation_config[:topP] = options[:top_p] if options[:top_p]
+          generation_config[:topK] = options[:top_k] if options[:top_k]
+
+          body[:generationConfig] = generation_config unless generation_config.empty?
+
+          body
+        end
+
+        # The +contents+ and +systemInstruction+ for legacy message hashes.
+        def legacy_contents(messages)
           system_messages = messages.select { |m| symbolic(m, :role) == 'system' }
           conversation_messages = messages.reject { |m| symbolic(m, :role) == 'system' }
 
@@ -137,18 +167,6 @@ module Cosmos
               parts: [{ text: system_messages.map { |m| text_of(symbolic(m, :content)) }.join("\n") }]
             }
           end
-
-          tools = transform_tools(options[:tools])
-          body[:tools] = tools if tools
-
-          generation_config = {}
-          generation_config[:temperature] = options[:temperature] if options[:temperature]
-          generation_config[:maxOutputTokens] = options[:max_tokens] if options[:max_tokens]
-          generation_config[:topP] = options[:top_p] if options[:top_p]
-          generation_config[:topK] = options[:top_k] if options[:top_k]
-
-          body[:generationConfig] = generation_config unless generation_config.empty?
-
           body
         end
 
@@ -304,6 +322,14 @@ module Cosmos
           #   +candidatesTokenCount+, +totalTokenCount+)
           def usage
             @raw_response['usageMetadata']
+          end
+
+          # The response as a provider-neutral assistant message. Function
+          # calls get our own ids; Gemini's, when present, is +provider_id+.
+          #
+          # @return [Cosmos::Llm::Message]
+          def to_message
+            @to_message ||= Cosmos::Llm::Wire::Gemini.parse(@raw_response)
           end
 
           # Provider-neutral assistant text: concatenation of all text parts.

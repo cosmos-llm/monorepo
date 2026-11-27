@@ -6,6 +6,7 @@ require 'cosmos/llm/http_client'
 require 'json'
 require 'cosmos/llm/errors'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/wire'
 
 module Cosmos
   module Llm
@@ -105,17 +106,7 @@ module Cosmos
 
           # Ensure max_tokens is set
           options['max_tokens'] ||= 1024
-
-          # Handle system message separately as Anthropic expects it as a top-level parameter
-          system_message = nil
-          messages = options['messages']&.dup || []
-          if messages.first && (messages.first['role'] || messages.first[:role]) == 'system'
-            system_message = messages.first['content'] || messages.first[:content]
-            messages = messages[1..] || []
-          end
-
-          request_body = options.merge('messages' => messages)
-          request_body['system'] = system_message if system_message
+          request_body = build_request_body(options)
 
           response = @conn.post('/v1/messages') do |req|
             req.headers['x-api-key'] = @api_key
@@ -167,17 +158,7 @@ module Cosmos
         def stream(options, &block)
           options = options.transform_keys(&:to_s)
           options['stream'] = true
-
-          # Handle system message separately
-          system_message = nil
-          messages = options['messages']&.dup || []
-          if messages.first && (messages.first['role'] || messages.first[:role]) == 'system'
-            system_message = messages.first['content'] || messages.first[:content]
-            messages = messages[1..] || []
-          end
-
-          request_body = options.merge('messages' => messages)
-          request_body['system'] = system_message if system_message
+          request_body = build_request_body(options)
 
           response = @conn.post_stream('/v1/messages') do |stream|
             stream.on_chunk { |chunk| block.call(AnthropicStreamResponse.new(chunk)) }
@@ -190,7 +171,51 @@ module Cosmos
           handle_response(response)
         end
 
+        # @return [Boolean] true: this provider lowers {Cosmos::Llm::Message} values itself
+        def self.renders_messages?
+          true
+        end
+
         private
+
+        # Builds the request body. Anthropic takes the system prompt as a
+        # top-level field, not a message.
+        #
+        # When +messages+ holds {Cosmos::Llm::Message} values they are lowered
+        # by {Cosmos::Llm::Wire::Anthropic}. Otherwise the hashes pass through
+        # as they are, and a leading system hash is hoisted.
+        #
+        # @param options [Hash] string-keyed request options
+        # @return [Hash] the request body
+        def build_request_body(options)
+          messages = options['messages']
+          if Cosmos::Llm::Wire.ir?(messages)
+            rendered = Cosmos::Llm::Wire::Anthropic.render(messages, model: options['model'],
+                                                                     system: options['system'])
+            return options.except('system').merge(rendered)
+          end
+
+          legacy_request_body(options, messages)
+        end
+
+        # The request body for legacy message hashes, which pass through as
+        # they are apart from a leading system hash.
+        #
+        # @param options [Hash] string-keyed request options
+        # @param messages [Array<Hash>, nil]
+        # @return [Hash]
+        def legacy_request_body(options, messages)
+          system_message = nil
+          messages = messages&.dup || []
+          if messages.first && (messages.first['role'] || messages.first[:role]) == 'system'
+            system_message = messages.first['content'] || messages.first[:content]
+            messages = messages[1..] || []
+          end
+
+          request_body = options.merge('messages' => messages)
+          request_body['system'] = system_message if system_message
+          request_body
+        end
 
         # Processes the API response and handles errors appropriately.
         #
@@ -282,6 +307,14 @@ module Cosmos
                   'input' => block['input'] || {}
                 }
               end
+          end
+
+          # The response as a provider-neutral assistant message, every block
+          # kept in order (thinking included) so the turn can be replayed.
+          #
+          # @return [Cosmos::Llm::Message]
+          def to_message
+            @to_message ||= Cosmos::Llm::Wire::Anthropic.parse(@raw_response)
           end
 
           def to_s
