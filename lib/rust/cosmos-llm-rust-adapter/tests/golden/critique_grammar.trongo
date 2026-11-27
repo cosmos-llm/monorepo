@@ -1,0 +1,175 @@
+{
+  :top ["CRITIQUE_RUN"]
+  :required_top ["CRITIQUE_RUN"]
+  :tags [
+    {
+      :name "CRITIQUE_RUN"
+      :body "children"
+      :attrs [
+        {
+          :name "version"
+          :type {:kind "integer" :min 1}
+        }
+        {
+          :name "maxRounds"
+          :type {:kind "integer" :min 1}
+        }
+        {
+          :name "threshold"
+          :type {
+            :kind "number"
+            :min 0
+            :max_attr {:tag "CRITIQUE_RUN" :attr "scale"}
+          }
+        }
+        {
+          :name "scale"
+          :type {:kind "number" :min 1}
+          :required true
+        }
+      ]
+      :children ["ROUND" "SHIP"]
+      :max_count 1
+    }
+    {
+      :name "ROUND"
+      :body "children"
+      :attrs [
+        {
+          :name "n"
+          :type {:kind "integer" :min 1}
+          :required true
+        }
+      ]
+      :children ["PANELIST" "ROUND_END"]
+    }
+    {
+      :name "PANELIST"
+      :body "children"
+      :attrs [
+        {
+          :name "role"
+          :type {
+            :kind "enum"
+            :values ["designer" "critic" "brand" "a11y" "copy"]
+          }
+          :required true
+        }
+        {
+          :name "score"
+          :type {
+            :kind "number"
+            :min 0
+            :max_attr {:tag "CRITIQUE_RUN" :attr "scale"}
+          }
+        }
+        {
+          :name "must_fix"
+          :type {:kind "integer" :min 0}
+        }
+      ]
+      :children ["NOTES" "ARTIFACT" "DIM" "MUST_FIX"]
+      :max_bytes 4096
+    }
+    {:name "NOTES" :body "text"}
+    {
+      :name "DIM"
+      :body "text"
+      :attrs [
+        {
+          :name "name"
+          :type {:kind "string"}
+          :required true
+        }
+        {
+          :name "score"
+          :type {
+            :kind "number"
+            :min 0
+            :max_attr {:tag "CRITIQUE_RUN" :attr "scale"}
+          }
+          :required true
+        }
+      ]
+    }
+    {:name "MUST_FIX" :body "text"}
+    {
+      :name "ARTIFACT"
+      :body "raw"
+      :attrs [
+        {
+          :name "mime"
+          :type {:kind "string"}
+          :required true
+        }
+      ]
+      :non_empty true
+    }
+    {
+      :name "ROUND_END"
+      :body "children"
+      :attrs [
+        {
+          :name "n"
+          :type {:kind "integer" :min 1}
+          :required true
+        }
+        {
+          :name "composite"
+          :type {
+            :kind "number"
+            :min 0
+            :max_attr {:tag "CRITIQUE_RUN" :attr "scale"}
+          }
+        }
+        {
+          :name "must_fix"
+          :type {:kind "integer" :min 0}
+        }
+        {
+          :name "decision"
+          :type {
+            :kind "enum"
+            :values ["continue" "ship"]
+          }
+          :required true
+        }
+      ]
+      :children ["REASON"]
+      :max_bytes 4096
+    }
+    {:name "REASON" :body "text"}
+    {
+      :name "SHIP"
+      :body "children"
+      :attrs [
+        {
+          :name "round"
+          :type {:kind "integer" :min 1}
+        }
+        {
+          :name "composite"
+          :type {
+            :kind "number"
+            :min 0
+            :max_attr {:tag "CRITIQUE_RUN" :attr "scale"}
+          }
+        }
+        {
+          :name "status"
+          :type {
+            :kind "enum"
+            :values ["shipped" "below_threshold" "timed_out" "interrupted"]
+          }
+        }
+      ]
+      :children ["ARTIFACT" "SUMMARY"]
+      :required_children ["ARTIFACT"]
+      :requires ["ROUND_END"]
+      :max_count 1
+      :max_bytes 4096
+    }
+    {:name "SUMMARY" :body "text"}
+  ]
+  :max_tag_bytes 512
+}

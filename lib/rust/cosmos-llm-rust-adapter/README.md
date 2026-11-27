@@ -36,6 +36,7 @@ assert_eq!(out["answer"], json!(4));
 | `chat`        | each field under its own `[[ ## name ## ]]` header        |
 | `json`        | a single JSON object, requested in the prompt             |
 | `json_schema` | the same, plus the schema sent as `response_format`       |
+| `tagged`      | each field inside its own `<name>…</name>` tag            |
 
 **`chat` is the default** because it puts nothing between the model and free
 text. A multi-paragraph answer with code blocks and quotation marks needs no
@@ -50,6 +51,10 @@ prose despite being told not to.
 returned from `Adapter::request_params` for the caller to merge into the
 request body. Providers that support structured output then enforce the shape
 themselves; the prompt instructions stay in place for the ones that don't.
+
+**`tagged`** suits long free-text fields — code, documents, prose — which
+models escape badly inside JSON strings. A value holding its own close tag
+goes in `<![CDATA[…]]>`; text around the tags is ignored.
 
 Parse failures come back as `AdapterError::Parse`, carrying both a message and
 the reply verbatim. The usual recovery is to show the model what it wrote and
@@ -68,6 +73,40 @@ signature does not declare are ignored.
 newline-separated, comma-separated, or fenced as `jsonl`. It tracks brace depth
 outside strings, so it does not care what separates the objects, and it reports
 objects that fail to decode without losing the rest.
+
+## Tagged replies as they stream
+
+`tagged::TaggedStreamParser` reads an XML-ish reply chunk by chunk, following a
+`TaggedGrammar`: a data-only IR (JSON or TrongoScript) that declares each tag's
+attributes with types and ranges, its allowed and required children, whether
+its body is text or a raw payload, and a byte cap. A multi-round critique
+format, a signature's outputs, or any other layout is one grammar instance.
+
+```rust
+use cosmos_llm_adapter::tagged::{TaggedEvent, TaggedStreamParser};
+
+let mut parser = TaggedStreamParser::new(grammar)?;
+for chunk in stream {
+    for event in parser.feed(&chunk)? {
+        match event {
+            TaggedEvent::Body { tag, body, .. } => save(tag, body), // raw payloads
+            TaggedEvent::Warning(w) => log(w),
+            other => forward(other), // open / close
+        }
+    }
+}
+parser.finish()?;
+```
+
+- Any chunking, down to one byte at a time, gives the same events and errors
+  at the same offsets.
+- Caps are UTF-8 bytes, enforced while a block is still arriving, so emoji or
+  CJK text cannot slip past a cap a character count would allow.
+- CDATA is opaque: `</ARTIFACT>` inside a payload does not close it.
+- Recoverable problems (an unknown tag, a score clamped to the run's declared
+  scale, a duplicate block) are `Warning` events; `.strict()` makes them
+  errors. Structural problems (a tag out of place, a mismatched close, a
+  missing required child, an oversize block) are always errors.
 
 ## Swapping an adapter
 

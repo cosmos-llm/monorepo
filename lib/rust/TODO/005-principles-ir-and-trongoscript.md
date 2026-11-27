@@ -53,6 +53,7 @@ truncation) are functions IR → IR.
 | `PromptPlan` (ordered sections + cache hints) | `cosmos-llm-context` | instruction loader, env probe | renderer → `CompletionRequest` | 190 |
 | `RunProfile`, `ProfilePredicate` | `cosmos-llm-context` | core (tools, mode) | `PromptPlan::prepare` | ../TODO/-1100 |
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
+| `TaggedGrammar`, `TaggedEvent`, `ParserWarning` | `cosmos-llm-adapter` | grammar files; `TaggedStreamParser` | predict adapters (`TaggedAdapter`), critique consumers | ../TODO/-1111 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |
 | `Record` (session log line) | `cosmos-llm-agent-core` | thread driver | log writer, replay | 200 |
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |

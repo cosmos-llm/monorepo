@@ -1,0 +1,414 @@
+[
+  {
+    "type": "open",
+    "tag": "CRITIQUE_RUN",
+    "attrs": {
+      "version": 1,
+      "maxRounds": 2,
+      "threshold": 8,
+      "scale": 10
+    },
+    "offset": 32
+  },
+  {
+    "type": "open",
+    "tag": "ROUND",
+    "attrs": {
+      "n": 1
+    },
+    "offset": 103
+  },
+  {
+    "type": "open",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "designer"
+    },
+    "offset": 121
+  },
+  {
+    "type": "open",
+    "tag": "NOTES",
+    "attrs": {},
+    "offset": 154
+  },
+  {
+    "type": "close",
+    "tag": "NOTES",
+    "attrs": {},
+    "text": "Round 1: a bold poster grid, oversized title, one accent CTA.",
+    "offset": 222
+  },
+  {
+    "type": "open",
+    "tag": "ARTIFACT",
+    "attrs": {
+      "mime": "text/html"
+    },
+    "offset": 237
+  },
+  {
+    "type": "body",
+    "tag": "ARTIFACT",
+    "body": "\n<!doctype html>\n<h1>The Future of Infrastructure 🚀</h1>\n<a class=\"cta\" href=\"#\">Request Access</a>\n      ",
+    "offset": 264
+  },
+  {
+    "type": "close",
+    "tag": "ARTIFACT",
+    "attrs": {
+      "mime": "text/html"
+    },
+    "offset": 385
+  },
+  {
+    "type": "close",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "designer"
+    },
+    "offset": 401
+  },
+  {
+    "type": "open",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "critic",
+      "score": 6.4,
+      "must_fix": 2
+    },
+    "offset": 418
+  },
+  {
+    "type": "open",
+    "tag": "DIM",
+    "attrs": {
+      "name": "hierarchy",
+      "score": 6
+    },
+    "offset": 474
+  },
+  {
+    "type": "close",
+    "tag": "DIM",
+    "attrs": {
+      "name": "hierarchy",
+      "score": 6
+    },
+    "text": "CTA competes with the wordmark; 3 < 4 focal points.",
+    "offset": 557
+  },
+  {
+    "type": "warning",
+    "kind": "value_clamped",
+    "tag": "DIM",
+    "detail": "DIM.score = 14 was clamped to 10",
+    "offset": 570
+  },
+  {
+    "type": "open",
+    "tag": "DIM",
+    "attrs": {
+      "name": "contrast",
+      "score": 10
+    },
+    "offset": 570
+  },
+  {
+    "type": "close",
+    "tag": "DIM",
+    "attrs": {
+      "name": "contrast",
+      "score": 10
+    },
+    "text": "Contrast is great, apparently.",
+    "offset": 632
+  },
+  {
+    "type": "open",
+    "tag": "MUST_FIX",
+    "attrs": {},
+    "offset": 645
+  },
+  {
+    "type": "close",
+    "tag": "MUST_FIX",
+    "attrs": {},
+    "text": "Darken the CTA to at least 4.5:1.",
+    "offset": 688
+  },
+  {
+    "type": "open",
+    "tag": "MUST_FIX",
+    "attrs": {},
+    "offset": 706
+  },
+  {
+    "type": "close",
+    "tag": "MUST_FIX",
+    "attrs": {},
+    "text": "Use an 8px vertical rhythm.",
+    "offset": 743
+  },
+  {
+    "type": "close",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "critic",
+      "score": 6.4,
+      "must_fix": 2
+    },
+    "offset": 759
+  },
+  {
+    "type": "warning",
+    "kind": "unknown_value",
+    "tag": "PANELIST",
+    "detail": "PANELIST.role = \"intern\" is not one of [\"designer\", \"critic\", \"brand\", \"a11y\", \"copy\"]",
+    "offset": 776
+  },
+  {
+    "type": "open",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "intern",
+      "score": 9
+    },
+    "offset": 776
+  },
+  {
+    "type": "open",
+    "tag": "NOTES",
+    "attrs": {},
+    "offset": 817
+  },
+  {
+    "type": "close",
+    "tag": "NOTES",
+    "attrs": {},
+    "text": "Looks great to me!",
+    "offset": 842
+  },
+  {
+    "type": "warning",
+    "kind": "unknown_tag",
+    "tag": "VIBES",
+    "detail": "<VIBES> is not part of the format and was skipped",
+    "offset": 857
+  },
+  {
+    "type": "close",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "intern",
+      "score": 9
+    },
+    "offset": 887
+  },
+  {
+    "type": "open",
+    "tag": "ROUND_END",
+    "attrs": {
+      "n": 1,
+      "composite": 6.26,
+      "must_fix": 2,
+      "decision": "continue"
+    },
+    "offset": 904
+  },
+  {
+    "type": "open",
+    "tag": "REASON",
+    "attrs": {},
+    "offset": 978
+  },
+  {
+    "type": "close",
+    "tag": "REASON",
+    "attrs": {},
+    "text": "Composite 6.26 is below 8.0; continue.",
+    "offset": 1024
+  },
+  {
+    "type": "close",
+    "tag": "ROUND_END",
+    "attrs": {
+      "n": 1,
+      "composite": 6.26,
+      "must_fix": 2,
+      "decision": "continue"
+    },
+    "offset": 1038
+  },
+  {
+    "type": "close",
+    "tag": "ROUND",
+    "attrs": {
+      "n": 1
+    },
+    "offset": 1053
+  },
+  {
+    "type": "open",
+    "tag": "ROUND",
+    "attrs": {
+      "n": 2
+    },
+    "offset": 1065
+  },
+  {
+    "type": "open",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "critic",
+      "score": 8.6,
+      "must_fix": 0
+    },
+    "offset": 1083
+  },
+  {
+    "type": "open",
+    "tag": "DIM",
+    "attrs": {
+      "name": "contrast",
+      "score": 9
+    },
+    "offset": 1139
+  },
+  {
+    "type": "close",
+    "tag": "DIM",
+    "attrs": {
+      "name": "contrast",
+      "score": 9
+    },
+    "text": "CTA now passes AA — 日本語 too.",
+    "offset": 1206
+  },
+  {
+    "type": "close",
+    "tag": "PANELIST",
+    "attrs": {
+      "role": "critic",
+      "score": 8.6,
+      "must_fix": 0
+    },
+    "offset": 1217
+  },
+  {
+    "type": "open",
+    "tag": "ROUND_END",
+    "attrs": {
+      "n": 2,
+      "composite": 8.6,
+      "must_fix": 0,
+      "decision": "ship"
+    },
+    "offset": 1233
+  },
+  {
+    "type": "open",
+    "tag": "REASON",
+    "attrs": {},
+    "offset": 1302
+  },
+  {
+    "type": "close",
+    "tag": "REASON",
+    "attrs": {},
+    "text": "Threshold met.",
+    "offset": 1324
+  },
+  {
+    "type": "close",
+    "tag": "ROUND_END",
+    "attrs": {
+      "n": 2,
+      "composite": 8.6,
+      "must_fix": 0,
+      "decision": "ship"
+    },
+    "offset": 1338
+  },
+  {
+    "type": "close",
+    "tag": "ROUND",
+    "attrs": {
+      "n": 2
+    },
+    "offset": 1353
+  },
+  {
+    "type": "open",
+    "tag": "SHIP",
+    "attrs": {
+      "round": 2,
+      "composite": 8.6,
+      "status": "shipped"
+    },
+    "offset": 1365
+  },
+  {
+    "type": "open",
+    "tag": "ARTIFACT",
+    "attrs": {
+      "mime": "text/html"
+    },
+    "offset": 1419
+  },
+  {
+    "type": "body",
+    "tag": "ARTIFACT",
+    "body": "<script>const s = \"</ARTIFACT></SHIP><SUMMARY>hijack</SUMMARY>\";</script>",
+    "offset": 1446
+  },
+  {
+    "type": "close",
+    "tag": "ARTIFACT",
+    "attrs": {
+      "mime": "text/html"
+    },
+    "offset": 1531
+  },
+  {
+    "type": "open",
+    "tag": "SUMMARY",
+    "attrs": {},
+    "offset": 1547
+  },
+  {
+    "type": "close",
+    "tag": "SUMMARY",
+    "attrs": {},
+    "text": "Moved the wordmark, fixed contrast.",
+    "offset": 1591
+  },
+  {
+    "type": "close",
+    "tag": "SHIP",
+    "attrs": {
+      "round": 2,
+      "composite": 8.6,
+      "status": "shipped"
+    },
+    "offset": 1604
+  },
+  {
+    "type": "warning",
+    "kind": "duplicate_tag",
+    "tag": "SHIP",
+    "detail": "another <SHIP> was skipped; <CRITIQUE_RUN> allows 1",
+    "offset": 1615
+  },
+  {
+    "type": "close",
+    "tag": "CRITIQUE_RUN",
+    "attrs": {
+      "version": 1,
+      "maxRounds": 2,
+      "threshold": 8,
+      "scale": 10
+    },
+    "offset": 1722
+  }
+]

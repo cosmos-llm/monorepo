@@ -20,3 +20,18 @@
   crate's.
 - `cosmos-llm-adapter` CLI (`cli` feature) with `format`, `parse`, and
   `plugins` subcommands.
+- `tagged` module: `TaggedStreamParser`, a streaming parser for XML-ish
+  tagged replies driven by a `TaggedGrammar` IR. Tags declare typed
+  attributes (string, boolean, integer and number ranges, enums; a number's
+  maximum may come from an enclosing tag's attribute), allowed and required
+  children, tags that must close first, a per-parent count, text or raw
+  bodies, and a UTF-8 byte cap. `feed` and `finish` return `Open`, `Body`,
+  `Close` and `Warning` events, identical under any chunking. CDATA is
+  unwrapped and never searched for tags. Recoverable problems are warnings
+  (`unknown_tag`, `value_clamped`, `duplicate_tag`, ...) unless the parser is
+  `strict`; structural ones are `TaggedParseError`s.
+- `TaggedAdapter`, registered as `tagged`: each output field in its own
+  `<name>` tag, with CDATA when a value holds its own close tag.
+- `trongo` feature, on by default: `trongo::from_trongo` / `to_trongo` for
+  the IRs, with JSON and TrongoScript golden files for a critique-format
+  grammar and its events.

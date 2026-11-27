@@ -12,7 +12,10 @@ keywords = ["llm", "ai", "prompt", "signature", "parsing"]
 categories = ["text-processing"]
 
 [features]
-default = []
+default = ["trongo"]
+# `from_trongo`/`to_trongo` for the serde IRs (`TaggedGrammar`, ...). The IR
+# types themselves never depend on it.
+trongo = ["dep:trongoscript"]
 # The `cosmos-llm-adapter` binary and the `cli` module behind it. Off by
 # default so that crates building on adapters do not compile an argument
 # parser they never call. Install with `cargo install --features cli`.
@@ -26,6 +29,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Capped below 4.6, which raised its MSRV to 1.85.
 clap = { version = ">=4.5, <4.6", features = ["derive"], optional = true }
+trongoscript = { version = "0.1", optional = true }
 
 [[bin]]
 name = "cosmos-llm-adapter"
