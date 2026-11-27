@@ -144,6 +144,7 @@ require 'cosmos/llm/tool/session'
 require 'cosmos/llm/tool/progress'
 require 'cosmos/llm/tool/loop_guard'
 require 'cosmos/llm/tool/shell_effect'
+require 'cosmos/llm/tool/failure'
 require 'cosmos/llm/tool/loop'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

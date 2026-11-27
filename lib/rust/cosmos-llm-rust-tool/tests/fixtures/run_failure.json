@@ -1,0 +1,1459 @@
+{
+  "about": "Shared classify_run cases, read by tests/run_failure_fixtures.rs here and by the Ruby cosmos-llm-tool gem. events are AgentEvents in their serde shape; error names a CosmosError variant (provider \"openai\"; message is the variant's text field, status only for server) or is null. expect is the RunFailure without detail, whose wording differs by language. Regenerate expect with UPDATE_FIXTURES=1 cargo test --features agent --test run_failure_fixtures.",
+  "cases": [
+    {
+      "error": {
+        "message": "Overloaded",
+        "status": 529,
+        "variant": "server"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "server",
+        "classifier_version": "1.1",
+        "code": "cosmos.server.529",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "server",
+          "http_status": 529,
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "provider_unavailable",
+        "repair_owner": "provider",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "wait_and_retry",
+        "v": 1
+      },
+      "name": "a specific error variant is structured evidence"
+    },
+    {
+      "error": {
+        "message": "n_keep >= n_ctx",
+        "variant": "invalid_request"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "context_length",
+        "classifier_version": "1.1",
+        "code": "pattern.context_length",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "invalid_request",
+          "pattern_rule": "context_length",
+          "text_source": "error",
+          "turn": 1
+        },
+        "evidence_level": "text_pattern",
+        "mechanism": "provider_rejection",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "reduce_context",
+        "v": 1
+      },
+      "name": "text refines a generic error and says so"
+    },
+    {
+      "error": {
+        "message": "unexpected status 418: Insufficient credits",
+        "variant": "api"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "insufficient_quota",
+        "classifier_version": "1.1",
+        "code": "pattern.insufficient_quota",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "api",
+          "pattern_rule": "insufficient_quota",
+          "text_source": "error",
+          "turn": 1
+        },
+        "evidence_level": "text_pattern",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "add_credits",
+        "v": 1
+      },
+      "name": "a generic api error is refined by any rule"
+    },
+    {
+      "error": {
+        "message": "models/gpt-9 is not found",
+        "variant": "resource_not_found"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "model_not_found",
+        "classifier_version": "1.1",
+        "code": "pattern.model_not_found",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "resource_not_found",
+          "pattern_rule": "model_not_found",
+          "text_source": "error",
+          "turn": 1
+        },
+        "evidence_level": "text_pattern",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "choose_another_model",
+        "v": 1
+      },
+      "name": "a resource that is a model is model_not_found"
+    },
+    {
+      "error": {
+        "message": "prompt is too long",
+        "variant": "rate_limit"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "rate_limit",
+        "classifier_version": "1.1",
+        "code": "cosmos.rate_limit",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "rate_limit",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "rate_limited",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "wait_and_retry",
+        "v": 1
+      },
+      "name": "a rate limit stays a rate limit whatever the text says"
+    },
+    {
+      "error": {
+        "message": "timeout must be positive",
+        "variant": "invalid_request"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "invalid_request",
+        "classifier_version": "1.1",
+        "code": "cosmos.invalid_request",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "invalid_request",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "provider_rejection",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "fix_request",
+        "v": 1
+      },
+      "name": "a bad request about a timeout parameter stays a bad request"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "Insufficient credits. Add more",
+          "retryable": false,
+          "type": "error"
+        }
+      ],
+      "expect": {
+        "category": "insufficient_quota",
+        "classifier_version": "1.1",
+        "code": "pattern.insufficient_quota",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "pattern_rule": "insufficient_quota",
+          "text_source": "error_event",
+          "turn": 1
+        },
+        "evidence_level": "text_pattern",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "add_credits",
+        "v": 1
+      },
+      "name": "error event text is used without an error value"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "checking quota",
+          "retryable": true,
+          "type": "error"
+        }
+      ],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "agent.error",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "checking quota is not hard quota"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "something odd happened",
+          "retryable": false,
+          "type": "error"
+        }
+      ],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "agent.error",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "an unmatched error event keeps its own retryable flag"
+    },
+    {
+      "error": {
+        "message": "invalid api key",
+        "variant": "authentication"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "openai request timed out after 60s",
+          "retryable": true,
+          "type": "error"
+        },
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "openai authentication error: invalid api key",
+          "retryable": false,
+          "type": "error"
+        }
+      ],
+      "expect": {
+        "category": "authentication",
+        "classifier_version": "1.1",
+        "code": "cosmos.authentication",
+        "domain": "client_environment",
+        "evidence": {
+          "attempt": 2,
+          "attempt_start": 2,
+          "error_variant": "authentication",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "check_credentials",
+        "v": 1
+      },
+      "name": "only the last attempt counts"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "openai request timed out after 60s",
+          "retryable": true,
+          "type": "error"
+        },
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "openai authentication error: invalid api key",
+          "retryable": false,
+          "type": "error"
+        }
+      ],
+      "expect": {
+        "category": "authentication",
+        "classifier_version": "1.1",
+        "code": "pattern.authentication",
+        "domain": "client_environment",
+        "evidence": {
+          "attempt": 2,
+          "attempt_start": 2,
+          "pattern_rule": "authentication",
+          "text_source": "error_event",
+          "turn": 1
+        },
+        "evidence_level": "text_pattern",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "check_credentials",
+        "v": 1
+      },
+      "name": "only the last attempt counts, from events alone"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "message": "Request timed out.",
+          "retryable": true,
+          "type": "error"
+        },
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "agent.terminated_unknown",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 2,
+          "attempt_start": 2,
+          "turn": 1
+        },
+        "evidence_level": "none",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "an earlier attempt's timeout does not leak"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 3,
+          "type": "turn_started"
+        },
+        {
+          "message": "Overloaded",
+          "retryable": true,
+          "type": "error"
+        },
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "turn": 2,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 2,
+          "attempt_start": 2,
+          "error_variant": "timeout",
+          "turn": 2
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "first_token_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "a turn counter reset starts an attempt"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        },
+        {
+          "call_id": "call_1",
+          "result": {
+            "content": [
+              {
+                "text": "fn main() {}",
+                "type": "text"
+              }
+            ],
+            "is_error": false
+          },
+          "type": "tool_finished"
+        },
+        {
+          "stop": {
+            "type": "tool_use"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        },
+        {
+          "turn": 2,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 2
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "post_tool_resume_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "post_tool_resume",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "a failure after a tool result is post_tool_resume"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        },
+        {
+          "call_id": "call_1",
+          "result": {
+            "content": [
+              {
+                "text": "ok",
+                "type": "text"
+              }
+            ],
+            "is_error": false
+          },
+          "type": "tool_finished"
+        },
+        {
+          "stop": {
+            "type": "tool_use"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 1,
+          "turn_stop": {
+            "type": "tool_use"
+          }
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "post_tool_resume_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "post_tool_resume",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "also when the error lands before the next turn starts"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "first_token_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "no output yet is first_token_wait"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Hel",
+          "type": "text_delta"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "stream_idle_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "mid_stream",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "output started is mid_stream"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "tool_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "tool_outstanding",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "a call without a result is tool_outstanding"
+    },
+    {
+      "error": {
+        "message": "request timed out",
+        "variant": "timeout"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        },
+        {
+          "call_id": "call_1",
+          "result": {
+            "content": [
+              {
+                "text": "ok",
+                "type": "text"
+              }
+            ],
+            "is_error": false
+          },
+          "type": "tool_finished"
+        },
+        {
+          "stop": {
+            "type": "tool_use"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        },
+        {
+          "turn": 2,
+          "type": "turn_started"
+        },
+        {
+          "text": "Done",
+          "type": "text_delta"
+        }
+      ],
+      "expect": {
+        "category": "timeout",
+        "classifier_version": "1.1",
+        "code": "cosmos.timeout",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "timeout",
+          "turn": 2
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "stream_idle_timeout",
+        "repair_owner": "nobody",
+        "retryable": true,
+        "stage": "mid_stream",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "output after the tool result is mid_stream again"
+    },
+    {
+      "error": null,
+      "events": [],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "agent.terminated_unknown",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0
+        },
+        "evidence_level": "none",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "no events and no error is unknown"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "interrupted"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "cancelled",
+        "classifier_version": "1.1",
+        "code": "stop.interrupted",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "interrupted"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "cancelled",
+        "repair_owner": "nobody",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "none",
+        "v": 1
+      },
+      "name": "an interrupted turn is cancelled"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "aborted"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "aborted",
+        "classifier_version": "1.1",
+        "code": "stop.aborted",
+        "domain": "policy_admission",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "aborted"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "user_abort",
+        "repair_owner": "nobody",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "none",
+        "v": 1
+      },
+      "name": "an aborted turn is aborted"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "steps"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "limit_reached",
+        "classifier_version": "1.1",
+        "code": "stop.steps",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "steps"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "limit_reached",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "raise_limit",
+        "v": 1
+      },
+      "name": "the step cap is limit_reached"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "budget"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "limit_reached",
+        "classifier_version": "1.1",
+        "code": "stop.budget",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "budget"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "limit_reached",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "raise_limit",
+        "v": 1
+      },
+      "name": "the budget is limit_reached"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "loop_detected"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "limit_reached",
+        "classifier_version": "1.1",
+        "code": "stop.loop_detected",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "loop_detected"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "limit_reached",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "raise_limit",
+        "v": 1
+      },
+      "name": "the loop guard is limit_reached"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "stop": {
+            "type": "end_turn"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "empty_output",
+        "classifier_version": "1.1",
+        "code": "stop.end_turn",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "end_turn"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "empty_response",
+        "repair_owner": "provider",
+        "retryable": true,
+        "stage": "first_token_wait",
+        "user_action": "retry",
+        "v": 1
+      },
+      "name": "a turn that ended with nothing is empty_output"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "hi",
+          "type": "text_delta"
+        },
+        {
+          "stop": {
+            "type": "end_turn"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "stop.end_turn",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "end_turn"
+          }
+        },
+        "evidence_level": "none",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "mid_stream",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "a turn that ended normally is unknown"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        },
+        {
+          "call_id": "call_1",
+          "result": {
+            "content": [
+              {
+                "text": "no such file",
+                "type": "text"
+              }
+            ],
+            "is_error": true
+          },
+          "type": "tool_finished"
+        },
+        {
+          "stop": {
+            "type": "tool_use"
+          },
+          "turn": 1,
+          "type": "turn_finished"
+        }
+      ],
+      "expect": {
+        "category": "tool_error",
+        "classifier_version": "1.1",
+        "code": "lifecycle.tool_error",
+        "domain": "client_product",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1,
+          "turn_stop": {
+            "type": "tool_use"
+          }
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "tool_failure",
+        "repair_owner": "tool",
+        "retryable": false,
+        "stage": "post_tool_resume",
+        "user_action": "fix_tool",
+        "v": 1
+      },
+      "name": "a failed tool result is tool_error"
+    },
+    {
+      "error": null,
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        },
+        {
+          "text": "Reading it.",
+          "type": "text_delta"
+        },
+        {
+          "call_id": "call_1",
+          "name": "read",
+          "type": "tool_call_started"
+        },
+        {
+          "call_id": "call_1",
+          "input": {
+            "path": "src/lib.rs"
+          },
+          "name": "read",
+          "type": "tool_call_ready"
+        },
+        {
+          "call_id": "call_1",
+          "type": "tool_started"
+        }
+      ],
+      "expect": {
+        "category": "unknown",
+        "classifier_version": "1.1",
+        "code": "lifecycle.tool_outstanding",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "turn": 1
+        },
+        "evidence_level": "lifecycle_signal",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "tool_outstanding",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "an outstanding call without an error"
+    },
+    {
+      "error": {
+        "message": "no key",
+        "variant": "configuration"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "configuration",
+        "classifier_version": "1.1",
+        "code": "cosmos.configuration",
+        "domain": "client_environment",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "configuration",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "misconfiguration",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "fix_configuration",
+        "v": 1
+      },
+      "name": "a configuration error"
+    },
+    {
+      "error": {
+        "message": "malformed chunk",
+        "variant": "streaming"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "streaming",
+        "classifier_version": "1.1",
+        "code": "cosmos.streaming",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "streaming",
+          "turn": 1
+        },
+        "evidence_level": "protocol_error",
+        "mechanism": "protocol_error",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "a streaming error is a protocol error"
+    },
+    {
+      "error": {
+        "message": "missing choices",
+        "variant": "invalid_response"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "invalid_response",
+        "classifier_version": "1.1",
+        "code": "cosmos.invalid_response",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "invalid_response",
+          "turn": 1
+        },
+        "evidence_level": "protocol_error",
+        "mechanism": "protocol_error",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "an invalid response is a protocol error"
+    },
+    {
+      "error": {
+        "message": "something odd",
+        "variant": "api"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "api",
+        "classifier_version": "1.1",
+        "code": "cosmos.api",
+        "domain": "cross_boundary",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "api",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "unknown",
+        "repair_owner": "integrator",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "report_bug",
+        "v": 1
+      },
+      "name": "an api error with nothing to match"
+    },
+    {
+      "error": {
+        "message": "gpt-9",
+        "variant": "model_not_found"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "model_not_found",
+        "classifier_version": "1.1",
+        "code": "cosmos.model_not_found",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "model_not_found",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "choose_another_model",
+        "v": 1
+      },
+      "name": "a model not found error"
+    },
+    {
+      "error": {
+        "message": "add credits",
+        "variant": "insufficient_quota"
+      },
+      "events": [
+        {
+          "turn": 1,
+          "type": "turn_started"
+        }
+      ],
+      "expect": {
+        "category": "insufficient_quota",
+        "classifier_version": "1.1",
+        "code": "cosmos.insufficient_quota",
+        "domain": "provider_control_plane",
+        "evidence": {
+          "attempt": 1,
+          "attempt_start": 0,
+          "error_variant": "insufficient_quota",
+          "turn": 1
+        },
+        "evidence_level": "structured_code",
+        "mechanism": "provider_rejection",
+        "repair_owner": "user",
+        "retryable": false,
+        "stage": "first_token_wait",
+        "user_action": "add_credits",
+        "v": 1
+      },
+      "name": "an insufficient quota error"
+    }
+  ],
+  "v": 1
+}

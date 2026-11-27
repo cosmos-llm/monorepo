@@ -111,6 +111,11 @@ module Cosmos
         # @param loop_guard [LoopPolicy, Hash, Symbol, false, nil] the loop
         #   guard's policy (see {LoopPolicy.coerce}); +false+ or +:off+ turns
         #   it off.
+        # @param events [#<<, nil] receives the run's AgentEvents in their
+        #   Rust serde shape (string-keyed hashes: +turn_started+,
+        #   +text_delta+, +tool_call_ready+, +tool_finished+, +loop_warned+,
+        #   +loop_halted+, +turn_finished+, and +error+ when the model call
+        #   raises), for {Tool.classify_run} or a session log.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -133,7 +138,7 @@ module Cosmos
         #   Loop.run(client: client, tools: registry, user: msg,
         #            budget: ->(u) { u[:total_tokens] < 100_000 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
-                     session: nil, budget: nil, on_event: nil, loop_guard: nil, &dispatch)
+                     session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil, &dispatch)
           format ||= history_format(client)
           registry = as_registry(tools)
           tool_schemas = registry.all.map { |tool| tool_schema(tool, schema || format) }
@@ -148,21 +153,27 @@ module Cosmos
           reason = :finished
           guard = LoopGuard.new(loop_guard)
           detections = []
+          log = EventLog.new(events)
 
           max_steps.times do |i|
             steps_taken = i + 1
-            response = client.completion(messages: messages, tools: tool_schemas)
+            log.turn_started(steps_taken)
+            response = log.model_call { client.completion(messages: messages, tools: tool_schemas) }
             last_text = response.text.to_s unless response.text.to_s.empty?
             accumulate_usage(usage, response, steps_taken)
+            log.text(response.text.to_s)
 
             calls = normalize_tool_calls(response)
             if calls.empty?
               on_event&.call(:text, response.text.to_s)
+              log.turn_finished(steps_taken, :end_turn)
               reason = :finished
               break
             end
 
-            results, failed = run_calls(calls, on_event, &dispatch)
+            log.calls_ready(calls)
+            results, failed, errored = run_calls(calls, on_event, &dispatch)
+            log.tool_results(calls, results, errored)
             messages.concat(tool_turn(format, response.text.to_s, calls, results))
             warnings, halt = watch_loop(guard, registry, calls, failed)
             detections.concat(warnings)
@@ -174,8 +185,15 @@ module Cosmos
                    elsif halt then :loop_detected
                    elsif budget && !budget.call(usage) then :budget
                    end
-            warnings.each { |d| on_event&.call(:loop_warned, d.to_h) }
-            on_event&.call(:loop_halted, halt.to_h) if stop == :loop_detected
+            warnings.each do |d|
+              on_event&.call(:loop_warned, d.to_h)
+              log.loop_event('loop_warned', d)
+            end
+            if stop == :loop_detected
+              on_event&.call(:loop_halted, halt.to_h)
+              log.loop_event('loop_halted', halt)
+            end
+            log.turn_finished(steps_taken, stop || (steps_taken >= max_steps ? :steps : :tool_use))
             if stop
               reason = stop
               break
@@ -188,6 +206,60 @@ module Cosmos
           { text: last_text, steps_taken: steps_taken, reason: reason, usage: usage, messages: messages,
             loop_detections: detections }
         end
+
+        # Writes a run's AgentEvents, in the Rust serde shape, to a sink.
+        # Does nothing without one.
+        # @api private
+        class EventLog
+          def initialize(sink)
+            @sink = sink
+          end
+
+          def turn_started(turn)
+            emit('type' => 'turn_started', 'turn' => turn)
+          end
+
+          # Runs the model call; an error is logged, then raised again.
+          def model_call
+            yield
+          rescue StandardError => e
+            emit('type' => 'error', 'message' => e.message, 'retryable' => Cosmos::Llm::Failure.retryable?(e))
+            raise
+          end
+
+          def text(text)
+            emit('type' => 'text_delta', 'text' => text) unless text.empty?
+          end
+
+          def calls_ready(calls)
+            calls.each do |call|
+              emit('type' => 'tool_call_ready', 'call_id' => call.id.to_s, 'name' => call.name.to_s,
+                   'input' => call.input)
+            end
+          end
+
+          def tool_results(calls, results, errored)
+            calls.each_with_index do |call, i|
+              emit('type' => 'tool_finished', 'call_id' => call.id.to_s,
+                   'result' => { 'content' => [{ 'type' => 'text', 'text' => results[i] }], 'is_error' => errored[i] })
+            end
+          end
+
+          def loop_event(type, detection)
+            emit('type' => type, 'detection' => detection.to_h)
+          end
+
+          def turn_finished(turn, stop)
+            emit('type' => 'turn_finished', 'turn' => turn, 'stop' => { 'type' => stop.to_s })
+          end
+
+          private
+
+          def emit(event)
+            @sink << event if @sink
+          end
+        end
+        private_constant :EventLog
 
         # Feeds one turn's calls to the guard. Returns the warnings and the
         # first halt, if any.
@@ -376,27 +448,24 @@ module Cosmos
         end
         private_class_method :usage_field
 
-        # Runs each call and returns the result strings and whether each
-        # failed, both in call order. A failing tool becomes a "Tool error"
-        # result the model can read.
+        # Runs each call. Returns, in call order, the result strings, whether
+        # each failed (raised, or reported failure), and whether each raised.
+        # A raising tool becomes a "Tool error" result the model can read.
         # @api private
         def self.run_calls(calls, on_event = nil, &dispatch)
           outcomes = calls.map do |call|
-            failed = false
-            result = begin
+            outcome = begin
               raw = dispatch.call(call)
-              failed = failed_result?(raw)
-              raw.to_s
+              [raw.to_s, failed_result?(raw), false]
             rescue ToolNotFoundError
               raise
             rescue StandardError => e
-              failed = true
-              "Tool error: #{e.message}"
+              ["Tool error: #{e.message}", true, true]
             end
-            on_event&.call(:tool, { name: call.name, input: call.input, result: result })
-            [result, failed]
+            on_event&.call(:tool, { name: call.name, input: call.input, result: outcome[0] })
+            outcome
           end
-          [outcomes.map(&:first), outcomes.map(&:last)]
+          outcomes.empty? ? [[], [], []] : outcomes.transpose
         end
         private_class_method :run_calls
 

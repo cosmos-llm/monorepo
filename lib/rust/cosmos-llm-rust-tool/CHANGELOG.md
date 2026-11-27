@@ -122,6 +122,9 @@ Fixed:
   evidence level and evidence, repair owner, retryable, user action,
   classifier version). Pure over the `AgentEvent` stream; reads only the
   final attempt; always produces a code.
+  `tests/fixtures/run_failure.json` holds cases (events, error, verdict
+  without `detail`) shared with the Ruby `cosmos-llm-tool` gem, run by
+  `tests/run_failure_fixtures.rs`; `UPDATE_FIXTURES=1` regenerates the verdicts.
 
 - `output_limit` module: `OutputLimit` / `Truncate` (head, or head and tail)
   cap what a tool result adds to the model's context, cutting on line and
