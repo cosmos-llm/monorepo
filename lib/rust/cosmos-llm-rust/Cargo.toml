@@ -33,6 +33,8 @@ async-stream = "0.3"
 retry-policy = { path = "../retry-policy" }
 tokio-util = { version = "0.7", default-features = false }
 base64 = "0.22"
+# Compiles the provider error pattern table (`data/provider_error_patterns.json`).
+regex = "1"
 trongoscript = { version = "0.1", optional = true }
 
 [build-dependencies]
