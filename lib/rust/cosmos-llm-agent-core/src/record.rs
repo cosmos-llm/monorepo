@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Utc};
 use cosmos_llm::Message;
 use cosmos_llm_context::{CacheDrift, PlanDigest};
+use cosmos_llm_tool::human_input::CacheKey;
 use cosmos_llm_tool::TokenUsage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -151,6 +152,15 @@ pub enum Record {
         digest: PlanDigest,
         /// Against the previous digest, or `new_session` / `no_previous`.
         drift: CacheDrift,
+    },
+    /// The user answered an `ask_user` question whose answer outlives the
+    /// run (scope `conversation` or `project`). A resumed session seeds its
+    /// answer cache from these.
+    InputAnswered {
+        /// Where the answer is cached.
+        key: CacheKey,
+        /// The answer.
+        values: Value,
     },
 }
 

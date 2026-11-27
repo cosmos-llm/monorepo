@@ -13,6 +13,7 @@ use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
 use crate::completion::RunVerdict;
 use crate::deadline::DeadlineHit;
+use crate::human_input::{HumanInputRequest, HumanInputResponse, InputError};
 use crate::loop_guard::LoopDetection;
 use crate::run_retry::RetryDecision;
 use crate::timeline::RunTimeline;
@@ -272,6 +273,29 @@ pub enum AgentEvent {
         call_id: String,
         /// The answer.
         decision: Decision,
+    },
+    /// A person is being asked a typed question (the `ask_user` tool, or a
+    /// host using [`HumanInputGate`](crate::human_input::HumanInputGate)).
+    /// Not sent when the answer came from the cache. Answered by
+    /// `InputResolved` or `InputFailed` with the same id.
+    InputRequested {
+        /// The question.
+        request: HumanInputRequest,
+    },
+    /// A question has its answer: from the person, the cache, a default, or
+    /// the timeout policy.
+    InputResolved {
+        /// The request's id.
+        request_id: String,
+        /// The answer.
+        response: HumanInputResponse,
+    },
+    /// A question got no usable answer; the prompt can be closed.
+    InputFailed {
+        /// The request's id.
+        request_id: String,
+        /// Why.
+        error: InputError,
     },
     /// The call passed approval and is executing.
     ToolStarted {

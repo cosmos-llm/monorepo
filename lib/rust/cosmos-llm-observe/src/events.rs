@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 
 use cosmos_llm::ContentBlock;
+use cosmos_llm_tool::human_input::InputError;
 use cosmos_llm_tool::{AgentEvent, Completion, ToolOrigin, ToolOutcome};
 use serde_json::Value;
 
@@ -132,6 +133,31 @@ impl EventRedactor {
                 let tool = self.tool_of(call_id);
                 self.outcome(&tool, result);
             }
+            // The question is the model's (or host's) words; the schema,
+            // default and detail can quote anything, so mask their strings.
+            AgentEvent::InputRequested { request } => {
+                request.prompt = self.text(&request.prompt);
+                request.schema = self.masked_value(&request.schema);
+                if let Some(d) = &request.default {
+                    request.default = Some(self.masked_value(d));
+                }
+                if let Some(d) = &request.detail {
+                    request.detail = Some(self.masked_value(d));
+                }
+            }
+            // What the person typed.
+            AgentEvent::InputResolved { response, .. } => {
+                if let Some(v) = &response.values {
+                    response.values = Some(self.masked_value(v));
+                }
+            }
+            AgentEvent::InputFailed { error, .. } => match error {
+                InputError::Declined {
+                    reason: Some(reason),
+                } => *reason = self.masked(reason),
+                InputError::Invalid { message } => *message = self.masked(message),
+                _ => {}
+            },
             AgentEvent::TurnStarted { .. }
             | AgentEvent::ApprovalResolved { .. }
             | AgentEvent::ToolStarted { .. }
@@ -209,6 +235,13 @@ impl EventRedactor {
         let (t, c) = self.redactor.mask(text);
         merge_counts(&mut self.counts, c);
         t
+    }
+
+    fn masked_value(&mut self, value: &Value) -> Value {
+        let mut c = RedactionCounts::new();
+        let v = mask_value(&self.redactor, value, &mut c);
+        merge_counts(&mut self.counts, c);
+        v
     }
 
     fn payload_text(&mut self, tool: &str, direction: Direction, text: &str) -> String {
@@ -400,6 +433,47 @@ mod tests {
         );
         assert_eq!(raw["value"], "[REDACTED:raw_frame]");
         assert_eq!(raw["source"], "codex");
+    }
+
+    #[test]
+    fn input_events_are_redacted() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+        let asked = redact(
+            &mut r,
+            json!({"type": "input_requested", "request": {
+                "id": "c1", "kind": "choice", "prompt": "Email bob@example.com?",
+                "schema": {"enum": ["/home/eve/a", "b"]},
+                "default": "carol@example.com",
+                "detail": {"path": "/home/eve/notes.md"}}}),
+        );
+        assert_eq!(asked["request"]["prompt"], "Email [REDACTED:email]?");
+        assert_eq!(
+            asked["request"]["schema"]["enum"][0],
+            "[REDACTED:local_path]"
+        );
+        assert_eq!(asked["request"]["default"], "[REDACTED:email]");
+        assert_eq!(asked["request"]["detail"]["path"], "[REDACTED:local_path]");
+        assert_eq!(asked["request"]["kind"], "choice");
+
+        let answered = redact(
+            &mut r,
+            json!({"type": "input_resolved", "request_id": "c1",
+                   "response": {"values": {"email": "dave@example.com", "n": 3},
+                                "responded_by": "user"}}),
+        );
+        assert_eq!(answered["response"]["values"]["email"], "[REDACTED:email]");
+        assert_eq!(answered["response"]["values"]["n"], 3);
+        assert_eq!(answered["response"]["responded_by"], "user");
+
+        let failed = redact(
+            &mut r,
+            json!({"type": "input_failed", "request_id": "c1",
+                   "error": {"type": "declined", "reason": "ask erin@example.com"}}),
+        );
+        assert_eq!(failed["error"]["reason"], "ask [REDACTED:email]");
+        let timed = json!({"type": "input_failed", "request_id": "c2",
+                           "error": {"type": "timed_out", "after_ms": 5}});
+        assert_eq!(redact(&mut r, timed.clone()), timed);
     }
 
     #[test]

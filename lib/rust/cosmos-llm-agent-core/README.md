@@ -33,6 +33,7 @@ while let Some(ev) = events.recv().await {
 | `protocol` | `Op` (frontend to core), `Event` (core to frontend), `Envelope` (`v`) |
 | `core` | `Core`, `CoreBuilder`, `CoreHandle`: one task owns the thread, turns run as child tasks |
 | `approval` | `InteractiveApprover`: parks the loop on a oneshot per `call_id` until `Op::Approve` |
+| `input` | `InteractiveAsker` (parks an `ask_user` question per request id until `Op::RespondInput`), `SessionAnswerCache` (`Record::InputAnswered`) |
 | `policy` | `PolicySpec`, `Rule`, `PolicyEngine`, `PolicyApprover`, shell classification |
 | `record`, `session` | the JSONL session log: `Record`, `SessionStore`, `SessionWriter`, `SessionLog::load` |
 | `budget` | `ContextBudget`, `Pressure`, `ContextTracker` (provider-anchored token estimate) |
@@ -85,8 +86,10 @@ compactor to `CoreBuilder::compactor`.
 
 `cargo run --example exec --features cli -- 'prompt' --output jsonl`. Output
 `text` | `json` | `jsonl` | `trongo`; exit codes 0 finished, 1 error, 2 turn or
-cost limit, 130 interrupted. Anything the policy would ask about is denied
-with a reason the model sees. See `exec` module docs.
+cost limit, 73 awaiting input, 130 interrupted. Anything the policy would ask
+about is denied with a reason the model sees. With `--ask-user`, a question
+with no default stops the run with exit code 73 and the question as JSON
+(`ExecResult::pending_input`). See `exec` module docs.
 
 ## Commands, hooks, subagents
 

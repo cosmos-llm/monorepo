@@ -39,6 +39,22 @@
     }
   },
   {
+    "op": "respond_input",
+    "request_id": "call_4",
+    "answer": {
+      "type": "answered",
+      "values": "dusk"
+    }
+  },
+  {
+    "op": "respond_input",
+    "request_id": "call_5",
+    "answer": {
+      "type": "declined",
+      "reason": "later"
+    }
+  },
+  {
     "op": "set_model",
     "model": "claude-sonnet-4"
   },

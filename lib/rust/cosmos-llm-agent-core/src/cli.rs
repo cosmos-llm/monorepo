@@ -39,7 +39,8 @@ Nothing can be asked in this mode: a call the policy would ask about is denied,
 with a reason the model sees, and the run goes on.
 
 Exit codes: 0 finished, 1 error, 2 stopped by --max-turns or --max-cost, 3 finished but
-cut off for length or failing its output contract (see --allow-incomplete), 130 interrupted.
+cut off for length or failing its output contract (see --allow-incomplete), 73 the model
+asked a question (--ask-user) with no default, 130 interrupted.
 
 Examples:
   exec 'fix the failing test' --mode auto-edit
@@ -82,6 +83,11 @@ pub struct ExecArgs {
     /// contract failed (exit code 3 otherwise).
     #[arg(long)]
     pub allow_incomplete: bool,
+    /// Give the model the `ask_user` tool. A question with a default gets
+    /// it; one without stops the run with exit code 73 and the question as
+    /// JSON (on stderr, or in the result for json/jsonl/trongo).
+    #[arg(long)]
+    pub ask_user: bool,
 }
 
 fn parse_mode(s: &str) -> Result<ApprovalMode, String> {
@@ -199,6 +205,7 @@ async fn run(args: ExecArgs) -> Result<u8, String> {
     let mut builder = Core::builder(config)
         .completer(Arc::new(client))
         .coding_tools(&tools)
+        .ask_user(args.ask_user)
         .warnings(loaded.warnings);
     if args.continue_session {
         builder = builder.resume(ResumeFrom::Latest);
@@ -253,8 +260,10 @@ mod tests {
             "--max-cost",
             "1.5",
             "--continue",
+            "--ask-user",
         ])
         .unwrap();
+        assert!(a.ask_user);
         assert_eq!(a.prompt.as_deref(), Some("fix it"));
         assert_eq!(a.mode, Some(ApprovalMode::AutoEdit));
         assert_eq!(a.output, OutputFormat::Jsonl);

@@ -78,4 +78,9 @@
     }
     :type "prompt_digest"
   }
+  {
+    :key {:key "palette" :schema_digest "9f74f1ef876b7c72f70ea9bafb62bc9660a90e5875dce058373732169b912472" :scope "conversation" :scope_id "67e55044-10b1-426f-9247-bb680e5fe0c8"}
+    :type "input_answered"
+    :values "dusk"
+  }
 ]

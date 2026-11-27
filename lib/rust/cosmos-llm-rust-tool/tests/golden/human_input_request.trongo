@@ -1,0 +1,48 @@
+[
+  {
+    :id "call_1"
+    :key "palette"
+    :kind "choice"
+    :on_timeout "abort"
+    :prompt "Which palette?"
+    :schema {
+      :enum ["dusk" "neon"]
+      :type "string"
+    }
+    :scope "conversation"
+  }
+  {
+    :default false
+    :id "call_2"
+    :kind "confirmation"
+    :on_timeout "default"
+    :prompt "Deploy to staging?"
+    :schema {:type "boolean"}
+    :scope "run"
+    :timeout_ms 30000
+  }
+  {
+    :id "brief"
+    :kind "form"
+    :on_timeout "skip"
+    :prompt "Tell me about the project"
+    :schema {
+      :properties {
+        :name {:type "string"}
+      }
+      :required ["name"]
+      :type "object"
+    }
+    :scope "project"
+    :timeout_ms 600000
+  }
+  {
+    :detail {:url "https://github.com/login/oauth/authorize"}
+    :id "o1"
+    :kind "oauth_prompt"
+    :on_timeout "abort"
+    :prompt "Sign in to GitHub"
+    :schema nil
+    :scope "run"
+  }
+]

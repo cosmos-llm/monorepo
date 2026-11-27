@@ -1,0 +1,27 @@
+[
+  {
+    :request {
+      :id "call_1"
+      :key "palette"
+      :kind "choice"
+      :on_timeout "abort"
+      :prompt "Which palette?"
+      :schema {
+        :enum ["dusk" "neon"]
+        :type "string"
+      }
+      :scope "conversation"
+    }
+    :type "input_requested"
+  }
+  {
+    :request_id "call_1"
+    :response {:responded_by "user" :values "dusk"}
+    :type "input_resolved"
+  }
+  {
+    :error {:after_ms 30000 :type "timed_out"}
+    :request_id "call_2"
+    :type "input_failed"
+  }
+]

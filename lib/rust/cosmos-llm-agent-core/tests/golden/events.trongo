@@ -112,5 +112,27 @@
   }
   {:event "warning" :message "careful"}
   {:event "error" :fatal false :message "boom"}
+  {
+    :event "agent"
+    :request {
+      :id "call_4"
+      :key "palette"
+      :kind "choice"
+      :on_timeout "abort"
+      :prompt "Which palette?"
+      :schema {
+        :enum ["dusk" "neon"]
+        :type "string"
+      }
+      :scope "conversation"
+    }
+    :type "input_requested"
+  }
+  {
+    :event "agent"
+    :request_id "call_4"
+    :response {:responded_by "cache" :values "dusk"}
+    :type "input_resolved"
+  }
   {:event "shutdown_complete"}
 ]

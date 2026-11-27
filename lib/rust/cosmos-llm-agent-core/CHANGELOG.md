@@ -29,6 +29,22 @@
 - `exec` reports a run the role guard stopped (`StopReason::OutputRejected`)
   as an error with its own message.
 
+- Human input (../TODO/-1134): `CoreBuilder::ask_user(true)` registers the
+  `ask_user` tool over a `HumanInputGate`, with `input_timeout` for a
+  default timeout policy. Questions reach the frontend as
+  `AgentEvent::InputRequested` (in `Event::Agent` or `Event::Subagent`) and
+  are answered with the new `Op::RespondInput { request_id, answer }`
+  (`CoreHandle::respond_input`), through `InteractiveAsker`. Each run gets a
+  fresh run scope id; the conversation id is the session id and the project
+  id the workspace path. `SessionAnswerCache` logs conversation- and
+  project-scoped answers as the new `Record::InputAnswered`, and a resumed
+  session seeds its cache from them (`LoadedSession::answers`).
+- Headless exec: an `ask_user` question with a default is answered with it;
+  one without stops the run as `ExecStop::AwaitingInput` with exit code
+  `EXIT_AWAITING_INPUT` (73) and the request in `ExecResult::pending_input`
+  (also one `input needed: {json}` line on stderr in text mode). The `exec`
+  command line gains `--ask-user`.
+
 - Fix: `Event::ShutdownComplete` is now emitted only after the session log is
   flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
   the lock went with the writer thread once the core was dropped, so resuming
