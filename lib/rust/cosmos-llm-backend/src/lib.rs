@@ -20,6 +20,12 @@
 //!   [`ToolNameMap`].
 //! - With the `acp` feature, `acp` is a client for any Agent Client
 //!   Protocol agent, whose permission requests go to our approver.
+//! - [`run_resumable`] continues a stored session only while
+//!   [`ResumeGuard`] says it matches the conversation, and reseeds a new
+//!   one with the transcript when it does not or the backend rejects it
+//!   ([`resume`]).
+//! - A [`SteerHandle`] pushes more user messages into a running turn on a
+//!   backend that keeps an input channel open ([`steer`]).
 //!
 //! ## Posture
 //!
@@ -54,8 +60,10 @@ pub mod launch;
 pub mod normalize;
 pub mod process;
 pub mod registry;
+pub mod resume;
 pub mod run;
 pub mod spec;
+pub mod steer;
 pub mod tool_names;
 #[cfg(feature = "trongo")]
 pub mod trongo;
@@ -70,10 +78,15 @@ pub use launch::{
 pub use normalize::{for_format, NormalizeOptions, Normalizer};
 pub use process::{spawn, BackendProcess, ExitInfo, SpawnError};
 pub use registry::{LoadReport, Registry, RegistryError};
+pub use resume::{
+    run_resumable, Conversation, Invalidation, ResumeGuard, ResumeRecord, ResumeReport, ResumeRun,
+    ResumeState, ResumeVerdict,
+};
 pub use run::{run, run_invocation, BackendError, RunOptions, RunOutcome};
 pub use spec::{
     ApprovalRouting, ArgRule, AuthProbe, BackendSet, BackendSpec, CapabilityProbe, Condition,
     McpInjection, ModelListFormat, ModelOption, ModelSource, ProbeMethod, PromptDelivery,
     PromptMethod, ResumeMode, ResumeSpec, StdinFormat, StreamFormat, BACKEND_SET_V,
 };
+pub use steer::{SteerHandle, SteerRefused, Steering};
 pub use tool_names::{ToolNameMap, ToolNameRule};

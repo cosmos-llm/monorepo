@@ -38,4 +38,9 @@
       :type "item.completed"
     }
   }
+  {
+    :backend "claude"
+    :reasons ["resume_rejected"]
+    :type "session_reseeded"
+  }
 ]

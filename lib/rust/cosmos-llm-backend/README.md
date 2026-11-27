@@ -143,6 +143,75 @@ produce next to them. `scripts/record-fixtures.sh` records new streams from
 the installed CLIs (it spends tokens); `UPDATE_FIXTURES=1 cargo test --test
 fixtures` rewrites the expected events for review.
 
+## Resuming a session, and reseeding
+
+A backend that keeps sessions can continue one, so the prompt only needs the
+new message. `run_resumable` decides whether that is safe and recovers when
+it is not:
+
+```rust
+let conv = loaded.conversation(); // agent-core `LoadedSession`, or build a `Conversation`
+let stored = loaded.backend_resume.get("claude");
+let ran = run_resumable(spec, &detected, &turn, &conv, stored, RunOptions::default(), tx).await?;
+// Store `ran.record` (with its cursor set) for next turn; `ran.report` says what happened.
+```
+
+- `ResumeRecord` is stored per (conversation, backend): session id, model,
+  cwd, the last message id the session saw, the stable prompt's digest and
+  the last input-token count. agent-core keeps it in the session log as
+  `Record::BackendResume`.
+- `ResumeGuard::evaluate(record, state)` gives `Resume` or
+  `Fresh { reasons }`: `model_changed`, `cwd_changed`, `missing_cursor`,
+  `conversation_advanced` (another backend ran, or a message was edited),
+  `backend_changed`, or `no_record`.
+- A resumed turn sends only the new message, plus the stable prefix if its
+  digest changed. A fresh one sends the stable prefix and the full
+  transcript (`reseed_prompt`), and a bare "continue" is replaced by the
+  last real request, so it does not land in a session that never saw it.
+- `ResumeFailure::detect` catches a backend that rejects the resume anyway,
+  and only for a turn that tried to resume and produced nothing: Claude
+  Code's error `result` with `num_turns == 0` and `duration_api_ms == 0`,
+  or an ACP agent that cannot load the session, first; the spec's
+  `resume.rejected_patterns` (`no rollout found for thread id`, `Session
+  not found`, ...) only as a fallback. A CLI's resumed attempt is held back
+  until it shows output, so a rejected one is dropped unseen and the turn
+  runs once more, fresh. An ACP agent gets the full prompt in the same
+  process (`ProtocolTurn::fallback_prompt`), also when `session/load`
+  returns an error. There is never a second reseed.
+- `AgentEvent::SessionReseeded { backend, reasons }` comes first whenever a
+  stored session is abandoned. `ResumeReport` has the verdict, how a
+  rejection was recognized, and `auto_reseeded`; session ids appear in it
+  only as `handle_digest` (`sha256:` and 16 hex digits).
+
+## Steering a running turn
+
+A backend whose spec has `steering` takes more user messages while its turn
+runs, the way our own loop takes queued input:
+
+```rust
+let handle = SteerHandle::new();
+let opts = RunOptions::default().steer(handle.clone());
+// From another task, while `run` is going:
+match handle.inject("also update the changelog") {
+    Ok(()) => {}                                   // an `InputDelivered` event follows
+    Err(SteerRefused::RuntimeUnsupported) => {}    // no channel: queue it for the next turn
+    Err(SteerRefused::StdinClosed | SteerRefused::RunTerminal | SteerRefused::NotStarted) => {}
+    Err(_) => {}
+}
+```
+
+- `steering: {"type": "stdin_jsonl"}` (built in for Claude Code): the turn
+  adds the rules under the `steering` condition (`--input-format
+  stream-json`), sends the prompt as the first stream-json user line, and
+  keeps stdin open. Each injected message is one more line. Stdin is
+  closed when the CLI reports the end of its turn (its `result` frame),
+  never on a `tool_use` stop, when the model is paused and still reading.
+- `steering: {"type": "rpc", "method": "..."}` (ACP specs): each message is
+  that request, with `{"sessionId", "prompt": [text block]}`, while
+  `session/prompt` runs. Its answer is not waited for.
+- `SteerHandle::check` is the one decision point; `inject` refuses with
+  `runtime_unsupported`, `run_terminal`, `stdin_closed` or `not_started`.
+
 ## ACP agents
 
 With the `acp` feature, any Agent Client Protocol agent is one spec away:

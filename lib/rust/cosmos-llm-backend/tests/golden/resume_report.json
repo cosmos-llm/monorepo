@@ -1,0 +1,11 @@
+{
+  "verdict": {"type": "resume"},
+  "handle": "sha256:2b1b5f0f6b7d8e9a",
+  "attempted": true,
+  "rejection": {"type": "structured"},
+  "auto_reseeded": true,
+  "transcript_sent": true,
+  "stable_sent": true,
+  "continuation_expanded": true,
+  "runs": 2
+}

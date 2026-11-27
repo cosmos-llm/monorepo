@@ -263,6 +263,51 @@ async fn fork_copies_up_to_the_cut_and_points_at_the_parent() {
 }
 
 #[tokio::test]
+async fn backend_sessions_are_stored_cleared_and_not_forked() {
+    use cosmos_llm_backend::{ResumeGuard, ResumeRecord, ResumeVerdict, Turn};
+
+    let root = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(root.path());
+    let w = store.create(cwd.path(), "m").unwrap();
+    let src = w.path().to_owned();
+    w.append_message(1, &Message::user("one"), None).unwrap();
+    w.append_message(2, &Message::assistant("two"), None)
+        .unwrap();
+    let claude = ResumeRecord::new("claude", "c-1", cwd.path()).last_message_id(2);
+    let codex = ResumeRecord::new("codex", "x-1", cwd.path()).last_message_id(2);
+    for (backend, record) in [
+        ("claude", Some(claude.clone())),
+        ("codex", Some(codex)),
+        ("codex", None),
+    ] {
+        w.append(&Record::BackendResume {
+            backend: backend.into(),
+            record,
+        })
+        .unwrap();
+    }
+    w.close().await.unwrap();
+
+    let s = SessionLog::load(&src).unwrap();
+    assert_eq!(s.backend_resume.len(), 1);
+    assert_eq!(s.backend_resume["claude"], claude);
+    // The conversation the backend crate checks the record against.
+    let conv = s.conversation();
+    assert_eq!(conv.last_message_id, Some(2));
+    assert_eq!(texts(&conv.transcript), ["one", "two"]);
+    let state = conv.state("claude", &Turn::new("three", cwd.path()));
+    assert_eq!(
+        ResumeGuard::evaluate(s.backend_resume.get("claude"), &state),
+        ResumeVerdict::Resume
+    );
+
+    let forked = SessionLog::load(&store.fork(&src, None).unwrap()).unwrap();
+    assert!(forked.backend_resume.is_empty());
+    assert_eq!(texts(forked.thread.history()), ["one", "two"]);
+}
+
+#[tokio::test]
 async fn fork_inside_a_tool_exchange_backs_up() {
     let root = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();

@@ -1,0 +1,11 @@
+[
+  {:type "resume"}
+  {
+    :reasons ["model_changed" "conversation_advanced"]
+    :type "fresh"
+  }
+  {
+    :reasons ["resume_rejected"]
+    :type "fresh"
+  }
+]

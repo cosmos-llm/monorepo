@@ -45,6 +45,13 @@
   (also one `input needed: {json}` line on stderr in text mode). The `exec`
   command line gains `--ask-user`.
 
+- Foreign backend sessions (`-1130`): `Record::BackendResume { backend,
+  record }` stores a `cosmos-llm-backend` `ResumeRecord` per backend, and a
+  record of `None` clears it. `LoadedSession::backend_resume` holds the last
+  one per backend; a fork copies none of them. `LoadedSession::conversation`
+  gives the thread, its last message id and prompt digest as the
+  `Conversation` that `run_resumable` checks and reseeds from.
+
 - Fix: `Event::ShutdownComplete` is now emitted only after the session log is
   flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
   the lock went with the writer thread once the core was dropped, so resuming

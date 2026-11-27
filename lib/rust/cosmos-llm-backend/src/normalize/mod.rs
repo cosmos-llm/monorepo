@@ -53,6 +53,14 @@ pub trait Normalizer: Send {
     fn ended(&self) -> bool;
     /// An `Error` event was sent.
     fn errored(&self) -> bool;
+    /// The stream carried the backend's structured sign that a turn ended
+    /// before any model call (for Claude Code, an error `result` with no
+    /// turns and no API time). For a turn that tried to resume, that means
+    /// the stored session was rejected; for any other turn it means
+    /// nothing. See [`crate::resume::ResumeFailure`].
+    fn resume_rejected(&self) -> bool {
+        false
+    }
 }
 
 /// Settings for a normalizer.
@@ -181,6 +189,10 @@ impl<P: Parser> Normalizer for Driver<P> {
     fn errored(&self) -> bool {
         self.out.errored
     }
+
+    fn resume_rejected(&self) -> bool {
+        self.out.resume_rejected
+    }
 }
 
 #[derive(Debug, Default)]
@@ -204,6 +216,7 @@ pub(crate) struct Emitter {
     pub(crate) session_id: Option<String>,
     pub(crate) ended: bool,
     pub(crate) errored: bool,
+    pub(crate) resume_rejected: bool,
 }
 
 impl Emitter {
@@ -219,6 +232,7 @@ impl Emitter {
             session_id: None,
             ended: false,
             errored: false,
+            resume_rejected: false,
         }
     }
 

@@ -1,0 +1,11 @@
+{
+  :attempted true
+  :auto_reseeded true
+  :continuation_expanded true
+  :handle "sha256:2b1b5f0f6b7d8e9a"
+  :rejection {:type "structured"}
+  :runs 2
+  :stable_sent true
+  :transcript_sent true
+  :verdict {:type "resume"}
+}

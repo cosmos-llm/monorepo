@@ -353,7 +353,8 @@ mod loop_irs {
     }
 
     /// What a foreign agent's run adds: calls it makes itself, a target path
-    /// known mid-stream, a reasoning-token count and a raw frame.
+    /// known mid-stream, a reasoning-token count, a raw frame and a reseeded
+    /// session.
     pub fn backend_events() -> Vec<AgentEvent> {
         let origin = ToolOrigin::backend("claude", "Write");
         vec![
@@ -388,6 +389,10 @@ mod loop_irs {
             AgentEvent::Raw {
                 source: "codex".into(),
                 value: json!({"type": "item.completed", "item": {"type": "todo_list"}}),
+            },
+            AgentEvent::SessionReseeded {
+                backend: "claude".into(),
+                reasons: vec!["resume_rejected".into()],
             },
         ]
     }

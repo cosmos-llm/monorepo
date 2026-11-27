@@ -275,6 +275,7 @@ dependencies = [
  "chrono",
  "clap",
  "cosmos-llm",
+ "cosmos-llm-backend",
  "cosmos-llm-coding-tools",
  "cosmos-llm-context",
  "cosmos-llm-registry",
@@ -292,6 +293,20 @@ dependencies = [
  "toml",
  "trongoscript",
  "uuid",
+]
+
+[[package]]
+name = "cosmos-llm-backend"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm",
+ "cosmos-llm-tool",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

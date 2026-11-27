@@ -25,6 +25,18 @@ use serde_json::Value;
 use crate::payload::{mask_value, tool_placeholder, Direction, PayloadAction, PayloadPolicy};
 use crate::redactor::{merge_counts, placeholder, RedactionCounts, Redactor};
 
+/// The reason codes `AgentEvent::SessionReseeded` carries.
+const RESEED_REASONS: &[&str] = &[
+    "no_record",
+    "unsupported",
+    "backend_changed",
+    "model_changed",
+    "cwd_changed",
+    "missing_cursor",
+    "conversation_advanced",
+    "resume_rejected",
+];
+
 /// Redacts a stream of [`AgentEvent`]s. See the [module docs](self).
 ///
 /// # Examples
@@ -193,6 +205,15 @@ impl EventRedactor {
             }
             // A foreign agent's raw frame can hold anything it printed.
             AgentEvent::Raw { value, .. } => *value = Value::String(placeholder("raw_frame")),
+            // The backend id is ours; the reasons are a fixed vocabulary, and
+            // anything outside it is masked.
+            AgentEvent::SessionReseeded { reasons, .. } => {
+                for r in reasons.iter_mut() {
+                    if !RESEED_REASONS.contains(&r.as_str()) {
+                        *r = placeholder("reseed_reason");
+                    }
+                }
+            }
             // A variant added later: mask every string in it rather than
             // export it unexamined.
             _ => return self.masked_event(event),
@@ -433,6 +454,17 @@ mod tests {
         );
         assert_eq!(raw["value"], "[REDACTED:raw_frame]");
         assert_eq!(raw["source"], "codex");
+
+        let reseeded = redact(
+            &mut r,
+            json!({"type": "session_reseeded", "backend": "claude",
+                   "reasons": ["model_changed", "token sk-live-123"]}),
+        );
+        assert_eq!(reseeded["backend"], "claude");
+        assert_eq!(
+            reseeded["reasons"],
+            json!(["model_changed", "[REDACTED:reseed_reason]"])
+        );
     }
 
     #[test]

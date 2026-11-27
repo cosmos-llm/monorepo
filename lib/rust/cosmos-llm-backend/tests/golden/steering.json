@@ -1,0 +1,5 @@
+[
+  {"type": "none"},
+  {"type": "stdin_jsonl"},
+  {"type": "rpc", "method": "session/steer"}
+]
