@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Changed: `Chat` runs a tool that responds to `call_outcome` (a `Tool::Definition` or
+  `Tool::Base` class from cosmos-llm-tool) through it, so the result keeps the tool's
+  content blocks (images, documents) and its own error flag. Other callables are run
+  as before.
+- Changed: chat completions moves documents in a tool result, not only images, into the
+  user message after the `tool` messages (the result text notes
+  `[file attached in the next message]`). Before, documents were dropped.
 - Added the `:scripted` provider (`Cosmos::Llm::Providers::Scripted`) and
   `Cosmos::Llm::TestHelper` (`require 'cosmos/llm/test_helper'`): `stub_replies` scripts
   what the model replies, with `reply`, `tool_call`, `thinking`, `usage`, `error` and

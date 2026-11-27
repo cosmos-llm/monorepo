@@ -27,7 +27,9 @@ module Cosmos
     # are run by {#ask} and {#complete}: each requested call is answered and
     # the model asked again, up to +max_steps+ requests. A tool given as a
     # bare schema hash is only offered, and a reply that calls it is returned
-    # for the caller to answer with {#add_tool_result}.
+    # for the caller to answer with {#add_tool_result}. A tool that also
+    # responds to +call_outcome+ answers with its own content blocks (images,
+    # documents) and error flag.
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -245,17 +247,37 @@ module Cosmos
         end
       end
 
-      # @return [Array(String, Boolean)] the result text, and whether it failed
-      def run_tool(call)
-        result = @handlers.fetch(call.name.to_s).call(call.input || {})
-        [result.is_a?(String) ? result : JSON.generate(result), false]
-      rescue StandardError => e
-        ["#{e.class}: #{e.message}", true]
-      end
+      # @return [Array(Object, Boolean)] the result content, and whether it failed
+      def run_tool(call) = ToolRun.call(@handlers.fetch(call.name.to_s), call)
 
       def protocol_class
         klass = @client.provider&.class
         klass.respond_to?(:protocol_class) ? klass.protocol_class : nil
+      end
+    end
+
+    # How a {Chat} runs one tool call.
+    #
+    # @api private
+    module ToolRun
+      # A handler with +call_outcome+ (a +Tool::Definition+) gives its own
+      # content blocks and error flag; any other gets its value as text, and
+      # an exception it raises as an error.
+      #
+      # @param handler [#call]
+      # @param call [Block::ToolUse]
+      # @return [Array(String, Boolean), Array(Array<Block>, Boolean)]
+      def self.call(handler, call)
+        input = call.input || {}
+        if handler.respond_to?(:call_outcome)
+          outcome = handler.call_outcome(input, call)
+          return [outcome.content, outcome.is_error]
+        end
+
+        result = handler.call(input)
+        [result.is_a?(String) ? result : JSON.generate(result), false]
+      rescue StandardError => e
+        ["#{e.class}: #{e.message}", true]
       end
     end
   end
