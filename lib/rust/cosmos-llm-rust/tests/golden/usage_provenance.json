@@ -1,0 +1,30 @@
+[
+  {
+    "prompt_tokens": 1000,
+    "completion_tokens": 10,
+    "total_tokens": 1010,
+    "cache_read_tokens": 800,
+    "cache_write_tokens": 0,
+    "accounting": "additive",
+    "source": "provider",
+    "cost_status": {"type": "unpriced", "reason": "not_reported"}
+  },
+  {
+    "prompt_tokens": 1000,
+    "completion_tokens": 10,
+    "total_tokens": 1010,
+    "cache_read_tokens": 800,
+    "cost": 0.00042,
+    "accounting": "inclusive",
+    "source": "provider",
+    "cost_status": {"type": "available"}
+  },
+  {
+    "prompt_tokens": 0,
+    "completion_tokens": 3,
+    "total_tokens": 3,
+    "accounting": "inclusive",
+    "source": "estimated",
+    "cost_status": {"type": "not_metered"}
+  }
+]

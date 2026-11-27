@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::Usage;
+use crate::types::{CostStatus, UnpricedReason, Usage};
 
 /// Prices in US dollars per million tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -253,16 +253,40 @@ impl ModelInfo {
         let p = self.pricing.as_ref()?;
         let read = usage.cache_read_tokens.unwrap_or(0);
         let write = usage.cache_write_tokens.unwrap_or(0);
-        let plain = usage
-            .prompt_tokens
-            .saturating_sub(read)
-            .saturating_sub(write);
+        let plain = usage.uncached_input();
 
         let total = f64::from(plain) * p.input
             + f64::from(read) * p.cache_read.unwrap_or(p.input)
             + f64::from(write) * p.cache_write.unwrap_or(p.input)
             + f64::from(usage.completion_tokens) * p.output;
         Some(total / 1_000_000.0)
+    }
+
+    /// The [`CostStatus`] of [`ModelInfo::estimate_cost`] for this model.
+    ///
+    /// [`CostStatus::Available`] when the model has a price, otherwise
+    /// [`UnpricedReason::NoPricing`]: an unpriced model is "unknown", never
+    /// "free", so a caller summing estimates can say how much it is missing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::{CostStatus, ModelInfo, UnpricedReason, Usage};
+    ///
+    /// let info = ModelInfo::new("p", "unpriced-model");
+    /// assert_eq!(
+    ///     info.estimate_cost_status(&Usage::from_tokens(10, 5)),
+    ///     CostStatus::Unpriced { reason: UnpricedReason::NoPricing }
+    /// );
+    /// ```
+    pub fn estimate_cost_status(&self, _usage: &Usage) -> CostStatus {
+        if self.pricing.is_some() {
+            CostStatus::Available
+        } else {
+            CostStatus::Unpriced {
+                reason: UnpricedReason::NoPricing,
+            }
+        }
     }
 }
 
@@ -349,6 +373,21 @@ mod tests {
         assert!(ModelInfo::new("p", "m")
             .estimate_cost(&Usage::from_tokens(1, 1))
             .is_none());
+    }
+
+    #[test]
+    fn a_model_with_no_price_is_unpriced_not_free() {
+        let info = ModelInfo::new("p", "m");
+        let usage = Usage::from_tokens(1_000, 1_000);
+        assert_eq!(info.estimate_cost(&usage), None);
+        assert_eq!(
+            info.estimate_cost_status(&usage),
+            CostStatus::Unpriced {
+                reason: UnpricedReason::NoPricing
+            }
+        );
+        let priced = info.with_pricing(Pricing::new(1.0, 1.0));
+        assert_eq!(priced.estimate_cost_status(&usage), CostStatus::Available);
     }
 
     #[test]

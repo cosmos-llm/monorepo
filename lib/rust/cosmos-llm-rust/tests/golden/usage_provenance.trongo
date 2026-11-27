@@ -1,0 +1,30 @@
+[
+  {
+    :accounting "additive"
+    :cache_read_tokens 800
+    :cache_write_tokens 0
+    :completion_tokens 10
+    :cost_status {:reason "not_reported" :type "unpriced"}
+    :prompt_tokens 1000
+    :source "provider"
+    :total_tokens 1010
+  }
+  {
+    :accounting "inclusive"
+    :cache_read_tokens 800
+    :completion_tokens 10
+    :cost 0.00042
+    :cost_status {:type "available"}
+    :prompt_tokens 1000
+    :source "provider"
+    :total_tokens 1010
+  }
+  {
+    :accounting "inclusive"
+    :completion_tokens 3
+    :cost_status {:type "not_metered"}
+    :prompt_tokens 0
+    :source "estimated"
+    :total_tokens 3
+  }
+]

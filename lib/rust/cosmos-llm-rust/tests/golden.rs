@@ -11,7 +11,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use cosmos_llm::{
-    from_trongo, to_trongo, CompletionRequest, Message, ModelInfo, Reasoning, StreamChunk,
+    from_trongo, to_trongo, CompletionRequest, Message, ModelInfo, Reasoning, StreamChunk, Usage,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -84,6 +84,11 @@ fn reasoning_effort_and_budget() {
 #[test]
 fn model_info() {
     check::<ModelInfo>("model_info");
+}
+
+#[test]
+fn usage_with_provenance() {
+    check::<Vec<Usage>>("usage_provenance");
 }
 
 #[test]

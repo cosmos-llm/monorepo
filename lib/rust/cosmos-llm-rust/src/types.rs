@@ -739,11 +739,132 @@ impl CompletionRequest {
     }
 }
 
+/// How a provider counted cached tokens in its native input figure.
+///
+/// This records what the provider *reported*, not what
+/// [`Usage::prompt_tokens`] means: `prompt_tokens` is always normalized to
+/// include cached input, whatever the provider sent. The mode is kept so the
+/// provider's own figure can be recovered ([`Usage::native_input_tokens`]) and
+/// so a reader of a stored record can see that the normalization happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum InputAccounting {
+    /// The native input count already includes cache reads and writes
+    /// (OpenAI's `prompt_tokens`, and OpenRouter, which follows it).
+    Inclusive,
+    /// The native input count excludes them, and cache counts are added on
+    /// top (Anthropic's `input_tokens`).
+    Additive,
+}
+
+/// Where a usage record's numbers came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UsageSource {
+    /// Read from the provider's usage block.
+    Provider,
+    /// Guessed locally, e.g. by counting characters (the mock provider).
+    Estimated,
+    /// Computed from other records, e.g. a sum over requests.
+    Derived,
+}
+
+/// Why a usage record carries no cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UnpricedReason {
+    /// The provider bills this call but did not report what it charged.
+    NotReported,
+    /// No price is known for the model, so no estimate could be made.
+    NoPricing,
+    /// Some of the calls summed into this record were priced and some were
+    /// not, so any figure is a floor rather than a total.
+    Partial,
+}
+
+/// Whether a cost figure exists, and if not, why not.
+///
+/// Sits next to [`Usage::cost`] rather than replacing it: `cost` is still the
+/// number, and this says how to read its absence. `None` and `0.0` must never
+/// be confused, and `None` alone cannot tell "free" from "nobody said".
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm::{CostStatus, UnpricedReason};
+///
+/// let s = CostStatus::Unpriced { reason: UnpricedReason::NoPricing };
+/// assert_eq!(
+///     serde_json::to_value(s).unwrap(),
+///     serde_json::json!({"type": "unpriced", "reason": "no_pricing"})
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CostStatus {
+    /// A cost figure is present.
+    Available,
+    /// The call cost money, but there is no figure for it.
+    Unpriced {
+        /// Why there is no figure.
+        reason: UnpricedReason,
+    },
+    /// Nothing was billed: a local model or a mock.
+    NotMetered,
+}
+
+impl CostStatus {
+    /// Combines the status of two records being summed.
+    ///
+    /// Available with available stays available, and not-metered calls add
+    /// nothing, so they never spoil a priced total. A priced call summed with
+    /// an unpriced one is [`UnpricedReason::Partial`]; two unpriced calls keep
+    /// the first one's reason.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::{CostStatus, UnpricedReason};
+    ///
+    /// let unpriced = CostStatus::Unpriced { reason: UnpricedReason::NotReported };
+    /// assert_eq!(
+    ///     CostStatus::Available.merge(unpriced),
+    ///     CostStatus::Unpriced { reason: UnpricedReason::Partial }
+    /// );
+    /// assert_eq!(CostStatus::Available.merge(CostStatus::NotMetered), CostStatus::Available);
+    /// ```
+    #[must_use]
+    pub fn merge(self, other: CostStatus) -> CostStatus {
+        use CostStatus::{Available, NotMetered, Unpriced};
+        match (self, other) {
+            (NotMetered, x) | (x, NotMetered) => x,
+            (Available, Available) => Available,
+            (Available, Unpriced { .. }) | (Unpriced { .. }, Available) => Unpriced {
+                reason: UnpricedReason::Partial,
+            },
+            (Unpriced { reason }, Unpriced { .. }) => Unpriced { reason },
+        }
+    }
+}
+
 /// Token usage reported by the provider.
 ///
 /// Every field is `#[serde(default)]`: providers disagree about which counts
 /// they return, and a missing count should read as zero rather than fail the
-/// whole response.
+/// whole response. The provenance fields (`accounting`, `source`,
+/// `cost_status`) are `None` on records written before they existed and on
+/// records built by hand; the providers in this crate set all three.
+///
+/// # Accounting
+///
+/// [`Usage::prompt_tokens`] always includes cached input, for every provider.
+/// [`Usage::accounting`] only records how the provider's *native* figure was
+/// shaped before that normalization, so [`Usage::uncached_input`] is the same
+/// computation in both modes and gives the same answer for the same prompt.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Usage {
@@ -788,9 +909,92 @@ pub struct Usage {
     /// across providers is only counting the ones that told it anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<f64>,
+    /// How the provider's native input figure treated cached tokens.
+    /// `prompt_tokens` is normalized either way; see the type docs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accounting: Option<InputAccounting>,
+    /// Where these numbers came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<UsageSource>,
+    /// How to read [`Usage::cost`]: present, missing for a reason, or not
+    /// metered at all. See [`Usage::effective_cost_status`] for a value that
+    /// is never `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_status: Option<CostStatus>,
 }
 
 impl Usage {
+    /// Input tokens billed at the plain input rate: `prompt_tokens` minus
+    /// cache reads and cache writes.
+    ///
+    /// Because `prompt_tokens` is normalized to include cached input, this is
+    /// the same for an OpenAI-shaped (inclusive) and an Anthropic-shaped
+    /// (additive) report of the same prompt. For Anthropic it equals the
+    /// native `input_tokens`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::Usage;
+    /// let usage = Usage::from_tokens(100, 5).with_cache(80, 10);
+    /// assert_eq!(usage.uncached_input(), 10);
+    /// ```
+    pub fn uncached_input(&self) -> u32 {
+        self.prompt_tokens
+            .saturating_sub(self.cache_read_tokens.unwrap_or(0))
+            .saturating_sub(self.cache_write_tokens.unwrap_or(0))
+    }
+
+    /// The input figure as the provider reported it, before normalization.
+    ///
+    /// [`InputAccounting::Additive`] gives [`Usage::uncached_input`];
+    /// inclusive or unknown accounting gives `prompt_tokens`.
+    pub fn native_input_tokens(&self) -> u32 {
+        match self.accounting {
+            Some(InputAccounting::Additive) => self.uncached_input(),
+            _ => self.prompt_tokens,
+        }
+    }
+
+    /// [`Usage::cost_status`], or what can be inferred when it was not
+    /// recorded: [`CostStatus::Available`] with a cost, otherwise
+    /// [`UnpricedReason::NotReported`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm::{CostStatus, Usage};
+    /// assert_eq!(
+    ///     Usage::from_tokens(1, 1).with_cost(0.1).effective_cost_status(),
+    ///     CostStatus::Available
+    /// );
+    /// ```
+    pub fn effective_cost_status(&self) -> CostStatus {
+        self.cost_status.unwrap_or(if self.cost.is_some() {
+            CostStatus::Available
+        } else {
+            CostStatus::Unpriced {
+                reason: UnpricedReason::NotReported,
+            }
+        })
+    }
+
+    /// Records how the provider counted cached input and where the numbers
+    /// came from, returning `self`.
+    #[must_use]
+    pub fn with_provenance(mut self, accounting: InputAccounting, source: UsageSource) -> Self {
+        self.accounting = Some(accounting);
+        self.source = Some(source);
+        self
+    }
+
+    /// Records the cost status, returning `self`.
+    #[must_use]
+    pub fn with_cost_status(mut self, status: CostStatus) -> Self {
+        self.cost_status = Some(status);
+        self
+    }
+
     /// Creates a usage record from token counts, with no cost attached.
     ///
     /// # Examples
@@ -824,6 +1028,7 @@ impl Usage {
     #[must_use]
     pub fn with_cost(mut self, cost: f64) -> Self {
         self.cost = Some(cost);
+        self.cost_status = Some(CostStatus::Available);
         self
     }
 
@@ -1910,6 +2115,74 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(usage.cost, Some(0.0012));
+    }
+
+    #[test]
+    fn usage_without_provenance_still_loads() {
+        // Records written before `accounting`/`source`/`cost_status` existed.
+        let usage: Usage = serde_json::from_value(serde_json::json!({
+            "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15
+        }))
+        .unwrap();
+        assert_eq!(usage.accounting, None);
+        assert_eq!(usage.source, None);
+        assert_eq!(usage.cost_status, None);
+        assert_eq!(
+            usage.effective_cost_status(),
+            CostStatus::Unpriced {
+                reason: UnpricedReason::NotReported
+            }
+        );
+    }
+
+    #[test]
+    fn usage_provenance_round_trips() {
+        let usage = Usage::from_tokens(100, 5)
+            .with_cache(80, 0)
+            .with_provenance(InputAccounting::Additive, UsageSource::Provider)
+            .with_cost_status(CostStatus::Unpriced {
+                reason: UnpricedReason::NoPricing,
+            });
+        let json = serde_json::to_value(&usage).unwrap();
+        assert_eq!(json["accounting"], "additive");
+        assert_eq!(json["source"], "provider");
+        assert_eq!(
+            json["cost_status"],
+            serde_json::json!({"type": "unpriced", "reason": "no_pricing"})
+        );
+        assert_eq!(serde_json::from_value::<Usage>(json).unwrap(), usage);
+    }
+
+    #[test]
+    fn native_input_undoes_the_normalization() {
+        let additive = Usage::from_tokens(100, 0)
+            .with_cache(80, 10)
+            .with_provenance(InputAccounting::Additive, UsageSource::Provider);
+        assert_eq!(additive.native_input_tokens(), 10);
+        let inclusive = Usage::from_tokens(100, 0)
+            .with_cache(80, 10)
+            .with_provenance(InputAccounting::Inclusive, UsageSource::Provider);
+        assert_eq!(inclusive.native_input_tokens(), 100);
+        assert_eq!(additive.uncached_input(), inclusive.uncached_input());
+    }
+
+    #[test]
+    fn cost_status_merge_table() {
+        use CostStatus::*;
+        let nr = Unpriced {
+            reason: UnpricedReason::NotReported,
+        };
+        let np = Unpriced {
+            reason: UnpricedReason::NoPricing,
+        };
+        let partial = Unpriced {
+            reason: UnpricedReason::Partial,
+        };
+        assert_eq!(Available.merge(Available), Available);
+        assert_eq!(NotMetered.merge(NotMetered), NotMetered);
+        assert_eq!(NotMetered.merge(nr), nr);
+        assert_eq!(nr.merge(Available), partial);
+        assert_eq!(np.merge(nr), np);
     }
 
     #[test]

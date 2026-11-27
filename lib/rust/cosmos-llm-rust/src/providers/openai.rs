@@ -13,8 +13,8 @@ use crate::providers::{
 };
 use crate::reasoning::ThinkingDelta;
 use crate::types::{
-    Choice, CompletionRequest, CompletionResponse, Message, StreamChunk, ToolCall, ToolCallDelta,
-    Usage,
+    Choice, CompletionRequest, CompletionResponse, InputAccounting, Message, StreamChunk, ToolCall,
+    ToolCallDelta, Usage, UsageSource,
 };
 
 /// How a message is lowered for an OpenAI-shaped endpoint.
@@ -57,6 +57,9 @@ pub(crate) fn usage_from_openai(usage: &Value) -> Usage {
     // The dollar figure the account was actually charged, present only when
     // the request asked for it (OpenRouter). Absent is not zero.
     out.cost = usage["cost"].as_f64();
+    out.accounting = Some(InputAccounting::Inclusive);
+    out.source = Some(UsageSource::Provider);
+    out.cost_status = Some(out.effective_cost_status());
     out
 }
 

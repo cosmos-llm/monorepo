@@ -644,6 +644,8 @@ mod tests {
             .usage
             .unwrap();
         assert_eq!(usage.cost, Some(0.00042));
+        assert_eq!(usage.cost_status, Some(crate::CostStatus::Available));
+        assert_eq!(usage.accounting, Some(crate::InputAccounting::Inclusive));
     }
 
     #[test]

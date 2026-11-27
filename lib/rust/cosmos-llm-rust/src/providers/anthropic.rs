@@ -13,8 +13,8 @@ use crate::providers::{
 };
 use crate::reasoning::ThinkingDelta;
 use crate::types::{
-    Choice, CompletionRequest, CompletionResponse, Message, StreamChunk, ToolCall, ToolCallDelta,
-    Usage,
+    Choice, CompletionRequest, CompletionResponse, CostStatus, InputAccounting, Message,
+    StreamChunk, ToolCall, ToolCallDelta, UnpricedReason, Usage, UsageSource,
 };
 
 /// Default API root, used unless overridden by
@@ -502,7 +502,11 @@ impl AnthropicProvider {
             .unwrap_or(0)
             .saturating_add(read.unwrap_or(0))
             .saturating_add(write.unwrap_or(0));
-        let mut out = Usage::from_tokens(prompt, 0);
+        let mut out = Usage::from_tokens(prompt, 0)
+            .with_provenance(InputAccounting::Additive, UsageSource::Provider)
+            .with_cost_status(CostStatus::Unpriced {
+                reason: UnpricedReason::NotReported,
+            });
         out.cache_read_tokens = read;
         out.cache_write_tokens = write;
         out
@@ -673,7 +677,10 @@ fn parse_anthropic_event(
         "message_delta" => {
             let output_tokens = value["usage"]["output_tokens"].as_u64().map(|n| n as u32);
             let usage = output_tokens.map(|completion_tokens| {
-                let mut usage = state.start_usage.clone().unwrap_or_default();
+                let mut usage = state
+                    .start_usage
+                    .clone()
+                    .unwrap_or_else(|| AnthropicProvider::usage_at_start(&Value::Null));
                 usage.completion_tokens = completion_tokens;
                 usage.total_tokens = usage.prompt_tokens.saturating_add(completion_tokens);
                 usage
@@ -1536,5 +1543,44 @@ mod block_tests {
         assert_eq!(usage.prompt_tokens, 10);
         assert_eq!(usage.cache_read_tokens, Some(6));
         assert_eq!(usage.total_tokens, 12);
+        assert_eq!(usage.accounting, Some(InputAccounting::Additive));
+        assert_eq!(usage.source, Some(UsageSource::Provider));
+    }
+
+    /// One prompt of 1,000 tokens, 800 of them read from the cache, reported
+    /// the way each provider reports it.
+    #[test]
+    fn the_same_cached_prompt_has_the_same_uncached_input_everywhere() {
+        let anthropic = AnthropicProvider::map_response(json!({
+            "content": [{ "type": "text", "text": "x" }],
+            "usage": {
+                "input_tokens": 200,
+                "cache_read_input_tokens": 800,
+                "cache_creation_input_tokens": 0,
+                "output_tokens": 10
+            }
+        }))
+        .unwrap()
+        .usage
+        .unwrap();
+        let openai = crate::providers::openai::usage_from_openai(&json!({
+            "prompt_tokens": 1000, "completion_tokens": 10, "total_tokens": 1010,
+            "prompt_tokens_details": { "cached_tokens": 800 }
+        }));
+
+        assert_eq!(anthropic.accounting, Some(InputAccounting::Additive));
+        assert_eq!(openai.accounting, Some(InputAccounting::Inclusive));
+        assert_eq!(anthropic.uncached_input(), 200);
+        assert_eq!(openai.uncached_input(), anthropic.uncached_input());
+        assert_eq!(openai.prompt_tokens, anthropic.prompt_tokens);
+        // Each provider's own figure is still recoverable.
+        assert_eq!(anthropic.native_input_tokens(), 200);
+        assert_eq!(openai.native_input_tokens(), 1000);
+        // Neither reports a charge.
+        let unreported = CostStatus::Unpriced {
+            reason: UnpricedReason::NotReported,
+        };
+        assert_eq!(anthropic.cost_status, Some(unreported));
+        assert_eq!(openai.cost_status, Some(unreported));
     }
 }
