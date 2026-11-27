@@ -111,6 +111,10 @@ module Cosmos
           message
         end
 
+        # Scripted replies are whatever the script says, so a schema can
+        # always be asked for.
+        def structured_output?(_model = nil) = true
+
         # @return [Array<String>]
         def models = [Llm::Scripted::MODEL]
 

@@ -224,6 +224,28 @@ module Cosmos
     #   end
     class InvalidResponseError < Error; end
 
+    # Error raised by {Message#parsed} when a reply's text is not the JSON it
+    # was asked for. {#raw} is the text, so it can be logged or shown to the
+    # model in a correction turn.
+    #
+    # @example
+    #   begin
+    #     reply.parsed
+    #   rescue Cosmos::Llm::ParseError => e
+    #     e.raw # => "Sure! Here is the JSON: ..."
+    #   end
+    class ParseError < InvalidResponseError
+      # @return [String] the text that did not parse
+      attr_reader :raw
+
+      # @param message [String]
+      # @param raw [String]
+      def initialize(message, raw:)
+        @raw = raw
+        super(message)
+      end
+    end
+
     # Error raised when there is a network connectivity problem.
     #
     # This occurs when the request cannot reach the LLM provider due to

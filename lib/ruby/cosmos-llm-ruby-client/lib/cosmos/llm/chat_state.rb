@@ -5,6 +5,7 @@ require 'securerandom'
 require 'cosmos/llm/message'
 require 'cosmos/llm/usage'
 require 'cosmos/llm/tool_schema'
+require 'cosmos/llm/response_schema'
 
 module Cosmos
   module Llm
@@ -15,14 +16,18 @@ module Cosmos
     #   message and is not part of {ChatState#messages}, so it can be swapped
     #   between turns (the Rust thread keeps it on the loop, not the history).
     # - +params+: provider fields sent verbatim (+CompletionRequest#extra+).
+    # - +schema+: a {ResponseSchema} the replies must match, sent as
+    #   +response_format+. A +response_format+ in +params+ wins over it.
     #
     # @example
     #   Cosmos::Llm::ChatSettings.new(temperature: 0.2).to_h # => { 'temperature' => 0.2 }
-    ChatSettings = Data.define(:instructions, :temperature, :max_tokens, :top_p, :stop, :tool_choice, :params) do
+    ChatSettings = Data.define(:instructions, :temperature, :max_tokens, :top_p, :stop, :tool_choice, :params,
+                               :schema) do
       def initialize(instructions: nil, temperature: nil, max_tokens: nil, top_p: nil, stop: nil, # rubocop:disable Metrics/ParameterLists
-                     tool_choice: nil, params: {})
+                     tool_choice: nil, params: {}, schema: nil)
         super(instructions: instructions, temperature: temperature, max_tokens: max_tokens, top_p: top_p,
-              stop: stop, tool_choice: tool_choice, params: JSON.parse(JSON.generate(params || {})).freeze)
+              stop: stop, tool_choice: tool_choice, params: JSON.parse(JSON.generate(params || {})).freeze,
+              schema: schema && (schema.is_a?(ResponseSchema) ? schema : ResponseSchema.from_h(schema)))
       end
 
       # @param hash [Hash, nil] string or symbol keys
@@ -36,6 +41,7 @@ module Cosmos
       def to_h
         hash = members.to_h { |m| [m.to_s, public_send(m)] }
         hash.delete('params') if params.empty?
+        hash['schema'] = schema&.to_h
         JSON.parse(JSON.generate(hash.compact))
       end
 
@@ -44,7 +50,8 @@ module Cosmos
       # @return [Hash]
       def request_fields
         { temperature: temperature, max_tokens: max_tokens, top_p: top_p, stop: stop,
-          tool_choice: tool_choice }.compact.merge(params.transform_keys(&:to_sym))
+          tool_choice: tool_choice, response_format: schema&.to_response_format }
+          .compact.merge(params.transform_keys(&:to_sym))
       end
     end
 

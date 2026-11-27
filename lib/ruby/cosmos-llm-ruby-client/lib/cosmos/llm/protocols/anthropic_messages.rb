@@ -23,6 +23,11 @@ module Cosmos
       # Legacy hash messages pass through as they are, apart from a leading
       # system hash, which is hoisted. +max_tokens+ defaults to 1024, since
       # the API requires it.
+      #
+      # A +json_schema+ +response_format+ ({CompletionRequest#schema}) becomes
+      # +output_config.format+, Anthropic's native structured output; the
+      # reply's text is then the JSON. Other +response_format+ types raise
+      # {UnsupportedParameterError}.
       class AnthropicMessages < Protocol
         PROVIDER = 'anthropic'
         DEFAULT_MAX_TOKENS = 1024
@@ -32,18 +37,30 @@ module Cosmos
 
         # --- instance seams ------------------------------------------------
 
+        # Only +json_schema+: Messages has no schema-free JSON mode.
+        def accepts_response_format?(format) = format['type'] == 'json_schema'
+
         # @return [Hash]
         def render_chat(request, stream: false, **)
-          options = request.to_options
+          options = request.to_options.except('response_format')
           options['max_tokens'] ||= DEFAULT_MAX_TOKENS
           options['stream'] = true if stream
-          messages = options['messages']
-          if request.ir_messages?
-            rendered = self.class.render(messages, model: options['model'], system: options['system'])
-            return options.except('system').merge(rendered)
-          end
+          body = request.ir_messages? ? ir_body(options) : legacy_body(options, options['messages'])
+          self.class.with_output_format(body, request.schema)
+        end
 
-          legacy_body(options, messages)
+        # Adds +output_config.format+ for +schema+, keeping any other
+        # +output_config+ fields (+effort+) passed through +extra+.
+        #
+        # @param body [Hash]
+        # @param schema [ResponseSchema, nil]
+        # @return [Hash] +body+
+        def self.with_output_format(body, schema)
+          return body unless schema
+
+          config = body['output_config'].is_a?(Hash) ? body['output_config'] : {}
+          body['output_config'] = config.merge('format' => { 'type' => 'json_schema', 'schema' => schema.schema })
+          body
         end
 
         def chat_path(_model, **) = '/v1/messages'
@@ -132,6 +149,13 @@ module Cosmos
           usage = event['usage'] && self.class.usage((state[:start_usage] || {}).merge(event['usage']))
           StreamChunk.new(finish_reason: event.dig('delta', 'stop_reason'), usage: usage)
         end
+
+        # The body for {Message} values, lowered by {.render}.
+        def ir_body(options)
+          rendered = self.class.render(options['messages'], model: options['model'], system: options['system'])
+          options.except('system').merge(rendered)
+        end
+        private :ir_body
 
         # The body for legacy message hashes, which pass through as they are
         # apart from a leading system hash.

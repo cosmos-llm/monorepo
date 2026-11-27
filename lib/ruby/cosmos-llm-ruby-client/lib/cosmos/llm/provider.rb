@@ -201,6 +201,17 @@ module Cosmos
         raise NotImplementedError, "#{self.class.name.split('::').last} does not support #{operation}"
       end
 
+      # Whether the protocol for +model+ can ask for output matching a
+      # schema. See {Protocol#structured_output?}.
+      #
+      # @param model [String, nil]
+      # @return [Boolean]
+      def structured_output?(model = nil)
+        protocol_for(model, operation: :chat).structured_output?
+      rescue NotImplementedError
+        false
+      end
+
       # @return [HttpClient] the connection to {#base_url}
       def conn = connection(@base_url)
 

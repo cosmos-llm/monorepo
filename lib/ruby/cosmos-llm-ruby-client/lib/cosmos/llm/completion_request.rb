@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/message'
+require 'cosmos/llm/response_schema'
 
 module Cosmos
   module Llm
@@ -17,6 +18,10 @@ module Cosmos
     # - +extra+: top-level fields written into the request body as they are
     #   (OpenRouter's +provider+ block, +response_format+, ...). A key that
     #   collides with a field the protocol builds wins.
+    # - Structured output is +extra['response_format']+, in the OpenAI shape,
+    #   as the Rust client carries it: {#with_schema} sets it, {#schema} reads
+    #   it, and every protocol lowers it to its own field or raises
+    #   {UnsupportedParameterError} ({Protocol#check_options!}).
     # - +reasoning+ and +cache_tools+ are carried, but no protocol lowers them
     #   yet (-1060, -1061); a protocol raises {UnsupportedParameterError}
     #   rather than drop them.
@@ -81,6 +86,29 @@ module Cosmos
 
       # @return [String] {#to_h} as JSON
       def to_json(*args) = to_h.to_json(*args)
+
+      # The +response_format+ the request asks for, string keys, if any.
+      #
+      # @return [Hash, nil]
+      def response_format
+        format = extra['response_format']
+        format.is_a?(Hash) ? ResponseSchema.json(format) : format
+      end
+
+      # @return [ResponseSchema, nil] the schema the output must match, read
+      #   from {#response_format}
+      def schema = ResponseSchema.from_response_format(response_format)
+
+      # A copy that asks for output matching +schema+, or with no
+      # +response_format+ when +schema+ is nil.
+      #
+      # @param schema [Object] anything {ResponseSchema.coerce} takes
+      # @return [CompletionRequest]
+      def with_schema(schema, **options)
+        rs = ResponseSchema.coerce(schema, **options)
+        rest = extra.except('response_format')
+        with(extra: rs ? rest.merge('response_format' => rs.to_response_format) : rest)
+      end
 
       # @return [Boolean] whether +messages+ holds any {Message} values
       def ir_messages? = messages.any?(Message)

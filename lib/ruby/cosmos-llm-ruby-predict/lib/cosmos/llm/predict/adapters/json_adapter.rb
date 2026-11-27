@@ -11,9 +11,15 @@ module Cosmos
         # Asks for a single JSON object holding every output field.
         #
         # This is the tighter contract of the two adapters: one object, keys
-        # matching field names, values already in the right JSON type. Where a
-        # provider supports native structured output, {#request_params} hands it
-        # the signature's schema so the format is enforced rather than requested.
+        # matching field names, values already in the right JSON type. Built
+        # with +native_structured_output: true+, {#request_params} also hands
+        # the signature's schema to the provider as +response_format+, so the
+        # format is enforced rather than only requested. The client lowers it
+        # to the provider's own structured output (OpenAI +response_format+,
+        # Anthropic +output_config.format+, Gemini +responseSchema+). When the
+        # client says its provider has none (+client.structured_output?+ is
+        # false), the schema is left out and the call falls back to the format
+        # instructions in the prompt and the parse-and-retry loop.
         #
         # Models often wrap JSON in prose or a fenced code block anyway, so
         # extraction tolerates both.
@@ -26,9 +32,9 @@ module Cosmos
           # Builds a JSON adapter.
           #
           # @param native_structured_output [Boolean] whether to send the
-          #   signature's JSON schema as a +response_format+ request parameter.
-          #   Providers that ignore the parameter still work, since the format is
-          #   also described in the prompt.
+          #   signature's JSON schema as a +response_format+ request parameter
+          #   where the provider supports structured output. The format is
+          #   described in the prompt either way.
           # @param schema_name [String] name given to the schema in the request
           def initialize(native_structured_output: false, schema_name: 'signature_output')
             @native_structured_output = native_structured_output
@@ -40,20 +46,23 @@ module Cosmos
             @native_structured_output
           end
 
-          # (see Base#request_params)
-          def request_params(signature)
-            return {} unless @native_structured_output
+          # The +response_format+ for the signature's outputs, when native
+          # structured output is on and +client+ does not rule it out.
+          #
+          # +strict+ is set only when every output field is required: OpenAI's
+          # strict mode rejects a schema with optional properties.
+          #
+          # @param signature [Class] the signature being satisfied
+          # @param client [Object, nil] the client the request goes to; one
+          #   whose +structured_output?+ is false gets no schema
+          # @return [Hash] parameters merged into the completion request
+          def request_params(signature, client: nil)
+            return {} unless @native_structured_output && native_supported?(client)
 
-            {
-              response_format: {
-                type: 'json_schema',
-                json_schema: {
-                  name: @schema_name,
-                  strict: true,
-                  schema: signature.output_json_schema
-                }
-              }
-            }
+            schema = signature.output_json_schema
+            strict = schema['properties'].keys.sort == schema['required'].sort
+            { response_format: { type: 'json_schema',
+                                 json_schema: { name: @schema_name, strict: strict, schema: schema } } }
           end
 
           # (see Base#format_instructions)
@@ -108,6 +117,13 @@ module Cosmos
           end
 
           private
+
+          # @param client [Object, nil]
+          # @return [Boolean] false only when the client says it has no
+          #   structured output; a client that does not say is trusted
+          def native_supported?(client)
+            !client.respond_to?(:structured_output?) || client.structured_output?
+          end
 
           # @param completion [String] the raw model output
           # @return [Hash, nil] the parsed object, or nil if none was found

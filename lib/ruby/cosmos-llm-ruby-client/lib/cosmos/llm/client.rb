@@ -11,6 +11,7 @@ require 'zeitwerk'
 require 'cosmos/llm/protocols/chat_completions'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/egress'
+require 'cosmos/llm/response_schema'
 
 module Cosmos
   module Llm
@@ -448,6 +449,34 @@ module Cosmos
         self
       end
 
+      # Asks for output matching a JSON Schema on the next request (fluent
+      # interface). It is sent as +response_format+, which each protocol
+      # lowers to its native structured output; one that has none raises
+      # {UnsupportedParameterError}. Read the reply with {Message#parsed}
+      # ({#reply}) or +JSON.parse(response.text)+.
+      #
+      # @param schema [Hash, #output_json_schema, #to_json_schema, ResponseSchema, nil]
+      #   see {ResponseSchema.coerce}; nil clears a pending schema
+      # @param name [String, nil]
+      # @param strict [Boolean, nil]
+      # @return [Client] Returns self for method chaining
+      # @example
+      #   client.with_schema(Summarize).reply(messages: [Cosmos::Llm::Message.user(text)]).parsed
+      def with_schema(schema, name: nil, strict: nil)
+        @next_schema = ResponseSchema.coerce(schema, name: name, strict: strict)
+        self
+      end
+
+      # Whether the provider's wire format can ask for output matching a
+      # schema ({Protocol#structured_output?}). It does not say whether
+      # +model+ honours it; that needs the model registry (-1051).
+      #
+      # @param model [String, nil] defaults to the client's model
+      # @return [Boolean]
+      def structured_output?(model = @model)
+        @provider.respond_to?(:structured_output?) ? @provider.structured_output?(model) : false
+      end
+
       # Sets the OpenRouter provider-routing preference for the next request
       #
       # Only OpenRouter reads this; sending it to another provider is harmless
@@ -550,6 +579,7 @@ module Cosmos
         params[:top_p] = @next_top_p if @next_top_p
         params[:stop] = @next_stop if @next_stop
         params[:provider] = provider_routing_hash if @next_provider_routing
+        params[:response_format] = @next_schema.to_response_format if @next_schema
 
         # Handle system message. With Message values it becomes a leading
         # system message, which every provider can lower.
@@ -568,6 +598,7 @@ module Cosmos
         @next_top_p = nil
         @next_stop = nil
         @next_provider_routing = nil
+        @next_schema = nil
 
         lower_messages(params)
       end

@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+- Added structured output. `Chat#with_schema` and `Client#with_schema` take a JSON Schema
+  hash, a `Cosmos::Llm::Signature` or anything with `to_json_schema` (`nil` removes it), and
+  `Message#parsed` reads the reply as JSON, raising the new `Cosmos::Llm::ParseError`
+  (with `raw`) when it is not. The schema is a `Cosmos::Llm::ResponseSchema` and travels in
+  `CompletionRequest#extra` as an OpenAI-shaped `response_format`, as in the Rust client
+  (`CompletionRequest#schema` / `#with_schema`). Chat completions sends it as it is,
+  Anthropic as `output_config.format`, Gemini as `responseMimeType` + `responseSchema`.
+  `Client#structured_output?` and `Protocol#structured_output?` say whether the wire format
+  has it. A `Chat`'s schema is saved in `to_h` (`settings.schema`).
+- Changed: a `response_format` a protocol cannot lower now raises
+  `UnsupportedParameterError` instead of being dropped or sent as it is. Gemini used to
+  drop it; Anthropic, Cohere and Hugging Face used to send it unchanged. Anthropic accepts
+  only `json_schema`, Gemini `json_schema` and `json_object`; chat completions still sends
+  any `response_format` unchanged.
+- Gemini tool and response schemas turn a type list with `"null"` into one type plus
+  `nullable: true`, which Gemini requires.
+
 - Added the `:scripted` provider (`Cosmos::Llm::Providers::Scripted`) and
   `Cosmos::Llm::TestHelper` (`require 'cosmos/llm/test_helper'`): `stub_replies` scripts
   what the model replies, with `reply`, `tool_call`, `thinking`, `usage`, `error` and

@@ -24,7 +24,8 @@ module Cosmos
       # - Thinking is dropped: chat completions has nothing to replay it into.
       #
       # Legacy hash messages and every option the IR does not name are sent
-      # as they are.
+      # as they are. That includes +response_format+, which is already in this
+      # protocol's shape ({ResponseSchema#to_response_format}).
       class ChatCompletions < Protocol
         PROTOCOL = 'Chat completions'
         IMAGE_NOTE = '[image attached in the next message]'
@@ -41,6 +42,10 @@ module Cosmos
         end
 
         # --- instance seams ------------------------------------------------
+
+        # Any +response_format+ is sent as it is (+json_schema+,
+        # +json_object+, or a provider's own type).
+        def accepts_response_format?(_format) = true
 
         # @return [Hash]
         def render_chat(request, provider:, stream: false)
