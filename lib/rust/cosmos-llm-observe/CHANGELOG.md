@@ -4,6 +4,10 @@
 
 ### Added
 
+- `EventRedactor` has explicit arms for the human input events:
+  `InputRequested` redacts its prompt and masks the strings in its schema,
+  default and detail; `InputResolved` masks the answer values; `InputFailed`
+  masks a decline reason or validation message.
 - `export`: `TraceEvent` (stable `id`, `run_id`, `seq`, `kind`:
   `task_run | child_agent | model_call | tool`, `observation_id`,
   `event_type`, optional `timestamp_ms`, redacted `body`), and
