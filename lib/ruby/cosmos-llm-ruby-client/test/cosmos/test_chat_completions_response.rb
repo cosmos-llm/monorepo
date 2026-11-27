@@ -8,12 +8,16 @@ end
 class TestChatCompletionsResponse < Minitest::Test
   P = Cosmos::Llm::Providers
 
-  RESPONSE_CLASSES = [
-    P::OpenAI::OpenAIResponse, P::AzureOpenai::AzureOpenaiResponse, P::DeepSeek::DeepSeekResponse,
-    P::Fireworks::FireworksResponse, P::Groq::GroqResponse, P::Mistral::MistralResponse,
-    P::Opencode::OpencodeResponse, P::OpenRouter::OpenRouterResponse, P::Perplexity::PerplexityResponse,
-    P::Together::TogetherResponse, P::Xai::XaiResponse
-  ].freeze
+  # Keyed by the legacy constant name: most of these now name one shared
+  # class, so the class's own name would not tell the tests apart.
+  RESPONSE_CLASSES = {
+    'OpenAIResponse' => P::OpenAI::OpenAIResponse, 'AzureOpenaiResponse' => P::AzureOpenai::AzureOpenaiResponse,
+    'DeepSeekResponse' => P::DeepSeek::DeepSeekResponse, 'FireworksResponse' => P::Fireworks::FireworksResponse,
+    'GroqResponse' => P::Groq::GroqResponse, 'MistralResponse' => P::Mistral::MistralResponse,
+    'OpencodeResponse' => P::Opencode::OpencodeResponse, 'OpenRouterResponse' => P::OpenRouter::OpenRouterResponse,
+    'PerplexityResponse' => P::Perplexity::PerplexityResponse, 'TogetherResponse' => P::Together::TogetherResponse,
+    'XaiResponse' => P::Xai::XaiResponse
+  }.freeze
 
   TOOL_BODY = {
     'choices' => [{
@@ -29,9 +33,7 @@ class TestChatCompletionsResponse < Minitest::Test
 
   TEXT_BODY = { 'choices' => [{ 'finish_reason' => 'stop', 'message' => { 'content' => 'hi' } }] }.freeze
 
-  RESPONSE_CLASSES.each do |klass|
-    name = klass.name.split('::').last
-
+  RESPONSE_CLASSES.each do |name, klass|
     define_method("test_#{name}_reads_tool_calls_and_usage") do
       response = klass.new(TOOL_BODY)
 

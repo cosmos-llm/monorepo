@@ -160,6 +160,33 @@ Cosmos-LLM supports the following LLM providers:
 - **HuggingFace** - Open-source models via Hugging Face
 - **OpenCode** - Code-specialized models
 
+### Providers and protocols
+
+A provider (`Cosmos::Llm::Provider`) knows *where* a request goes: base URL,
+API key, headers. A protocol (`Cosmos::Llm::Protocol`) knows *how*: it
+renders a `Cosmos::Llm::CompletionRequest` to the wire body, names the
+endpoint, and parses the response. The gem ships `ChatCompletions` (OpenAI
+and the twelve providers compatible with it), `AnthropicMessages`, `Gemini`,
+`CohereChat` and `HuggingfaceInference` under `Cosmos::Llm::Protocols`.
+
+An OpenAI-compatible provider is a few declarations:
+
+```ruby
+class Acme < Cosmos::Llm::Provider
+  BASE_URL = 'https://api.acme.test/v1'
+
+  api_key_env 'ACME_API_KEY'
+  protocol :chat_completions, Cosmos::Llm::Protocols::ChatCompletions
+end
+
+Cosmos::Llm::Providers.register(:acme, Acme)
+Cosmos::Llm.new(:acme, model: 'acme-1').complete('Hello')
+```
+
+An option the protocol cannot carry raises
+`Cosmos::Llm::UnsupportedParameterError` before the request is sent (for
+now, `stop` and `tool_choice` on Gemini).
+
 ## Configuration
 
 ### Environment Variables

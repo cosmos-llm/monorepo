@@ -1,217 +1,26 @@
 # frozen_string_literal: true
 
-# This file implements the OpenCode Zen provider for accessing OpenCode Zen's language models through their API, providing completion, embedding, and streaming capabilities with authentication handling, error management, and response normalization.
-
-require 'cosmos/llm/http_client'
-require 'json'
-require 'cosmos/llm/errors'
-require 'cosmos/llm/providers/base'
-require 'cosmos/llm/providers/chat_completions_response'
-require 'cosmos/llm/providers/embedding_vectors'
+require 'cosmos/llm/provider'
+require 'cosmos/llm/protocols/chat_completions'
 
 module Cosmos
   module Llm
     module Providers
-      # OpenCode Zen provider for accessing OpenCode Zen's language models through their API.
-      # Provides completion, embedding, and streaming capabilities with authentication handling,
-      # error management, and response normalization.
-      class Opencode < Cosmos::Llm::Providers::Base
+      # OpenCode Zen, which speaks OpenAI chat completions.
+      #
+      # Chat, streaming, embeddings and the model list all go through
+      # {Protocols::ChatCompletions}. The key is read from the +opencode+
+      # configuration entry or +OPENCODE_API_KEY+.
+      #
+      # @example
+      #   provider = Cosmos::Llm::Providers::Opencode.new(api_key: 'your-api-key')
+      #   provider.completion(model: 'some-model', messages: [{ role: 'user', content: 'Hello' }]).text
+      class Opencode < Cosmos::Llm::Provider
         BASE_URL = 'https://opencode.ai/zen/v1'
 
-        def default_api_key
-          begin
-            Cosmos::Llm.configuration.opencode&.api_key
-          rescue NoMethodError
-            nil
-          end || ENV['OPENCODE_API_KEY']
-        end
-
-        attr_accessor :api_key
-
-        def initialize(api_key: nil)
-          super
-          @api_key = api_key || default_api_key
-          @conn = Cosmos::Llm::HttpClient.new(url: BASE_URL)
-        end
-
-        def completion(options)
-          response = @conn.post('chat/completions') do |req|
-            req.headers['Authorization'] = "Bearer #{@api_key}"
-            req.body = options
-          end
-
-          handle_response(response)
-        end
-
-        def embedding(model:, input:, **options)
-          response = @conn.post('embeddings') do |req|
-            req.headers['Authorization'] = "Bearer #{@api_key}"
-            req.body = { model: model, input: input, **options }
-          end
-
-          handle_response(response, OpencodeEmbeddingResponse)
-        end
-
-        def models
-          response = @conn.get('models') do |req|
-            req.headers['Authorization'] = "Bearer #{@api_key}"
-          end
-
-          handle_response(response).data.map { |model| model['id'] }
-        end
-
-        def self.stream?
-          true
-        end
-        def stream(options, &block)
-          options[:stream] = true
-          options['temperature'] = options['temperature'].to_f if options['temperature']
-
-          response = @conn.post_stream('chat/completions') do |stream|
-            stream.on_chunk { |chunk| block.call(OpencodeStreamResponse.new(chunk)) }
-            stream.headers['Authorization'] = "Bearer #{@api_key}"
-            stream.headers['Accept'] = 'text/event-stream'
-            stream.body = options
-          end
-
-          handle_response(response)
-        end
-
-        private
-
-        def handle_response(response, response_class = OpencodeResponse)
-          case response.status
-          when 200..299
-            response_class.new(response.body)
-          when 401
-            raise Cosmos::Llm::AuthenticationError, parse_error_message(response)
-          when 429
-            raise Cosmos::Llm::RateLimitError, parse_error_message(response)
-          when 400..499
-            raise Cosmos::Llm::InvalidRequestError, parse_error_message(response)
-          when 500..599
-            raise Cosmos::Llm::ServerError, parse_error_message(response)
-          else
-            raise Cosmos::Llm::APIError, "Unexpected response code: #{response.status}"
-          end
-        end
-
-        def parse_error_message(response)
-          body = begin
-            JSON.parse(response.body)
-          rescue StandardError
-            nil
-          end
-          message = body&.dig('error', 'message') || response.body
-          "#{response.status} Error: #{message}"
-        end
-
-        # Response class for OpenCode API completions
-        class OpencodeResponse
-          include ChatCompletionsResponse
-
-          attr_reader :raw_response
-
-          def initialize(response)
-            @raw_response = response
-          end
-
-          def choices
-            @raw_response['choices'].map { |choice| OpencodeChoice.new(choice) }
-          end
-
-          def data
-            @raw_response['data']
-          end
-
-          def to_s
-            choices.map(&:to_s).join(' ')
-          end
-        end
-
-        # Choice class for OpenCode API responses
-        class OpencodeChoice
-          attr_reader :message, :finish_reason
-
-          def initialize(choice)
-            @message = OpencodeMessage.new(choice['message'])
-            @finish_reason = choice['finish_reason']
-          end
-
-          def to_s
-            @message.to_s
-          end
-        end
-
-        # Message class for OpenCode API responses
-        class OpencodeMessage
-          attr_reader :role, :content
-
-          def initialize(message)
-            @role = message['role']
-            @content = message['content']
-          end
-
-          def to_s
-            @content
-          end
-        end
-
-        # Stream response class for OpenCode API
-        class OpencodeStreamResponse
-          attr_reader :choices
-
-          def initialize(parsed)
-            @choices = OpencodeStreamChoice.new(parsed['choices'])
-          end
-
-          def to_s
-            @choices.to_s
-          end
-        end
-
-        # Embedding response class for OpenCode API
-        class OpencodeEmbeddingResponse
-          attr_reader :embedding, :embeddings
-
-          def initialize(data)
-            @embeddings = EmbeddingVectors.from_data(data)
-            @embedding = @embeddings.first
-          end
-
-          def to_a
-            @embedding
-          end
-        end
-
-        # Stream choice class for OpenCode API
-        class OpencodeStreamChoice
-          attr_reader :delta, :finish_reason
-
-          def initialize(choice)
-            @choice = [choice].flatten.first
-            @delta = OpencodeStreamDelta.new(@choice['delta'])
-            @finish_reason = @choice['finish_reason']
-          end
-
-          def to_s
-            @delta.to_s
-          end
-        end
-
-        # Stream delta class for OpenCode API
-        class OpencodeStreamDelta
-          attr_reader :role, :content
-
-          def initialize(delta)
-            @role = delta['role']
-            @content = delta['content']
-          end
-
-          def to_s
-            @content || ''
-          end
-        end
+        api_key_env 'OPENCODE_API_KEY'
+        protocol :chat_completions, Protocols::ChatCompletions
+        legacy_constants 'Opencode'
       end
     end
   end

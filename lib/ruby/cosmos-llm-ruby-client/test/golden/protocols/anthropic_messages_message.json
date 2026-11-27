@@ -1,0 +1,35 @@
+{
+  "role": "assistant",
+  "content": [
+    {
+      "type": "thinking",
+      "text": "Use the calculator.",
+      "signature": "sig-1",
+      "origin": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-4-5-20250929"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Checking."
+    },
+    {
+      "type": "tool_use",
+      "name": "calc",
+      "input": {
+        "expr": "3*3"
+      },
+      "provider_id": "toolu_1"
+    }
+  ],
+  "meta": {
+    "finish_reason": "tool_use",
+    "usage": {
+      "input_tokens": 31,
+      "output_tokens": 12
+    },
+    "model": "claude-sonnet-4-5-20250929",
+    "provider": "anthropic"
+  }
+}

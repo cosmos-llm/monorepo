@@ -1,0 +1,35 @@
+{
+  "role": "assistant",
+  "content": [
+    {
+      "type": "thinking",
+      "text": "Use the calculator.",
+      "signature": "sig-1",
+      "origin": {
+        "provider": "google",
+        "model": "gemini-2.5-flash"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Checking."
+    },
+    {
+      "type": "tool_use",
+      "name": "calc",
+      "input": {
+        "expr": "3*3"
+      }
+    }
+  ],
+  "meta": {
+    "finish_reason": "STOP",
+    "usage": {
+      "promptTokenCount": 31,
+      "candidatesTokenCount": 12,
+      "totalTokenCount": 43
+    },
+    "model": "gemini-2.5-flash",
+    "provider": "google"
+  }
+}

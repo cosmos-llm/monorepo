@@ -80,6 +80,29 @@ module Cosmos
     #   end
     class InvalidRequestError < Error; end
 
+    # Raised before any request is sent when it holds an option the
+    # provider's wire format has no way to carry, instead of dropping it.
+    #
+    # @example
+    #   begin
+    #     Cosmos::Llm.new(:google).with_stop(['END']).completion(model: 'gemini-2.5-flash', messages: msgs)
+    #   rescue Cosmos::Llm::UnsupportedParameterError => e
+    #     e.parameter # => "stop"
+    #   end
+    class UnsupportedParameterError < InvalidRequestError
+      # @return [String] the option that cannot be sent
+      attr_reader :parameter
+
+      # @param parameter [String, Symbol]
+      # @param provider [String, nil] the provider slug
+      # @param operation [Symbol, nil] e.g. +:chat+
+      def initialize(parameter, provider: nil, operation: nil)
+        @parameter = parameter.to_s
+        where = [provider, operation].compact.join(' ')
+        super("#{where.empty? ? 'this provider' : where} does not accept #{@parameter}")
+      end
+    end
+
     # Error raised when a requested resource cannot be found.
     #
     # This typically occurs when requesting a model or resource that doesn't exist

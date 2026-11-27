@@ -9,7 +9,7 @@ module Cosmos
     # blocks ({Block}).
     #
     # This is the provider-neutral IR. Providers lower messages to their wire
-    # JSON ({Wire}) and parse responses back into one (+response.to_message+).
+    # JSON ({Protocol}) and parse responses back into one (+response.to_message+).
     #
     # - +role+: +:system+, +:user+, +:assistant+ or +:tool+.
     # - +content+: frozen array of blocks.

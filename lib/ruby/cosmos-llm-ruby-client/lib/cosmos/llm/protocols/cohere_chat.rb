@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+require 'cosmos/llm/protocol'
+
+module Cosmos
+  module Llm
+    module Protocols
+      # Cohere v2 +chat+ and +embed+.
+      #
+      # The request body is the options as given; {Message} values are
+      # lowered to chat-completions hashes by the client first
+      # ({.renders_messages?} is false), which v2 chat accepts.
+      class CohereChat < Protocol
+        def self.operations = %i[chat stream embed models]
+        def self.renders_messages? = false
+        def self.label = 'Cohere chat'
+
+        def render_chat(request, stream: false, **)
+          body = request.to_options
+          body['stream'] = true if stream
+          body
+        end
+
+        def chat_path(_model, **) = 'chat'
+
+        def wrap_chat(body, **) = (@response_class || Response).new(body)
+
+        def wrap_stream_event(event) = StreamResponse.new(event)
+
+        def render_embed(model:, input:, **options)
+          { model: model, texts: Array(input), input_type: 'search_document', **options }
+        end
+
+        def embed_path(_model) = 'embed'
+
+        def wrap_embed(body) = EmbeddingResponse.new(body)
+
+        # The model list is a v1 endpoint, one level up from the v2 base URL.
+        def models_path = '../v1/models'
+
+        def parse_models(body) = body['models']&.map { |model| model['name'] }
+
+        def error_text(body) = body['message']
+
+        # A chat response: one choice per content item.
+        class Response
+          attr_reader :raw_response
+
+          def initialize(response)
+            @raw_response = response
+          end
+
+          def choices
+            @raw_response.dig('message', 'content')&.map { |generation| Choice.new(generation) } || []
+          end
+
+          def to_s
+            choices.map(&:to_s).join(' ')
+          end
+        end
+
+        # One content item of a {Response}.
+        class Choice
+          attr_reader :text
+
+          def initialize(generation)
+            @text = generation['text']
+          end
+
+          def to_s
+            @text
+          end
+        end
+
+        # An +embed+ response: the +float+ vectors, one per input.
+        class EmbeddingResponse
+          attr_reader :embedding, :embeddings
+
+          def initialize(data)
+            @embeddings = data.dig('embeddings', 'float') || []
+            @embedding = @embeddings.first
+          end
+
+          def to_a
+            @embedding
+          end
+        end
+
+        # One server-sent event.
+        class StreamResponse
+          attr_reader :choices
+
+          def initialize(parsed)
+            @choices = [StreamChoice.new(parsed['delta'])]
+          end
+
+          def to_s
+            @choices.map(&:to_s).join(' ')
+          end
+        end
+
+        # The choice of a {StreamResponse}.
+        class StreamChoice
+          attr_reader :delta
+
+          def initialize(delta)
+            @delta = StreamDelta.new(delta)
+          end
+
+          def to_s
+            @delta.to_s
+          end
+        end
+
+        # The text delta of a {StreamChoice}.
+        class StreamDelta
+          attr_reader :text
+
+          def initialize(delta)
+            @text = delta['text']
+          end
+
+          def to_s
+            @text || ''
+          end
+        end
+
+        # @return [Hash{String => Class}]
+        def self.legacy_classes
+          { 'Response' => Response, 'Choice' => Choice, 'EmbeddingResponse' => EmbeddingResponse,
+            'StreamResponse' => StreamResponse, 'StreamChoice' => StreamChoice, 'StreamDelta' => StreamDelta }
+        end
+      end
+    end
+  end
+end

@@ -1,67 +1,44 @@
 # frozen_string_literal: true
 
-# Azure OpenAI provider implementation for Durable LLM
-
-require 'cosmos/llm/http_client'
-require 'json'
-require 'cosmos/llm/errors'
-require 'cosmos/llm/providers/base'
-require 'cosmos/llm/providers/chat_completions_response'
-require 'cosmos/llm/providers/embedding_vectors'
+require 'cosmos/llm/provider'
+require 'cosmos/llm/protocols/chat_completions'
 
 module Cosmos
   module Llm
     module Providers
-      # Azure OpenAI provider for accessing Azure OpenAI's language models
+      # Azure OpenAI, which speaks OpenAI chat completions with Azure's
+      # addressing.
       #
-      # This provider implements the Azure OpenAI API for chat completions,
-      # embeddings, and streaming. It handles authentication via API keys,
-      # deployment-based routing, and response normalization.
-      class AzureOpenai < Cosmos::Llm::Providers::Base
+      # The base URL names the resource and the deployment (the +model+),
+      # every request carries +?api-version=+, the key goes in an +api-key+
+      # header, and the body has no +model+ field. The model list is a fixed
+      # one, since deployments are per resource.
+      #
+      # @example
+      #   provider = Cosmos::Llm::Providers::AzureOpenai.new(resource_name: 'my-resource')
+      #   provider.completion(model: 'gpt-4o', messages: [{ role: 'user', content: 'Hi' }]).text
+      class AzureOpenai < Cosmos::Llm::Provider
         BASE_URL_TEMPLATE = 'https://%s.openai.azure.com/openai/deployments/%s'
 
-        def default_api_key
-          begin
-            Cosmos::Llm.configuration.azure_openai&.api_key
-          rescue NoMethodError
-            nil
-          end || ENV['AZURE_OPENAI_API_KEY']
-        end
+        api_key_env 'AZURE_OPENAI_API_KEY'
+        config_key :azure_openai
+        protocol :chat_completions, Protocols::ChatCompletions
+        legacy_constants 'AzureOpenai'
 
-        attr_accessor :api_key, :resource_name, :api_version
+        # @return [String, nil] the Azure resource name
+        # @return [String] the API version sent with every request
+        attr_accessor :resource_name, :api_version
 
+        # @param api_key [String, nil]
+        # @param resource_name [String, nil] defaults to +ENV['AZURE_OPENAI_RESOURCE_NAME']+
+        # @param api_version [String]
         def initialize(api_key: nil, resource_name: nil, api_version: '2024-02-01')
           super(api_key: api_key)
-          @resource_name = resource_name || ENV['AZURE_OPENAI_RESOURCE_NAME']
+          @resource_name = resource_name || ENV.fetch('AZURE_OPENAI_RESOURCE_NAME', nil)
           @api_version = api_version
-          # NOTE: BASE_URL will be constructed per request since deployment is in model
         end
 
-        def completion(options)
-          model = options.delete(:model) || options.delete('model')
-          base_url = format(BASE_URL_TEMPLATE, @resource_name, model)
-          conn = build_connection(base_url)
-
-          response = conn.post("chat/completions?api-version=#{@api_version}") do |req|
-            req.headers['api-key'] = @api_key
-            req.body = options
-          end
-
-          handle_response(response)
-        end
-
-        def embedding(model:, input:, **options)
-          base_url = format(BASE_URL_TEMPLATE, @resource_name, model)
-          conn = build_connection(base_url)
-
-          response = conn.post("embeddings?api-version=#{@api_version}") do |req|
-            req.headers['api-key'] = @api_key
-            req.body = { input: input, **options }
-          end
-
-          handle_response(response, AzureOpenaiEmbeddingResponse)
-        end
-
+        # @return [Array<String>] the models Azure OpenAI offers
         def models
           # Azure OpenAI doesn't have a public models endpoint, return hardcoded list
           [
@@ -129,176 +106,16 @@ module Cosmos
           ]
         end
 
-        def self.stream?
-          true
-        end
-        def stream(options, &block)
-          model = options[:model] || options['model']
-          base_url = format(BASE_URL_TEMPLATE, @resource_name, model)
-          conn = build_connection(base_url)
-
-          options[:stream] = true
-          options['temperature'] = options['temperature'].to_f if options['temperature']
-
-          response = conn.post_stream("chat/completions?api-version=#{@api_version}") do |stream|
-            stream.on_chunk { |chunk| block.call(AzureOpenaiStreamResponse.new(chunk)) }
-            stream.headers['api-key'] = @api_key
-            stream.headers['Accept'] = 'text/event-stream'
-            stream.body = options
-          end
-
-          handle_response(response)
-        end
-
         private
 
-        def build_connection(base_url)
-          Cosmos::Llm::HttpClient.new(url: base_url)
-        end
+        def base_url_for(model) = format(BASE_URL_TEMPLATE, @resource_name, model)
 
-        def handle_response(response, response_class = AzureOpenaiResponse)
-          case response.status
-          when 200..299
-            response_class.new(response.body)
-          else
-            raise_error(response)
-          end
-        end
+        def headers(_operation) = { 'api-key' => @api_key }
 
-        def raise_error(response)
-          error_class = case response.status
-                        when 401 then Cosmos::Llm::AuthenticationError
-                        when 429 then Cosmos::Llm::RateLimitError
-                        when 400..499 then Cosmos::Llm::InvalidRequestError
-                        when 500..599 then Cosmos::Llm::ServerError
-                        else Cosmos::Llm::APIError
-                        end
+        def query_params(_operation) = { 'api-version' => @api_version }
 
-          message = if error_class == Cosmos::Llm::APIError
-                      "Unexpected response code: #{response.status}"
-                    else
-                      parse_error_message(response)
-                    end
-
-          raise error_class, message
-        end
-
-        def parse_error_message(response)
-          body = begin
-            JSON.parse(response.body)
-          rescue StandardError
-            nil
-          end
-          message = body&.dig('error', 'message') || response.body
-          "#{response.status} Error: #{message}"
-        end
-
-        # Response wrapper for Azure OpenAI completion API responses
-        class AzureOpenaiResponse
-          include ChatCompletionsResponse
-
-          attr_reader :raw_response
-
-          def initialize(response)
-            @raw_response = response
-          end
-
-          def choices
-            @raw_response['choices'].map { |choice| AzureOpenaiChoice.new(choice) }
-          end
-
-          def data
-            @raw_response['data']
-          end
-
-          def to_s
-            choices.map(&:to_s).join(' ')
-          end
-        end
-
-        # Choice wrapper for Azure OpenAI API responses
-        class AzureOpenaiChoice
-          attr_reader :message, :finish_reason
-
-          def initialize(choice)
-            @message = AzureOpenaiMessage.new(choice['message'])
-            @finish_reason = choice['finish_reason']
-          end
-
-          def to_s
-            @message.to_s
-          end
-        end
-
-        # Message wrapper for Azure OpenAI API responses
-        class AzureOpenaiMessage
-          attr_reader :role, :content
-
-          def initialize(message)
-            @role = message['role']
-            @content = message['content']
-          end
-
-          def to_s
-            @content
-          end
-        end
-
-        # Stream response wrapper for Azure OpenAI streaming API
-        class AzureOpenaiStreamResponse
-          attr_reader :choices
-
-          def initialize(parsed)
-            @choices = AzureOpenaiStreamChoice.new(parsed['choices'])
-          end
-
-          def to_s
-            @choices.to_s
-          end
-        end
-
-        # Embedding response wrapper for Azure OpenAI embedding API
-        class AzureOpenaiEmbeddingResponse
-          attr_reader :embedding, :embeddings
-
-          def initialize(data)
-            @embeddings = EmbeddingVectors.from_data(data)
-            @embedding = @embeddings.first
-          end
-
-          def to_a
-            @embedding
-          end
-        end
-
-        # Stream choice wrapper for Azure OpenAI streaming responses
-        class AzureOpenaiStreamChoice
-          attr_reader :delta, :finish_reason
-
-          def initialize(choice)
-            @choice = [choice].flatten.first
-            @delta = AzureOpenaiStreamDelta.new(@choice['delta'])
-            @finish_reason = @choice['finish_reason']
-          end
-
-          def to_s
-            @delta.to_s
-          end
-        end
-
-        # Stream delta wrapper for Azure OpenAI streaming responses
-        class AzureOpenaiStreamDelta
-          attr_reader :role, :content
-
-          def initialize(delta)
-            @role = delta['role']
-            @content = delta['content']
-          end
-
-          def to_s
-            @content || ''
-          end
-        end
+        # The deployment in the URL names the model.
+        def finalize_body(_operation, body, _request) = body.except('model', :model)
       end
     end
   end

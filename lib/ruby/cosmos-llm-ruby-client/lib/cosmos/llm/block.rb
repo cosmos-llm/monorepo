@@ -106,7 +106,7 @@ module Cosmos
       end
 
       # The provider and model that produced a block. Signed thinking is
-      # replayed only to the model that wrote it; see {Wire.replayable?}.
+      # replayed only to the model that wrote it; see {Protocol.replayable?}.
       Origin = Data.define(:provider, :model) do
         def initialize(provider:, model: nil)
           super(provider: provider&.to_s, model: model&.to_s)

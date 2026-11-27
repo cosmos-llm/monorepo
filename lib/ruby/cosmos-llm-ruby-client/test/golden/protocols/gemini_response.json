@@ -1,0 +1,34 @@
+{
+  "modelVersion": "gemini-2.5-flash",
+  "candidates": [
+    {
+      "finishReason": "STOP",
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "Use the calculator.",
+            "thought": true,
+            "thoughtSignature": "sig-1"
+          },
+          {
+            "text": "Checking."
+          },
+          {
+            "functionCall": {
+              "name": "calc",
+              "args": {
+                "expr": "3*3"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 31,
+    "candidatesTokenCount": 12,
+    "totalTokenCount": 43
+  }
+}

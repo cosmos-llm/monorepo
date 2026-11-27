@@ -1,0 +1,358 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'cosmos/llm/protocol'
+require 'cosmos/llm/providers/chat_completions_response'
+require 'cosmos/llm/providers/embedding_vectors'
+
+module Cosmos
+  module Llm
+    module Protocols
+      # OpenAI chat completions, which OpenAI and every OpenAI-compatible
+      # provider speak (Groq, DeepSeek, Fireworks, Together, xAI, Perplexity,
+      # Mistral, OpenRouter, OpenCode Zen, Isoquant, Azure OpenAI).
+      #
+      # Lowering of {Message} values:
+      #
+      # - A tool result becomes a +role: 'tool'+ message with +tool_call_id+.
+      #   Tool messages take text only, so an image in a result is replaced by
+      #   a note and follows in an extra +user+ message.
+      # - An assistant turn's tool calls go in +tool_calls+, with
+      #   +function.arguments+ as a JSON string; with no text, +content+ is
+      #   +null+, as OpenAI returns it.
+      # - Thinking is dropped: chat completions has nothing to replay it into.
+      #
+      # Legacy hash messages and every option the IR does not name are sent
+      # as they are.
+      class ChatCompletions < Protocol
+        PROTOCOL = 'Chat completions'
+        IMAGE_NOTE = '[image attached in the next message]'
+
+        def self.operations = %i[chat stream embed models]
+        def self.label = PROTOCOL
+
+        # --- instance seams ------------------------------------------------
+
+        # @return [Hash]
+        def render_chat(request, provider:, stream: false)
+          body = request.to_options
+          if request.ir_messages?
+            body['messages'] = self.class.render(request.messages, provider: provider, model: request.model)
+          end
+          return body unless stream
+
+          body['stream'] = true
+          body['temperature'] = body['temperature'].to_f if body['temperature']
+          body
+        end
+
+        def chat_path(_model, **) = 'chat/completions'
+
+        # @return [Response]
+        def wrap_chat(body, provider:)
+          (@response_class || Response).new(body, provider: provider)
+        end
+
+        # @return [StreamResponse]
+        def wrap_stream_event(event) = StreamResponse.new(event)
+
+        def render_embed(model:, input:, **options) = { model: model, input: input, **options }
+
+        def embed_path(_model) = 'embeddings'
+
+        # @return [EmbeddingResponse]
+        def wrap_embed(body) = EmbeddingResponse.new(body)
+
+        def models_path = 'models'
+
+        def parse_models(body) = Array(body['data']).map { |model| model['id'] }
+
+        # --- lowering ------------------------------------------------------
+
+        # Renders a conversation as chat-completions +messages+.
+        #
+        # @param messages [Array<Message, Hash>]
+        # @param provider [String] the provider slug the request goes to
+        # @param model [String, nil]
+        # @return [Array<Hash>]
+        def self.render(messages, provider: 'openai', model: nil)
+          prepare(messages, provider: provider, model: model).flat_map { |msg| render_message(msg) }
+        end
+
+        # @return [Array<Hash>] one or more wire messages for +msg+
+        def self.render_message(msg)
+          if msg.tool_result?
+            rest = msg.content.reject { |b| b.is_a?(Block::ToolResult) || thinking?(b) }
+            return tool_messages(msg) + (rest.empty? ? [] : render_message(msg.with(role: :user, content: rest)))
+          end
+
+          blocks = msg.content.reject { |b| thinking?(b) }
+          wire = { 'role' => msg.role.to_s, 'content' => content(blocks) }
+          wire['name'] = msg.name if msg.name
+          calls = msg.tool_calls
+          unless calls.empty?
+            wire['content'] = nil if ['', []].include?(wire['content'])
+            wire['tool_calls'] = calls.map { |c| tool_call(c) }
+          end
+          [wire]
+        end
+
+        # A plain string when the blocks are all text, else content parts.
+        #
+        # @api private
+        def self.content(blocks)
+          media = blocks.reject { |b| b.is_a?(Block::Text) || b.is_a?(Block::ToolUse) }
+          return blocks.grep(Block::Text).map(&:text).join if media.empty?
+
+          blocks.filter_map do |b|
+            case b
+            when Block::Text then b.text.empty? ? nil : { 'type' => 'text', 'text' => b.text }
+            when Block::ToolUse then nil
+            else part(b)
+            end
+          end
+        end
+
+        # @api private
+        def self.part(blk)
+          case blk
+          when Block::Image then { 'type' => 'image_url', 'image_url' => { 'url' => image_url(blk.source) } }
+          when Block::Document then file_part(blk)
+          when Block::Audio then audio_part(blk)
+          else unsupported!(PROTOCOL, "a #{blk.class.name.split('::').last} block here")
+          end
+        end
+
+        # @api private
+        def self.image_url(src)
+          case src.kind
+          when :base64 then data_url(src.media_type, src.data)
+          when :url then src.url
+          else unsupported!(PROTOCOL, 'an image by file id')
+          end
+        end
+
+        # @api private
+        def self.file_part(blk)
+          src = blk.source
+          case src.kind
+          when :base64 then { 'type' => 'file', 'file' => { 'file_data' => data_url(blk.media_type, src.data) } }
+          when :file_id then { 'type' => 'file', 'file' => { 'file_id' => src.file_id } }
+          else unsupported!(PROTOCOL, 'a document by URL')
+          end
+        end
+
+        # @api private
+        def self.audio_part(blk)
+          unsupported!(PROTOCOL, 'audio that is not inline base64') unless blk.source.kind == :base64
+
+          format = blk.media_type.to_s.split('/').last.to_s.sub('mpeg', 'mp3')
+          { 'type' => 'input_audio', 'input_audio' => { 'data' => blk.source.data, 'format' => format } }
+        end
+
+        # @api private
+        def self.tool_call(call)
+          { 'id' => call.id, 'type' => 'function',
+            'function' => { 'name' => call.name, 'arguments' => JSON.generate(call.input) } }
+        end
+
+        # The +tool+ messages for a result message, plus a +user+ message
+        # carrying any images the results held.
+        #
+        # @api private
+        def self.tool_messages(msg)
+          results = msg.tool_results
+          if results.empty?
+            raise InvalidRequestError, 'a tool message needs a tool result to name its call; ' \
+                                       'build it with Message.tool_result'
+          end
+
+          images = []
+          out = results.map do |result|
+            held = result.content.grep(Block::Image)
+            images.concat(held.map { |img| part(img) })
+            text = result.text
+            text = [text, IMAGE_NOTE].reject(&:empty?).join("\n") unless held.empty?
+            wire = { 'role' => 'tool', 'tool_call_id' => result.tool_use_id, 'content' => text }
+            wire['name'] = msg.name if msg.name
+            wire
+          end
+          return out if images.empty?
+
+          out + [{ 'role' => 'user',
+                   'content' => [{ 'type' => 'text', 'text' => 'Image from the tool result above:' }, *images] }]
+        end
+
+        # Parses a chat-completions response body into an assistant {Message}.
+        #
+        # Reasoning text that some providers return (+reasoning_content+ from
+        # DeepSeek, +reasoning+ from OpenRouter) becomes a leading thinking
+        # block. Tool calls get our own ids; the provider's id is kept as
+        # +provider_id+.
+        #
+        # @param body [Hash] the parsed response
+        # @param provider [String, nil] the provider slug, recorded in +meta+ and +origin+
+        # @return [Message]
+        def self.parse(body, provider: nil)
+          choice = body.dig('choices', 0) || {}
+          message = choice['message'] || {}
+          content = []
+          reasoning = message['reasoning_content'] || message['reasoning']
+          if reasoning.is_a?(String) && !reasoning.empty?
+            content << Block::Thinking.new(text: reasoning, origin: { provider: provider, model: body['model'] })
+          end
+          text = message['content']
+          content << Block::Text.new(text: text) if text.is_a?(String) && !text.empty?
+          (message['tool_calls'] || []).each do |call|
+            fn = call['function'] || {}
+            content << Block::ToolUse.new(name: fn['name'], input: parse_arguments(fn['arguments']),
+                                          provider_id: call['id'])
+          end
+          Message.new(role: :assistant, content: content,
+                      meta: { finish_reason: choice['finish_reason'], usage: body['usage'], model: body['model'],
+                              provider: provider, raw: body }.compact)
+        end
+
+        # --- response objects ----------------------------------------------
+
+        # A chat-completions response: +choices+ in the OpenAI shape, plus the
+        # provider-neutral readers of {Providers::ChatCompletionsResponse}.
+        class Response
+          include Providers::ChatCompletionsResponse
+
+          attr_reader :raw_response
+
+          # @param response [Hash] the parsed body
+          # @param provider [String, nil] the provider slug, for {#to_message}
+          def initialize(response, provider: nil)
+            @raw_response = response
+            @provider = provider
+          end
+
+          def choices
+            @raw_response['choices'].map { |choice| Choice.new(choice) }
+          end
+
+          def data
+            @raw_response['data']
+          end
+
+          def embedding
+            @raw_response['embedding'] || first_embedding
+          end
+
+          def to_s
+            choices.map(&:to_s).join(' ')
+          end
+
+          def to_h
+            @raw_response.dup
+          end
+
+          private
+
+          def first_embedding
+            data = @raw_response['data']
+            data.first['embedding'] if data.is_a?(Array) && data.first.is_a?(Hash)
+          end
+        end
+
+        # One choice of a {Response}.
+        class Choice
+          attr_reader :message, :finish_reason
+
+          def initialize(choice)
+            @message = ResponseMessage.new(choice['message'])
+            @finish_reason = choice['finish_reason']
+          end
+
+          def to_s
+            @message.to_s
+          end
+        end
+
+        # The message of a {Choice}, as the provider sent it.
+        class ResponseMessage
+          attr_reader :role, :content, :tool_calls, :function_call
+
+          def initialize(message)
+            @role = message['role']
+            @content = message['content']
+            @tool_calls = message['tool_calls']
+            @function_call = message['function_call']
+          end
+
+          def to_s
+            @content || ''
+          end
+        end
+
+        # One server-sent event of a streamed response. A usage-only event
+        # (no choices) has nil +choices+ and its +usage+ set.
+        class StreamResponse
+          attr_reader :choices, :usage
+
+          def initialize(parsed)
+            first = Array(parsed['choices']).first
+            @choices = first && StreamChoice.new(first)
+            @usage = parsed['usage']
+          end
+
+          def to_s
+            @choices.to_s
+          end
+        end
+
+        # The choice of a {StreamResponse}.
+        class StreamChoice
+          attr_reader :delta, :finish_reason
+
+          def initialize(choice)
+            @choice = [choice].flatten.first
+            @delta = StreamDelta.new(@choice['delta'] || {})
+            @finish_reason = @choice['finish_reason']
+          end
+
+          def to_s
+            @delta.to_s
+          end
+        end
+
+        # The incremental content of a {StreamChoice}.
+        class StreamDelta
+          attr_reader :role, :content
+
+          def initialize(delta)
+            @role = delta['role']
+            @content = delta['content']
+          end
+
+          def to_s
+            @content || ''
+          end
+        end
+
+        # An embeddings response: one vector per input.
+        class EmbeddingResponse
+          attr_reader :embedding, :embeddings
+
+          def initialize(data)
+            @embeddings = Providers::EmbeddingVectors.from_data(data)
+            @embedding = @embeddings.first
+          end
+
+          def to_a
+            @embedding
+          end
+        end
+
+        # @return [Hash{String => Class}]
+        def self.legacy_classes
+          { 'Response' => Response, 'Choice' => Choice, 'Message' => ResponseMessage,
+            'StreamResponse' => StreamResponse, 'StreamChoice' => StreamChoice, 'StreamDelta' => StreamDelta,
+            'EmbeddingResponse' => EmbeddingResponse }
+        end
+      end
+    end
+  end
+end
