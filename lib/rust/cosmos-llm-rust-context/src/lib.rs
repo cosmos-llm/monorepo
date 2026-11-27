@@ -27,6 +27,7 @@ pub mod error;
 pub mod instructions;
 pub mod plan;
 pub mod renderers;
+pub mod signal;
 #[cfg(feature = "trongo")]
 pub mod trongo;
 
@@ -47,3 +48,7 @@ pub use plan::{
     RunProfile, SectionKind, Stability,
 };
 pub use renderers::RenderFormat;
+pub use signal::{
+    user_authored_text, Detector, IntentSignal, LatchUpdate, SectionKey, SignalError, SignalLatch,
+    Speaker, Utterance,
+};

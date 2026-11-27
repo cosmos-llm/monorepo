@@ -320,6 +320,7 @@ name = "cosmos-llm-context"
 version = "0.1.0"
 dependencies = [
  "cosmos-llm-virtual-filesystem",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

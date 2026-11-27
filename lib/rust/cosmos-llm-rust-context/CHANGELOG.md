@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Intent signals and the signal latch
+
+Added:
+
+- `IntentSignal { name, detector, gates }` with a data-only `Detector`
+  (`regex { pattern, flags }` or `any_of { words }`, case-insensitive
+  substrings) and `SectionKey { kind, label }` naming the sections it gates.
+- `Utterance { role, text, synthetic }` and `user_authored_text`: only
+  non-synthetic user text is scanned, never assistant, system or tool text.
+- `SignalLatch { fired }`, stored with the conversation. `update` returns a
+  `LatchUpdate` (the joined set and `newly_fired`); nothing ever leaves the
+  latch, so a gated section switches on once and stays.
+- `ProfilePredicate::Signal { name }` and `RunProfile.signals` (omitted when
+  empty), with `with_signal`/`with_signals`.
+- `PromptPlan::gate_on_signals`: a named section then also requires one of
+  its signals and is raised to at least `Stability::Conversation`, so it
+  lands after the static and session prefix.
+- Golden files `intent_signals`, `utterances`, `signal_latch`.
+
 ### Prompt digests, cache drift and token blame
 
 Added:

@@ -18,6 +18,7 @@
 //!
 //! [`PromptPlan::prepare`] runs both.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -117,6 +118,10 @@ pub struct RunProfile {
     /// Output modalities the run accepts (`"text"`, `"image"`, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modalities: Vec<String>,
+    /// Intent signals latched for the conversation (see
+    /// [`crate::SignalLatch`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub signals: BTreeSet<String>,
 }
 
 impl RunProfile {
@@ -126,6 +131,7 @@ impl RunProfile {
             tools: true,
             mode: None,
             modalities: Vec::new(),
+            signals: BTreeSet::new(),
         }
     }
 
@@ -146,6 +152,23 @@ impl RunProfile {
     /// Adds an output modality.
     pub fn with_modality(mut self, modality: impl Into<String>) -> Self {
         self.modalities.push(modality.into());
+        self
+    }
+
+    /// Adds a fired intent signal.
+    pub fn with_signal(mut self, signal: impl Into<String>) -> Self {
+        self.signals.insert(signal.into());
+        self
+    }
+
+    /// Adds fired intent signals, such as a [`crate::SignalLatch`]'s
+    /// `fired` set.
+    pub fn with_signals<I, S>(mut self, signals: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.signals.extend(signals.into_iter().map(Into::into));
         self
     }
 }
@@ -171,6 +194,11 @@ pub enum ProfilePredicate {
     Modality {
         /// The modality.
         modality: String,
+    },
+    /// Runs in a conversation where this intent signal has fired.
+    Signal {
+        /// The signal's name.
+        name: String,
     },
     /// Every predicate holds.
     All {
@@ -202,6 +230,11 @@ impl ProfilePredicate {
         }
     }
 
+    /// Runs where intent signal `name` has fired.
+    pub fn signal(name: impl Into<String>) -> Self {
+        Self::Signal { name: name.into() }
+    }
+
     /// The negation of `p`.
     pub fn negate(p: ProfilePredicate) -> Self {
         Self::Not { of: Box::new(p) }
@@ -215,6 +248,7 @@ impl ProfilePredicate {
             Self::NoTools => !profile.tools,
             Self::Mode { mode } => profile.mode.as_deref() == Some(mode.as_str()),
             Self::Modality { modality } => profile.modalities.iter().any(|m| m == modality),
+            Self::Signal { name } => profile.signals.contains(name),
             Self::All { of } => of.iter().all(|p| p.holds(profile)),
             Self::Any { of } => of.iter().any(|p| p.holds(profile)),
             Self::Not { of } => !of.holds(profile),
