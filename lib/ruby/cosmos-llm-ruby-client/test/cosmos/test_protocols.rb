@@ -129,6 +129,38 @@ class TestProtocols < Minitest::Test
 
   # --- shared rules -----------------------------------------------------
 
+  # A tool round followed by a user message (the tool loop's reminder).
+  def round_then_user
+    m = Cosmos::Llm::Message
+    b = Cosmos::Llm::Block
+    [m.user('go'), m.assistant([b::ToolUse.new(id: 'c1', name: 'run', input: {})]),
+     m.tool_result('c1', 'failed', is_error: true), m.user('<system-reminder>stop</system-reminder>')]
+  end
+
+  def test_anthropic_folds_a_user_message_after_results_into_their_turn
+    wire = P::AnthropicMessages.render(round_then_user)['messages']
+
+    assert_equal(%w[user assistant user], wire.map { |w| w['role'] })
+    assert_equal [{ 'type' => 'tool_result', 'tool_use_id' => 'c1', 'content' => 'failed', 'is_error' => true },
+                  { 'type' => 'text', 'text' => '<system-reminder>stop</system-reminder>' }],
+                 wire.last['content']
+  end
+
+  def test_gemini_folds_a_user_message_after_responses_into_their_turn
+    contents = P::Gemini.render(round_then_user)['contents']
+
+    assert_equal(%w[user model user], contents.map { |c| c['role'] })
+    assert_equal [{ 'functionResponse' => { 'name' => 'run', 'response' => { 'result' => 'failed' } } },
+                  { 'text' => '<system-reminder>stop</system-reminder>' }],
+                 contents.last['parts']
+  end
+
+  def test_chat_completions_keeps_a_user_message_after_tool_messages
+    wire = P::ChatCompletions.render(round_then_user)
+
+    assert_equal(%w[user assistant tool user], wire.map { |w| w['role'] })
+  end
+
   def test_rejected_options_raise_with_the_option_name
     req = R.from_options(model: 'g', messages: [{ role: 'user', content: 'hi' }], stop: ['END'])
     error = assert_raises(Cosmos::Llm::UnsupportedParameterError) do
