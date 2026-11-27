@@ -38,7 +38,7 @@ Minimal in-memory virtual filesystem with `serde` serialization. No async, no he
 
 ### `cosmos-llm-observe` — [cosmos-llm-observe](cosmos-llm-observe/)
 
-Redaction for logs and traces. `Redactor` replaces secrets and PII with `[REDACTED:<kind>]` using ordered rules from a shared data file (with fixtures), and is idempotent. `PayloadPolicy` passes, masks or drops each tool's payloads, dropping by default. The `agent` feature adds `EventRedactor` for `AgentEvent`s.
+Redaction for logs and traces. `Redactor` replaces secrets and PII with `[REDACTED:<kind>]` using ordered rules from a shared data file (with fixtures), and is idempotent. `PayloadPolicy` passes, masks or drops each tool's payloads, dropping by default. Exporters (JSONL file, in-memory, and a network-free Langfuse mapping behind a host transport) take only redacted batches, give each event a stable hashed id, and report a typed drop reason instead of failing; `Shadow` compares two mappings without double-writing, and `Feedback` turns a rating into a score. The `agent` feature adds `EventRedactor` for `AgentEvent`s, `TraceBuilder`, and a JSONL transcript.
 
 ### `retry-policy` — [retry-policy](retry-policy/)
 

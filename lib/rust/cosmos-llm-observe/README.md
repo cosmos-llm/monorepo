@@ -115,12 +115,65 @@ Streaming deltas are redacted one at a time, so a secret split across two
 deltas is missed in both. The complete arguments (`ToolCallReady`) and result
 (`ToolFinished`) are redacted whole.
 
+## Exporting traces
+
+An `Exporter` takes an `ExportBatch` and returns one `Delivery` per event:
+`delivered`, or `dropped` with a typed reason (`io`, `encode`, `rejected`,
+`retries_exhausted`, `transport`). It never fails the run.
+
+A batch can only be built through a redacting path, so nothing reaches an
+exporter unredacted:
+
+- `trace::TraceBuilder` (feature `agent`) runs each `AgentEvent` through an
+  `EventRedactor`. Adjacent deltas of one stream are merged first and
+  redacted whole, so a secret split across deltas is caught.
+- `Feedback::to_batch` masks the reason.
+- `ExportBatch::masked` masks every string in bodies from anywhere else.
+
+Each `TraceEvent` id is
+`sha256("cosmos-llm-observe/event/v1\n{purpose}\n{type}\n{body_id}")`, with
+`body_id` = `{run_id}/{seq}`, so exporting the same run twice yields the same
+ids. Exporters keep a `DeliveryState` (`{idempotency_key, status, attempts}`
+per id, serializable) and skip ids already delivered.
+
+```rust,ignore
+let redactor = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+let mut trace = TraceBuilder::new("run-1", redactor);
+for event in &events { trace.push(event); }
+
+let mut hub = ExportHub::new().with(JsonlExporter::append("trace.jsonl")?);
+hub.export(&trace.take_batch());
+hub.record_feedback(&Feedback::thumbs("run-1", false, Some("wrong file".into())), &Redactor::builtin());
+```
+
+| Exporter | Notes |
+|---|---|
+| `JsonlExporter` | Header line `{"type":"header","schema":"cosmos-llm-trace","v":1}`, then one event per line. `append(path)` writes the header only to an empty file. |
+| `MemoryExporter` | Clones share one store; for tests and in-process consumers. |
+| `langfuse::LangfuseExporter` | Maps events to `event-create` and scores to `score-create`. Retries only 429 and 5xx; reads a 207's per-event errors. Sends through a host-provided `HttpTransport`; no HTTP client is bundled. |
+| `Shadow` | `primary`, `dual` or `candidate` mode. `dual` sends through the primary, builds the candidate's payload locally, and records `matched` or `mismatch` with a diff of JSON pointers. |
+
+There is no OTLP exporter yet; one would implement `Exporter` the same way.
+
+`Feedback` (±1 plus a reason, named `user_rating` by default) has a stable
+id per run and name, so re-scoring replaces the earlier score, and
+`label()` gives a `FeedbackLabel` for eval records.
+
+## Transcripts
+
+`transcript::Transcript` (feature `agent`) writes a readable JSONL
+transcript: a header (`cosmos-llm-transcript`, `v: 1`), then `user`, `text`,
+`thinking`, `tool_call`, `tool_result` and `error` lines. Adjacent text and
+reasoning deltas become one block each, tool calls and results are kept
+whole (subject to the payload policy), and telemetry is dropped. It is the
+readable sibling of the session log, not a replacement.
+
 ## Features
 
 | Feature | Default | Adds |
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo` for the IRs |
-| `agent` | no | `events::EventRedactor` (pulls in `cosmos-llm-tool`) |
+| `agent` | no | `events::EventRedactor`, `trace::TraceBuilder`, `transcript` (pulls in `cosmos-llm-tool`) |
 
 ## License
 

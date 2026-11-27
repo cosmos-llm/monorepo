@@ -53,6 +53,8 @@ truncation) are functions IR → IR.
 | `PromptPlan` (ordered sections + cache hints) | `cosmos-llm-context` | instruction loader, env probe | renderer → `CompletionRequest` | 190 |
 | `RunProfile`, `ProfilePredicate` | `cosmos-llm-context` | core (tools, mode) | `PromptPlan::prepare` | ../TODO/-1100 |
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
+| `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
+| `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |
 | `Record` (session log line) | `cosmos-llm-agent-core` | thread driver | log writer, replay | 200 |
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |

@@ -4,6 +4,34 @@
 
 ### Added
 
+- `export`: `TraceEvent` (stable `id`, `run_id`, `seq`, `kind`:
+  `task_run | child_agent | model_call | tool`, `observation_id`,
+  `event_type`, optional `timestamp_ms`, redacted `body`), and
+  `event_id(purpose, type, body_id)`, a SHA-256 over a fixed recipe so a
+  re-export repeats every id. `ExportBatch` can only be built through a
+  redacting path and has no `Deserialize`.
+- `Exporter` trait (`name`, `render`, `export`), returning one `Delivery`
+  (`delivered` | `dropped` with a `DropReason`) per event and never failing
+  the run. `DeliveryState` records `{idempotency_key, status, attempts}` per
+  id so delivered ids are skipped. `ExportHub` fans a batch out.
+- `JsonlExporter` (writer or `append(path)`, with a schema header line) and
+  `MemoryExporter`.
+- `Shadow` with `primary | dual | candidate` modes: `dual` sends through the
+  primary and reports `matched | mismatch(diff) | render_failed` for the
+  candidate's locally built payload, without sending it.
+- `export::langfuse`: the ingestion mapping, `interpret` (207 per-event
+  errors, retry only on 429/5xx) and `LangfuseExporter` over a host
+  `HttpTransport`. No HTTP client is bundled.
+- `Feedback` (score, reason, stable id per run and name) exported as a
+  `score` event with its reason masked, and `FeedbackLabel` for eval
+  records.
+- Feature `agent`: `trace::TraceBuilder`, which redacts each `AgentEvent`
+  through `EventRedactor` after merging adjacent deltas, and
+  `transcript::Transcript` / `export_jsonl`, a readable JSONL transcript.
+- `EventRedactor` passes `AgentEvent::Timeline` through unchanged.
+- Golden files for `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`,
+  `FeedbackLabel`, `ShadowOutcome` and the transcript.
+
 - `RuleSet` / `RuleSpec` (`kind`, `pattern`, optional `validator` and
   `boundary`): redaction rules as a data-only serde IR. The built-in set is
   `data/redaction_rules.json` (rules version `2026-11-27.1`), with a

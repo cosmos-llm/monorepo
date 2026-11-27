@@ -1,0 +1,24 @@
+[
+  {
+    "type": "matched"
+  },
+  {
+    "type": "mismatch",
+    "diff": [
+      {
+        "path": "/0/event_type",
+        "primary": "text_delta",
+        "candidate": "text"
+      },
+      {
+        "path": "/1/body/extra",
+        "candidate": true
+      }
+    ]
+  },
+  {
+    "type": "render_failed",
+    "side": "candidate",
+    "message": "no mapping for score"
+  }
+]

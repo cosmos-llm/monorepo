@@ -1,0 +1,6 @@
+{
+  :records {
+    :a {:attempts 1 :idempotency_key "a" :status "delivered"}
+    :b {:attempts 2 :idempotency_key "b" :status "dropped"}
+  }
+}
