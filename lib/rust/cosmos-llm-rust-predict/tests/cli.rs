@@ -33,6 +33,7 @@ impl LanguageModel for Fixture {
             Ok(Completion {
                 text: "[[ ## answer ## ]]\n42\n\n[[ ## done ## ]]".to_owned(),
                 usage: None,
+                finish_reason: None,
             })
         })
     }

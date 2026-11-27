@@ -67,6 +67,7 @@ impl LanguageModel for Scripted {
                         completion_tokens: 2,
                         cost: Some(0.01),
                     }),
+                    finish_reason: None,
                 }),
                 Some(Err(message)) => Err(PredictError::Model(message.into())),
                 None => Err(PredictError::Model("script exhausted".into())),
@@ -376,4 +377,185 @@ async fn the_client_is_a_language_model() {
         .await
         .unwrap();
     assert_eq!(prediction.values["answer"], 4);
+}
+
+#[cfg(feature = "client")]
+mod finish_reasons {
+    use super::*;
+    use cosmos_llm::{providers::mock::MockProvider, Choice, Client, CompletionResponse};
+
+    fn reply(text: &str, finish_reason: &str) -> CompletionResponse {
+        CompletionResponse {
+            id: Some("resp".into()),
+            model: Some("mock-model".into()),
+            choices: vec![Choice {
+                index: 0,
+                message: cosmos_llm::Message::assistant(text),
+                finish_reason: Some(finish_reason.into()),
+                tool_calls: vec![],
+            }],
+            usage: None,
+            route: None,
+        }
+    }
+
+    fn client(mock: MockProvider) -> Arc<Client> {
+        Arc::new(Client::from_provider(Box::new(mock)).with_model("mock"))
+    }
+
+    async fn first_error(finish_reason: &str, options: CallOptions) -> PredictError {
+        // A reply that would parse, so only the finish reason can fail it.
+        let model = client(MockProvider::new().respond_with(reply(&answer("4"), finish_reason)));
+        Predict::new(qa(), model)
+            .options(options)
+            .call(&json!({ "question": "2+2?" }))
+            .await
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn a_normal_stop_is_a_prediction_and_reports_its_finish_reason() {
+        for reason in ["stop", "end_turn", "stop_sequence", "STOP", "something_new"] {
+            let model = client(MockProvider::new().respond_with(reply(&answer("4"), reason)));
+            let prediction = Predict::new(qa(), model)
+                .call(&json!({ "question": "2+2?" }))
+                .await
+                .unwrap();
+            assert_eq!(prediction.values["answer"], 4);
+            assert_eq!(prediction.finish_reason.as_deref(), Some(reason));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reply_cut_off_at_the_token_limit_is_truncated() {
+        for reason in [
+            "length",
+            "max_tokens",
+            "MAX_TOKENS",
+            "model_context_window_exceeded",
+        ] {
+            let options = CallOptions {
+                max_tokens: Some(16),
+                ..CallOptions::default()
+            };
+            match first_error(reason, options).await {
+                PredictError::Truncated {
+                    max_tokens,
+                    completion,
+                } => {
+                    assert_eq!(max_tokens, Some(16), "{reason}");
+                    assert_eq!(completion, answer("4"));
+                }
+                other => panic!("{reason}: expected Truncated, got {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn truncated_reports_the_provider_default_when_no_limit_was_set() {
+        let err = first_error("length", CallOptions::default()).await;
+        assert!(
+            matches!(
+                err,
+                PredictError::Truncated {
+                    max_tokens: None,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert_eq!(
+            err.to_string(),
+            "the model's reply was cut off at the token limit (provider default)"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extra_max_tokens_is_the_limit_in_effect() {
+        let mut options = CallOptions {
+            max_tokens: Some(16),
+            ..CallOptions::default()
+        };
+        options.extra.insert("max_tokens".into(), json!(64));
+        let err = first_error("length", options).await;
+        assert!(
+            matches!(
+                err,
+                PredictError::Truncated {
+                    max_tokens: Some(64),
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_withheld_or_declined_reply_is_refused() {
+        for reason in ["content_filter", "refusal", "SAFETY", "recitation"] {
+            match first_error(reason, CallOptions::default()).await {
+                PredictError::Refused { reason: got } => assert_eq!(got, reason),
+                other => panic!("{reason}: expected Refused, got {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_provider_error_mid_reply_is_a_model_error() {
+        let err = first_error("error", CallOptions::default()).await;
+        assert!(matches!(err, PredictError::Model(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_truncated_reply_is_not_cached() {
+        let model = client(
+            MockProvider::new()
+                .respond_with(reply(&answer("4"), "length"))
+                .respond_with(reply(&answer("5"), "stop")),
+        );
+        let predict = Predict::new(qa(), model).cache(Arc::new(MemoryStore::new(10)));
+        let question = json!({ "question": "2+2?" });
+
+        let err = predict.call(&question).await.unwrap_err();
+        assert!(matches!(err, PredictError::Truncated { .. }), "{err:?}");
+
+        let retry = predict.call(&question).await.unwrap();
+        assert!(!retry.cached, "the truncated reply must not be replayed");
+        assert_eq!(retry.values["answer"], 5);
+
+        let replay = predict.call(&question).await.unwrap();
+        assert!(replay.cached);
+        assert_eq!(replay.finish_reason.as_deref(), Some("stop"));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_is_not_retried_as_a_parse_failure() {
+        // An unparseable refusal followed by a good reply: a parse retry would
+        // reach the second step and succeed.
+        let model = client(
+            MockProvider::new()
+                .respond_with(reply("I can't help with that.", "refusal"))
+                .respond_with(reply(&answer("4"), "stop")),
+        );
+        let err = Predict::new(qa(), model)
+            .max_parse_retries(3)
+            .call(&json!({ "question": "2+2?" }))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, PredictError::Refused { .. }), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_truncated_unparseable_reply_is_not_retried_either() {
+        let model = client(
+            MockProvider::new()
+                .respond_with(reply("[[ ## answer ## ]]\n", "max_tokens"))
+                .respond_with(reply(&answer("4"), "end_turn")),
+        );
+        let err = Predict::new(qa(), model)
+            .call(&json!({ "question": "2+2?" }))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, PredictError::Truncated { .. }), "{err:?}");
+    }
 }

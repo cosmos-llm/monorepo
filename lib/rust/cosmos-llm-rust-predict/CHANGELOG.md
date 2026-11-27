@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+- The `cosmos_llm::Client` backend no longer treats every reply as a success.
+  A reply cut off at the token limit is `PredictError::Truncated { max_tokens,
+  completion }`, a filtered or refused one is `PredictError::Refused { reason }`,
+  and a provider error mid-reply is `PredictError::Model`. Previously these were
+  parsed, counted as successes, and written to the cache, so every rerun
+  replayed them. They are now never cached and never retried as parse failures.
+
 ### Added
+
+- `Completion::finish_reason` and `Prediction::finish_reason`, the provider's
+  reason for stopping, as reported.
 
 - Initial release, porting the predictors from the Ruby `cosmos-llm-predict`
   gem.
