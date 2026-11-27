@@ -1,0 +1,35 @@
+{
+  "role": "assistant",
+  "content": [
+    {
+      "type": "thinking",
+      "text": "Use the calculator.",
+      "origin": {
+        "provider": "openai",
+        "model": "gpt-4o-2024-08-06"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Checking."
+    },
+    {
+      "type": "tool_use",
+      "name": "calc",
+      "input": {
+        "expr": "3*3"
+      },
+      "provider_id": "call_abc"
+    }
+  ],
+  "meta": {
+    "finish_reason": "tool_calls",
+    "usage": {
+      "prompt_tokens": 31,
+      "completion_tokens": 12,
+      "total_tokens": 43
+    },
+    "model": "gpt-4o-2024-08-06",
+    "provider": "openai"
+  }
+}

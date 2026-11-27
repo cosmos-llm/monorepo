@@ -1,0 +1,333 @@
+# frozen_string_literal: true
+
+require 'uri'
+require 'cosmos/llm/errors'
+require 'cosmos/llm/http_client'
+require 'cosmos/llm/completion_request'
+require 'cosmos/llm/protocol'
+require 'cosmos/llm/providers/base'
+
+module Cosmos
+  module Llm
+    # A provider: *where* requests go and *who* sends them.
+    #
+    # It holds the base URL, the API key and the HTTP connections, and
+    # declares the {Protocol}s it speaks. The protocol decides *how*: it
+    # renders the request body, names the endpoint and parses the response.
+    # A provider that speaks an existing protocol is mostly declarations:
+    #
+    # @example An OpenAI-compatible provider
+    #   class Acme < Cosmos::Llm::Provider
+    #     BASE_URL = 'https://api.acme.test/v1'
+    #     api_key_env 'ACME_API_KEY'
+    #     protocol :chat_completions, Cosmos::Llm::Protocols::ChatCompletions
+    #   end
+    #   Cosmos::Llm::Providers.register(:acme, Acme)
+    #
+    # Hooks a provider overrides when it needs to:
+    #
+    # - {#headers}: auth and other headers per operation (default: bearer
+    #   token);
+    # - {#query_params}: query parameters per operation (Google's +key+,
+    #   Azure's +api-version+);
+    # - {#base_url_for}: a base URL that depends on the model (Azure);
+    # - {#prepare_request}: a request decorator (OpenRouter routing);
+    # - {#finalize_body}: last edits to the rendered body;
+    # - {#error_class_for}: which error a status raises.
+    class Provider < Providers::Base
+      OPERATIONS = %i[chat stream embed models].freeze
+
+      class << self
+        # Declares a protocol this provider speaks. The first one declared is
+        # the default.
+        #
+        # @param name [Symbol]
+        # @param klass [Class<Protocol>]
+        # @param options [Hash] passed to +klass.new+ (e.g. +response_class:+)
+        # @return [void]
+        def protocol(name, klass, **options)
+          own_protocols[name.to_sym] = [klass, options]
+          @default_protocol = name.to_sym if @default_protocol.nil?
+        end
+
+        # @return [Hash{Symbol => Array(Class, Hash)}] declared protocols,
+        #   inherited ones included
+        def protocols
+          inherited = superclass.respond_to?(:protocols) ? superclass.protocols : {}
+          inherited.merge(own_protocols)
+        end
+
+        # @return [Symbol, nil] the protocol used when nothing else is chosen
+        def default_protocol
+          @default_protocol || (superclass.default_protocol if superclass.respond_to?(:default_protocol))
+        end
+
+        # @return [Class<Protocol>, nil]
+        def protocol_class(name = default_protocol)
+          protocols[name]&.first
+        end
+
+        # Operations the default protocol serves that this provider does not.
+        #
+        # @param operations [Array<Symbol>]
+        # @return [Array<Symbol>]
+        def omit_operations(*operations)
+          @unsupported = (unsupported_operations + operations).uniq
+        end
+
+        # @return [Array<Symbol>]
+        def unsupported_operations
+          @unsupported || (superclass.respond_to?(:unsupported_operations) ? superclass.unsupported_operations : [])
+        end
+
+        # @param operation [Symbol]
+        # @return [Boolean]
+        def supports?(operation)
+          klass = protocol_class
+          !klass.nil? && klass.operations.include?(operation) && !unsupported_operations.include?(operation)
+        end
+
+        # Environment variable holding the API key.
+        #
+        # @param name [String, nil] sets it when given
+        # @return [String, nil]
+        def api_key_env(name = nil)
+          @api_key_env = name if name
+          @api_key_env
+        end
+
+        # Environment variable that overrides +BASE_URL+.
+        #
+        # @param name [String, nil] sets it when given
+        # @return [String, nil]
+        def base_url_env(name = nil)
+          @base_url_env = name if name
+          @base_url_env
+        end
+
+        # Name of this provider's entry in {Cosmos::Llm.configuration}.
+        #
+        # @param name [Symbol, nil] sets it when given
+        # @return [Symbol]
+        def config_key(name = nil)
+          @config_key = name.to_sym if name
+          @config_key || slug.to_sym
+        end
+
+        # Defines the response classes of the default protocol under this
+        # provider's old names (+GroqResponse+, +GroqChoice+, ...), so code
+        # that names them keeps working. Names already defined are kept.
+        #
+        # @param prefix [String]
+        # @return [void]
+        def legacy_constants(prefix)
+          protocol_class.legacy_classes.each do |suffix, klass|
+            name = "#{prefix}#{suffix}"
+            const_set(name, klass) unless const_defined?(name, false)
+          end
+        end
+
+        def stream? = supports?(:stream)
+
+        def renders_messages? = protocol_class&.renders_messages? || false
+
+        private
+
+        def own_protocols
+          @own_protocols ||= {}
+        end
+      end
+
+      # @return [String] the base URL requests go to
+      attr_reader :base_url
+
+      # @param api_key [String, nil] defaults to {#default_api_key}
+      # @param base_url [String, nil] defaults to {#default_base_url}
+      def initialize(api_key: nil, base_url: nil)
+        super(api_key: api_key)
+        @base_url = base_url || default_base_url
+        @connections = {}
+        @protocols = {}
+      end
+
+      # The configured key, or the one in {.api_key_env}.
+      #
+      # @return [String, nil]
+      def default_api_key
+        configured_api_key || (self.class.api_key_env && ENV.fetch(self.class.api_key_env, nil))
+      end
+
+      # +ENV[base_url_env]+ when set, else +BASE_URL+.
+      #
+      # @return [String, nil]
+      def default_base_url
+        env = self.class.base_url_env
+        (env && ENV.fetch(env, nil)) || (self.class.const_defined?(:BASE_URL) ? self.class::BASE_URL : nil)
+      end
+
+      # The protocol to use for +model+ and +operation+. Every provider has
+      # one protocol today; this is where one that speaks several (OpenAI
+      # chat completions and Responses) would choose.
+      #
+      # @param _model [String, nil]
+      # @param operation [Symbol]
+      # @return [Protocol]
+      def protocol_for(_model, operation:)
+        name = self.class.default_protocol
+        return protocol_instance(name) if self.class.supports?(operation)
+
+        raise NotImplementedError, "#{self.class.name.split('::').last} does not support #{operation}"
+      end
+
+      # @return [HttpClient] the connection to {#base_url}
+      def conn = connection(@base_url)
+
+      # Sends a chat request and returns the protocol's response object.
+      #
+      # @param options [Hash, CompletionRequest]
+      # @return [Object] e.g. {Protocols::ChatCompletions::Response}
+      # @raise [UnsupportedParameterError] for an option the protocol cannot carry
+      def completion(options)
+        request, protocol = chat_request(options, :chat)
+        body = finalize_body(:chat, protocol.render_chat(request, provider: slug), request)
+        path = endpoint(:chat, protocol.chat_path(request.model), protocol.chat_query)
+        response = connection_for(request.model).post(path) do |req|
+          req.headers.merge!(headers(:chat))
+          req.body = body
+        end
+
+        handle_response(response, protocol) { |b| protocol.wrap_chat(b, provider: slug) }
+      end
+
+      # Streams a chat request, yielding the protocol's chunk objects.
+      #
+      # @param options [Hash, CompletionRequest]
+      # @yield [Object] one chunk per server-sent event
+      # @return [Object] the protocol's response object for the final body
+      def stream(options, &block)
+        request, protocol = chat_request(options, :stream)
+        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
+        path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
+        response = connection_for(request.model).post_stream(path) do |stream|
+          stream.on_chunk { |chunk| block.call(protocol.wrap_stream_event(chunk)) }
+          stream.headers.merge!(headers(:stream))
+          stream.headers['Accept'] = 'text/event-stream'
+          stream.body = body
+        end
+
+        handle_response(response, protocol) { |b| protocol.wrap_chat(b, provider: slug) }
+      end
+
+      # @return [Object] the protocol's embedding response
+      def embedding(model:, input:, **options)
+        protocol = protocol_for(model, operation: :embed)
+        body = finalize_body(:embed, protocol.render_embed(model: model, input: input, **options), nil)
+        response = connection_for(model).post(endpoint(:embed, protocol.embed_path(model), {})) do |req|
+          req.headers.merge!(headers(:embed))
+          req.body = body
+        end
+
+        handle_response(response, protocol) { |b| protocol.wrap_embed(b) }
+      end
+
+      # @return [Array<String>] model ids from the provider's model list
+      def models
+        protocol = protocol_for(nil, operation: :models)
+        response = conn.get(endpoint(:models, protocol.models_path, {})) do |req|
+          req.headers.merge!(headers(:models))
+        end
+
+        handle_response(response, protocol) { |b| protocol.parse_models(b) }
+      end
+
+      private
+
+      # @return [String] the slug requests are tagged with
+      def slug = self.class.slug
+
+      def configured_api_key
+        Cosmos::Llm.configuration.public_send(self.class.config_key)&.api_key
+      rescue NoMethodError
+        nil
+      end
+
+      def protocol_instance(name)
+        @protocols[name] ||= begin
+          klass, options = self.class.protocols.fetch(name)
+          klass.new(**options)
+        end
+      end
+
+      def chat_request(options, operation)
+        request = prepare_request(CompletionRequest.from_options(options))
+        protocol = protocol_for(request.model, operation: operation)
+        protocol.check_options!(operation, request, provider: slug)
+        [request, protocol]
+      end
+
+      def connection(url)
+        @connections[url] ||= HttpClient.new(url: url)
+      end
+
+      # @param _model [String, nil]
+      # @return [HttpClient]
+      def connection_for(model) = connection(base_url_for(model))
+
+      # --- hooks ----------------------------------------------------------
+
+      # @param _model [String, nil]
+      # @return [String] the base URL for a request to +model+
+      def base_url_for(_model) = @base_url
+
+      # @param _operation [Symbol]
+      # @return [Hash] request headers
+      def headers(_operation) = { 'Authorization' => "Bearer #{@api_key}" }
+
+      # @param _operation [Symbol]
+      # @return [Hash] query parameters the provider adds
+      def query_params(_operation) = {}
+
+      # @param request [CompletionRequest]
+      # @return [CompletionRequest]
+      def prepare_request(request) = request
+
+      # @param _operation [Symbol]
+      # @param body [Hash]
+      # @param _request [CompletionRequest, nil]
+      # @return [Hash]
+      def finalize_body(_operation, body, _request) = body
+
+      # @param status [Integer]
+      # @return [Class<Error>]
+      def error_class_for(status)
+        case status
+        when 401 then AuthenticationError
+        when 429 then RateLimitError
+        when 400..499 then InvalidRequestError
+        when 500..599 then ServerError
+        else APIError
+        end
+      end
+
+      # --- plumbing -------------------------------------------------------
+
+      def endpoint(operation, path, protocol_query)
+        query = query_params(operation).merge(protocol_query)
+        query.empty? ? path : "#{path}?#{URI.encode_www_form(query)}"
+      end
+
+      # Yields the body of a 2xx response; raises for any other status.
+      #
+      # @param response [HttpClient::Response]
+      # @param protocol [Protocol] reads the error message
+      def handle_response(response, protocol = protocol_instance(self.class.default_protocol))
+        return block_given? ? yield(response.body) : response.body if (200..299).cover?(response.status)
+
+        error = error_class_for(response.status)
+        raise error, "Unexpected response code: #{response.status}" if error == APIError
+
+        raise error, protocol.error_message(response)
+      end
+    end
+  end
+end

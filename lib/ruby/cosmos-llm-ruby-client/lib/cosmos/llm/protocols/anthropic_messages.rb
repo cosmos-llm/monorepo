@@ -1,19 +1,74 @@
 # frozen_string_literal: true
 
+require 'json'
+require 'cosmos/llm/protocol'
+
 module Cosmos
   module Llm
-    module Wire
-      # Anthropic Messages: {Message} <-> wire JSON.
+    module Protocols
+      # Anthropic Messages (+POST /v1/messages+).
+      #
+      # Lowering of {Message} values:
       #
       # - System messages are hoisted into the top-level +system+ field.
       # - Tool-role messages become +user+ turns of +tool_result+ blocks, and
       #   consecutive results fold into one turn.
       # - Thinking is sent only with its signature, and only to the model that
-      #   wrote it ({Wire.replayable?}).
+      #   wrote it ({Protocol.replayable?}).
       # - Cache hints become +cache_control+; a message's hint goes on its last
       #   block that can carry one.
-      module Anthropic
+      #
+      # Legacy hash messages pass through as they are, apart from a leading
+      # system hash, which is hoisted. +max_tokens+ defaults to 1024, since
+      # the API requires it.
+      class AnthropicMessages < Protocol
         PROVIDER = 'anthropic'
+        DEFAULT_MAX_TOKENS = 1024
+
+        def self.operations = %i[chat stream]
+        def self.label = 'Anthropic Messages'
+
+        # --- instance seams ------------------------------------------------
+
+        # @return [Hash]
+        def render_chat(request, stream: false, **)
+          options = request.to_options
+          options['max_tokens'] ||= DEFAULT_MAX_TOKENS
+          options['stream'] = true if stream
+          messages = options['messages']
+          if request.ir_messages?
+            rendered = self.class.render(messages, model: options['model'], system: options['system'])
+            return options.except('system').merge(rendered)
+          end
+
+          legacy_body(options, messages)
+        end
+
+        def chat_path(_model, **) = '/v1/messages'
+
+        # @return [Response]
+        def wrap_chat(body, **) = (@response_class || Response).new(body)
+
+        # @return [StreamResponse]
+        def wrap_stream_event(event) = StreamResponse.new(event)
+
+        # The body for legacy message hashes, which pass through as they are
+        # apart from a leading system hash.
+        def legacy_body(options, messages)
+          system_message = nil
+          messages = messages&.dup || []
+          if messages.first && (messages.first['role'] || messages.first[:role]) == 'system'
+            system_message = messages.first['content'] || messages.first[:content]
+            messages = messages[1..] || []
+          end
+
+          body = options.merge('messages' => messages)
+          body['system'] = system_message if system_message
+          body
+        end
+        private :legacy_body
+
+        # --- lowering ------------------------------------------------------
 
         # Renders the request fields for a conversation.
         #
@@ -23,7 +78,7 @@ module Cosmos
         #   system messages (what +Client#with_system+ sets)
         # @return [Hash] +'messages'+, and +'system'+ when there is one
         def self.render(messages, model: nil, system: nil)
-          msgs = Wire.prepare(messages, provider: PROVIDER, model: model)
+          msgs = prepare(messages, provider: PROVIDER, model: model)
           system_msgs, rest = msgs.partition { |m| m.role == :system }
           out = { 'messages' => render_messages(rest) }
           sys = render_system(system, system_msgs)
@@ -99,7 +154,7 @@ module Cosmos
           when Block::Image then cached({ 'type' => 'image', 'source' => source(blk.source) }, blk.cache)
           when Block::Document
             cached({ 'type' => 'document', 'source' => source(blk.source, blk.media_type) }, blk.cache)
-          when Block::Audio then Wire.unsupported!('Anthropic', 'audio')
+          when Block::Audio then unsupported!('Anthropic', 'audio')
           when Block::Thinking
             return nil unless blk.signature
 
@@ -162,6 +217,157 @@ module Cosmos
           Message.new(role: :assistant, content: content,
                       meta: { finish_reason: body['stop_reason'], usage: body['usage'], model: body['model'],
                               provider: PROVIDER, raw: body }.compact)
+        end
+
+        # --- response objects ----------------------------------------------
+
+        # A Messages response, in the +choices+ shape callers have always
+        # read, plus provider-neutral readers.
+        class Response
+          attr_reader :raw_response
+
+          def initialize(response)
+            @raw_response = response
+          end
+
+          def choices
+            [Choice.new(@raw_response)]
+          end
+
+          def usage
+            @raw_response['usage']
+          end
+
+          def tool_use?
+            choices.first.tool_use?
+          end
+
+          # Provider-neutral assistant text.
+          def text
+            choices.first.message.content
+          end
+
+          # Top-level, provider-neutral tool calls: flat
+          # +{ 'id', 'name', 'input' }+ hashes with +input+ already parsed.
+          #
+          # NOTE: this is a *different* shape from {ResponseMessage#tool_calls}
+          # (+response.choices.first.message.tool_calls+), which returns
+          # OpenAI-function-call-shaped hashes with +arguments+ as a JSON
+          # string. Prefer this one unless you need that shape.
+          def tool_calls
+            (@raw_response['content'] || [])
+              .select { |block| block['type'] == 'tool_use' }
+              .map { |block| { 'id' => block['id'], 'name' => block['name'], 'input' => block['input'] || {} } }
+          end
+
+          # The response as a provider-neutral assistant message, every block
+          # kept in order (thinking included) so the turn can be replayed.
+          #
+          # @return [Message]
+          def to_message
+            @to_message ||= AnthropicMessages.parse(@raw_response)
+          end
+
+          def to_s
+            choices.map(&:to_s).join(' ')
+          end
+        end
+
+        # The single choice of a {Response}.
+        class Choice
+          attr_reader :message, :stop_reason
+
+          def initialize(response)
+            @message = ResponseMessage.new(response)
+            @stop_reason = response['stop_reason']
+          end
+
+          def tool_use?
+            @stop_reason == 'tool_use'
+          end
+
+          def to_s
+            @message.to_s
+          end
+        end
+
+        # The assistant message of a {Choice}: text blocks joined, and tool
+        # calls in the OpenAI function-call shape (+arguments+ a JSON string;
+        # see {Response#tool_calls} for the parsed form).
+        class ResponseMessage
+          attr_reader :role, :content, :tool_calls, :raw_content
+
+          def initialize(response)
+            @role = response['role']
+            @raw_content = response['content'] || []
+            @content = extract_text_content
+            @tool_calls = extract_tool_calls
+          end
+
+          def to_s
+            @content
+          end
+
+          private
+
+          def extract_text_content
+            @raw_content.select { |block| block['type'] == 'text' }.map { |block| block['text'] }.join(' ')
+          end
+
+          def extract_tool_calls
+            @raw_content.select { |block| block['type'] == 'tool_use' }.map do |block|
+              { 'id' => block['id'], 'type' => 'function',
+                'function' => { 'name' => block['name'], 'arguments' => JSON.generate(block['input']) } }
+            end
+          end
+        end
+
+        # One server-sent event. Only +content_block_delta+ events carry
+        # choices.
+        class StreamResponse
+          attr_reader :choices, :type
+
+          def initialize(parsed)
+            @type = parsed['type']
+            @choices = @type == 'content_block_delta' ? [StreamChoice.new(parsed)] : []
+          end
+
+          def to_s
+            @choices.map(&:to_s).join(' ')
+          end
+        end
+
+        # The choice of a {StreamResponse}.
+        class StreamChoice
+          attr_reader :delta
+
+          def initialize(event)
+            @delta = StreamDelta.new(event['delta'])
+          end
+
+          def to_s
+            @delta.to_s
+          end
+        end
+
+        # The delta of a {StreamChoice}.
+        class StreamDelta
+          attr_reader :type, :text
+
+          def initialize(delta)
+            @type = delta['type']
+            @text = delta['text']
+          end
+
+          def to_s
+            @text || ''
+          end
+        end
+
+        # @return [Hash{String => Class}]
+        def self.legacy_classes
+          { 'Response' => Response, 'Choice' => Choice, 'Message' => ResponseMessage,
+            'StreamResponse' => StreamResponse, 'StreamChoice' => StreamChoice, 'StreamDelta' => StreamDelta }
         end
       end
     end

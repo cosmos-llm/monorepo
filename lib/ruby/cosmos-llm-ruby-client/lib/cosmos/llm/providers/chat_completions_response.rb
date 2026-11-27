@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'json'
-require 'cosmos/llm/wire'
 
 module Cosmos
   module Llm
@@ -38,7 +37,7 @@ module Cosmos
         #
         # @return [Cosmos::Llm::Message]
         def to_message
-          @to_message ||= Cosmos::Llm::Wire::ChatCompletions.parse(@raw_response, provider: provider_slug)
+          @to_message ||= Cosmos::Llm::Protocols::ChatCompletions.parse(@raw_response, provider: provider_slug)
         end
 
         # @return [Hash, nil] the provider's +usage+ block
@@ -49,9 +48,10 @@ module Cosmos
 
         private
 
-        # The slug of the provider class this response class is nested in.
+        # The slug the response was made with, or else that of the provider
+        # class this response class is nested in.
         def provider_slug
-          self.class.name.to_s.split('::')[-2]&.downcase
+          @provider || self.class.name.to_s.split('::')[-2]&.downcase
         end
 
         def message

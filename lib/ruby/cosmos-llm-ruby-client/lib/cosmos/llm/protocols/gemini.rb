@@ -1,0 +1,411 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'cosmos/llm/protocol'
+
+module Cosmos
+  module Llm
+    module Protocols
+      # Google Gemini +generateContent+ / +streamGenerateContent+.
+      #
+      # Lowering of {Message} values:
+      #
+      # - System messages become +systemInstruction+.
+      # - +assistant+ is +model+; tool results go in a +user+ turn as
+      #   +functionResponse+ parts, named after the function that was called
+      #   (looked up from the matching tool call).
+      # - Images, documents and audio become +inlineData+ (base64) or
+      #   +fileData+ (URL or uploaded file).
+      # - Thinking is dropped. Replaying Gemini thought signatures is not
+      #   handled yet (-1060).
+      #
+      # Legacy hash messages are translated too: string content, and the
+      # Anthropic +tool_use+ / +tool_result+ blocks +Tool::Loop+ writes.
+      # Tools become +functionDeclarations+ with the schema trimmed to the
+      # keys Gemini accepts; sampling options go in +generationConfig+. Other
+      # options are not sent, and +stop+ and +tool_choice+, which the
+      # request has no field for here, raise {UnsupportedParameterError}.
+      class Gemini < Protocol
+        PROVIDER = 'google'
+        SCHEMA_KEYS = %w[type description properties required items enum format nullable].freeze
+
+        def self.operations = %i[chat stream embed]
+        def self.label = 'Gemini'
+
+        def rejected_options(operation)
+          %i[chat stream].include?(operation) ? %w[stop tool_choice] : []
+        end
+
+        # --- instance seams ------------------------------------------------
+
+        # @return [Hash]
+        def render_chat(request, **)
+          messages = request.messages
+          body = if request.ir_messages?
+                   rendered = self.class.render(messages, model: request.model)
+                   { contents: rendered['contents'], systemInstruction: rendered['systemInstruction'] }.compact
+                 else
+                   legacy_contents(messages)
+                 end
+
+          tools = transform_tools(request.tools)
+          body[:tools] = tools if tools
+
+          config = { temperature: request.temperature, maxOutputTokens: request.max_tokens, topP: request.top_p,
+                     topK: request.extra['top_k'] }.compact
+          body[:generationConfig] = config unless config.empty?
+          body
+        end
+
+        def chat_path(model, stream: false)
+          "/v1beta/models/#{model}:#{stream ? 'streamGenerateContent' : 'generateContent'}"
+        end
+
+        def chat_query(stream: false) = stream ? { 'alt' => 'sse' } : {}
+
+        # @return [Response]
+        def wrap_chat(body, **) = (@response_class || Response).new(body)
+
+        # @return [StreamResponse]
+        def wrap_stream_event(event) = StreamResponse.new(event)
+
+        def render_embed(input:, **) = { content: { parts: [{ text: input }] } }
+
+        def embed_path(model) = "/v1beta/models/#{model}:embedContent"
+
+        # @return [EmbeddingResponse]
+        def wrap_embed(body) = EmbeddingResponse.new(body)
+
+        # --- legacy hash translation ---------------------------------------
+
+        # @api private
+        def legacy_contents(messages)
+          system_messages = messages.select { |m| symbolic(m, :role) == 'system' }
+          conversation = messages.reject { |m| symbolic(m, :role) == 'system' }
+
+          body = {
+            contents: conversation.map do |msg|
+              { role: symbolic(msg, :role) == 'assistant' ? 'model' : 'user',
+                parts: content_to_parts(symbolic(msg, :content)) }
+            end
+          }
+          if system_messages.any?
+            body[:systemInstruction] = {
+              parts: [{ text: system_messages.map { |m| text_of(symbolic(m, :content)) }.join("\n") }]
+            }
+          end
+          body
+        end
+
+        # @api private
+        def transform_tools(tools)
+          return nil if tools.nil? || tools.empty?
+
+          declarations = tools.map do |tool|
+            schema = symbolic(tool, :input_schema) || symbolic(tool, :parameters)
+            decl = { name: symbolic(tool, :name) }
+            description = symbolic(tool, :description)
+            decl[:description] = description if description
+            decl[:parameters] = sanitize_schema(schema) if schema && !schema_empty?(schema)
+            decl
+          end
+          [{ functionDeclarations: declarations }]
+        end
+
+        # --- lowering ------------------------------------------------------
+
+        # Renders the request fields for a conversation.
+        #
+        # @param messages [Array<Message, Hash>]
+        # @param model [String, nil]
+        # @return [Hash] +'contents'+, and +'systemInstruction'+ when there is one
+        def self.render(messages, model: nil)
+          msgs = prepare(messages, provider: PROVIDER, model: model)
+          system_msgs, rest = msgs.partition { |m| m.role == :system }
+          names = rest.flat_map(&:tool_calls).to_h { |c| [c.id, c.name] }
+          out = { 'contents' => contents(rest, names) }
+          unless system_msgs.empty?
+            out['systemInstruction'] = { 'parts' => [{ 'text' => system_msgs.map(&:text).join("\n") }] }
+          end
+          out
+        end
+
+        # @api private
+        def self.contents(messages, names)
+          messages.each_with_object([]) do |msg, wire|
+            parts = msg.content.filter_map { |b| part(b, names, msg.name) }
+            next if parts.empty?
+
+            role = msg.role == :assistant ? 'model' : 'user'
+            prev = wire.last
+            # Parallel function responses belong in one turn.
+            if msg.tool_result? && prev && prev['role'] == 'user' &&
+               prev['parts'].all? { |p| p.key?('functionResponse') }
+              prev['parts'].concat(parts)
+            else
+              wire << { 'role' => role, 'parts' => parts }
+            end
+          end
+        end
+
+        # @api private
+        def self.part(blk, names, fallback_name)
+          case blk
+          when Block::Text then blk.text.empty? ? nil : { 'text' => blk.text }
+          when Block::Image then media(blk.source, blk.source.media_type)
+          when Block::Document, Block::Audio then media(blk.source, blk.media_type)
+          when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => blk.input } }
+          when Block::ToolResult
+            name = names[blk.tool_use_id] || fallback_name || blk.tool_use_id
+            { 'functionResponse' => { 'name' => name, 'response' => { 'result' => blk.text } } }
+          end
+        end
+
+        # @api private
+        def self.media(src, media_type)
+          case src.kind
+          when :base64 then { 'inlineData' => { 'mimeType' => media_type, 'data' => src.data } }
+          else
+            data = { 'fileUri' => src.kind == :url ? src.url : src.file_id }
+            data['mimeType'] = media_type if media_type
+            { 'fileData' => data }
+          end
+        end
+
+        # Parses a +generateContent+ response body into an assistant {Message}.
+        #
+        # Thought parts become thinking blocks (with +thoughtSignature+ as the
+        # signature). Function calls get our own ids; Gemini's id, when it
+        # sends one, is kept as +provider_id+.
+        #
+        # @param body [Hash] the parsed response
+        # @return [Message]
+        def self.parse(body)
+          candidate = body.dig('candidates', 0) || {}
+          origin = { provider: PROVIDER, model: body['modelVersion'] }
+          content = (candidate.dig('content', 'parts') || []).filter_map do |p|
+            next unless p.is_a?(Hash)
+
+            if (fc = p['functionCall'])
+              Block::ToolUse.new(name: fc['name'], input: fc['args'] || {}, provider_id: fc['id'])
+            elsif p['thought'] && p['text']
+              Block::Thinking.new(text: p['text'], signature: p['thoughtSignature'], origin: origin)
+            elsif p['text']
+              Block::Text.new(text: p['text'])
+            end
+          end
+          Message.new(role: :assistant, content: content,
+                      meta: { finish_reason: candidate['finishReason'], usage: body['usageMetadata'],
+                              model: body['modelVersion'], provider: PROVIDER, raw: body }.compact)
+        end
+
+        # --- response objects ----------------------------------------------
+
+        # A +generateContent+ response, in the +choices+ shape callers have
+        # always read, plus provider-neutral readers.
+        class Response
+          attr_reader :raw_response
+
+          def initialize(response)
+            @raw_response = response
+          end
+
+          def choices
+            [Choice.new(@raw_response['candidates']&.first)]
+          end
+
+          # @return [Array<Hash>] the first candidate's parts
+          def parts
+            @raw_response.dig('candidates', 0, 'content', 'parts') || []
+          end
+
+          def tool_use?
+            parts.any? { |p| p.is_a?(Hash) && p['functionCall'] }
+          end
+
+          # @return [Hash, nil] Gemini's +usageMetadata+ (+promptTokenCount+,
+          #   +candidatesTokenCount+, +totalTokenCount+)
+          def usage
+            @raw_response['usageMetadata']
+          end
+
+          # The response as a provider-neutral assistant message. Function
+          # calls get our own ids; Gemini's, when present, is +provider_id+.
+          #
+          # @return [Message]
+          def to_message
+            @to_message ||= Gemini.parse(@raw_response)
+          end
+
+          # Provider-neutral assistant text: all text parts joined.
+          def text
+            parts.filter_map { |p| p['text'] if p.is_a?(Hash) }.join
+          end
+
+          # Provider-neutral tool calls: +{ 'id', 'name', 'input' }+ with
+          # +input+ parsed. Gemini gives no call id, so a stable one is made
+          # from position and name, for tool_result correlation.
+          def tool_calls
+            parts.each_with_index.filter_map do |p, i|
+              next unless p.is_a?(Hash) && (fc = p['functionCall'])
+
+              { 'id' => "call_#{i}_#{fc['name']}", 'name' => fc['name'], 'input' => fc['args'] || {} }
+            end
+          end
+
+          def to_s
+            choices.map(&:to_s).join(' ')
+          end
+        end
+
+        # The first candidate of a {Response}.
+        class Choice
+          attr_reader :message
+
+          def initialize(candidate)
+            @message = ResponseMessage.new(candidate&.dig('content', 'parts') || [])
+          end
+
+          def to_s
+            @message.to_s
+          end
+        end
+
+        # A candidate's text parts, joined.
+        class ResponseMessage
+          attr_reader :content
+
+          def initialize(parts)
+            parts = [parts] unless parts.is_a?(Array)
+            @content = parts.filter_map { |p| p.is_a?(Hash) ? p['text'] : nil }.join
+          end
+
+          def to_s
+            @content
+          end
+        end
+
+        # One server-sent event of a streamed response.
+        class StreamResponse
+          attr_reader :choices
+
+          def initialize(parsed)
+            @choices = [StreamChoice.new(parsed)]
+          end
+
+          def to_s
+            @choices.map(&:to_s).join
+          end
+        end
+
+        # The choice of a {StreamResponse}.
+        class StreamChoice
+          attr_reader :delta
+
+          def initialize(parsed)
+            @delta = StreamDelta.new(parsed.dig('candidates', 0, 'content', 'parts', 0))
+          end
+
+          def to_s
+            @delta.to_s
+          end
+        end
+
+        # The first part of a streamed candidate.
+        class StreamDelta
+          attr_reader :content
+
+          def initialize(part)
+            @content = part&.dig('text') || ''
+          end
+
+          def to_s
+            @content
+          end
+        end
+
+        # An +embedContent+ response: one vector.
+        class EmbeddingResponse
+          attr_reader :embedding, :embeddings
+
+          def initialize(data)
+            @embedding = data.dig('embedding', 'values')
+            @embeddings = [@embedding].compact
+          end
+
+          def to_a
+            @embedding
+          end
+        end
+
+        # @return [Hash{String => Class}]
+        def self.legacy_classes
+          { 'Response' => Response, 'Choice' => Choice, 'Message' => ResponseMessage,
+            'StreamResponse' => StreamResponse, 'StreamChoice' => StreamChoice, 'StreamDelta' => StreamDelta,
+            'EmbeddingResponse' => EmbeddingResponse }
+        end
+
+        private
+
+        def symbolic(hash, key)
+          return nil unless hash.is_a?(Hash)
+
+          hash[key] || hash[key.to_s]
+        end
+
+        def content_to_parts(content)
+          return [{ text: content.to_s }] unless content.is_a?(Array)
+
+          parts = content.filter_map { |block| block_to_part(block) }
+          parts.empty? ? [{ text: '' }] : parts
+        end
+
+        def block_to_part(block)
+          return { text: block.to_s } unless block.is_a?(Hash)
+
+          case symbolic(block, :type)
+          when 'tool_use'
+            { functionCall: { name: symbolic(block, :name), args: symbolic(block, :input) || {} } }
+          when 'tool_result'
+            { functionResponse: { name: symbolic(block, :name) || symbolic(block, :tool_use_id),
+                                  response: { result: stringify(symbolic(block, :content)) } } }
+          else
+            { text: symbolic(block, :text) || '' }
+          end
+        end
+
+        def text_of(content)
+          return content.to_s unless content.is_a?(Array)
+
+          content.map { |b| b.is_a?(Hash) ? (b['text'] || b[:text]) : b }.compact.join("\n")
+        end
+
+        def stringify(value)
+          value.is_a?(String) ? value : JSON.generate(value)
+        end
+
+        def schema_empty?(schema)
+          props = symbolic(schema, :properties)
+          props.nil? || props.empty?
+        end
+
+        # Gemini rejects JSON Schema keys outside a small set.
+        def sanitize_schema(schema)
+          return schema unless schema.is_a?(Hash)
+
+          schema.each_with_object({}) do |(k, v), out|
+            key = k.to_s
+            next unless SCHEMA_KEYS.include?(key)
+
+            out[key] =
+              case key
+              when 'properties' then (v || {}).transform_values { |sub| sanitize_schema(sub) }
+              when 'items' then sanitize_schema(v)
+              else v
+              end
+          end
+        end
+      end
+    end
+  end
+end

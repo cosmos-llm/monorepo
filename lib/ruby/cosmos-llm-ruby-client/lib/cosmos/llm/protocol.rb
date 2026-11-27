@@ -1,0 +1,272 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'cosmos/llm/errors'
+require 'cosmos/llm/message'
+require 'cosmos/llm/completion_request'
+
+module Cosmos
+  module Llm
+    # How to talk to a family of APIs: IR in, wire JSON out, and back.
+    #
+    # A protocol is stateless. It knows nothing about base URLs, keys or
+    # connections; that is the {Provider}'s job. Each operation has three
+    # seams:
+    #
+    # - +render_*+ turns IR into a request body,
+    # - +*_path+ (and +*_query+) names the endpoint, relative to the
+    #   provider's base URL,
+    # - +parse_*+ / +wrap_*+ turn a parsed response body back into IR, or
+    #   into the response objects the client has always returned.
+    #
+    # Operations are +:chat+, +:stream+, +:embed+ and +:models+. A protocol
+    # lists the ones it serves in {.operations}; a provider asked for any
+    # other raises +NotImplementedError+ naming itself and the operation.
+    #
+    # The class methods are the lowering rules every protocol shares: a
+    # thinking block is replayed only to the model that produced it
+    # ({.replayable?}), so switching models mid-chat never sends a foreign
+    # signature.
+    #
+    # @example A protocol for a new wire format
+    #   class MyProtocol < Cosmos::Llm::Protocol
+    #     def self.operations = %i[chat]
+    #     def render_chat(request, provider:, stream: false) = request.to_options
+    #     def chat_path(_model, stream: false) = 'v1/generate'
+    #     def wrap_chat(body, provider:) = MyResponse.new(body)
+    #   end
+    class Protocol
+      # @return [Array<Symbol>] the operations this protocol serves
+      def self.operations = []
+
+      # Whether this protocol lowers {Message} values in +messages+ itself.
+      # When false, {Client} lowers them to chat-completions hashes first.
+      #
+      # @return [Boolean]
+      def self.renders_messages? = true
+
+      # @return [String] a human name for error messages
+      def self.label = name.to_s.split('::').last
+
+      # Classes a provider may expose under its own legacy names, keyed by
+      # suffix (+'Response'+ becomes +GroqResponse+). See
+      # {Provider.legacy_constants}.
+      #
+      # @return [Hash{String => Class}]
+      def self.legacy_classes = {}
+
+      # @param response_class [Class, nil] the chat response class to wrap
+      #   bodies in, for a provider that adds readers of its own
+      def initialize(response_class: nil)
+        @response_class = response_class
+      end
+
+      # @return [Boolean] whether +operation+ is served
+      def supports?(operation) = self.class.operations.include?(operation)
+
+      # Options of +operation+ this wire format cannot carry. They raise
+      # {UnsupportedParameterError} instead of being dropped.
+      #
+      # @param _operation [Symbol]
+      # @return [Array<String>]
+      def rejected_options(_operation) = []
+
+      # IR fields no protocol lowers yet. Set, they raise rather than vanish.
+      UNLOWERED = %w[reasoning cache_tools].freeze
+
+      # Raises for the first option in +request+ this protocol cannot send.
+      #
+      # @param operation [Symbol]
+      # @param request [CompletionRequest]
+      # @param provider [String, nil] slug, for the message
+      # @raise [UnsupportedParameterError]
+      # @return [void]
+      def check_options!(operation, request, provider: nil)
+        bad = (rejected_options(operation) & request.to_options.keys).first
+        bad ||= UNLOWERED.find { |f| request.public_send(f) }
+        raise UnsupportedParameterError.new(bad, provider: provider, operation: operation) if bad
+      end
+
+      # --- chat ---------------------------------------------------------
+
+      # @param request [CompletionRequest]
+      # @param provider [String] the slug of the provider the request goes to
+      # @param stream [Boolean]
+      # @return [Hash] the request body
+      def render_chat(_request, **)
+        unsupported!(:chat)
+      end
+
+      # @param model [String, nil]
+      # @param stream [Boolean]
+      # @return [String] the path, relative to the provider's base URL
+      def chat_path(_model, **)
+        unsupported!(:chat)
+      end
+
+      # @param stream [Boolean]
+      # @return [Hash] query parameters the endpoint needs
+      def chat_query(**) = {}
+
+      # Wraps a parsed body in the response object callers have always had
+      # (+choices+, +text+, +tool_calls+, +usage+, +to_message+).
+      #
+      # @param body [Hash]
+      # @param provider [String]
+      def wrap_chat(_body, **)
+        unsupported!(:chat)
+      end
+
+      # @param body [Hash]
+      # @param provider [String]
+      # @return [Message] the assistant turn
+      def parse_chat(body, provider:) = wrap_chat(body, provider: provider).to_message
+
+      # Wraps one parsed server-sent event. The chunk model replacing these
+      # objects is -1049's.
+      #
+      # @param event [Hash]
+      def wrap_stream_event(_event)
+        unsupported!(:stream)
+      end
+
+      # --- embeddings -----------------------------------------------------
+
+      # @return [Hash] the request body
+      def render_embed(**)
+        unsupported!(:embed)
+      end
+
+      # @return [String]
+      def embed_path(_model)
+        unsupported!(:embed)
+      end
+
+      # @param body [Hash]
+      def wrap_embed(_body)
+        unsupported!(:embed)
+      end
+
+      # --- models ---------------------------------------------------------
+
+      # @return [String]
+      def models_path = unsupported!(:models)
+
+      # @param body [Hash]
+      # @return [Array<String>]
+      def parse_models(_body)
+        unsupported!(:models)
+      end
+
+      # --- errors ---------------------------------------------------------
+
+      # The message for a failed response: +"<status> Error: <text>"+.
+      #
+      # @param response [#status, #body]
+      # @return [String]
+      def error_message(response)
+        body = response.body
+        if body.is_a?(String)
+          body = begin
+            JSON.parse(body)
+          rescue JSON::ParserError
+            nil
+          end
+        end
+        text = (body.is_a?(Hash) && error_text(body)) || response.body
+        "#{response.status} Error: #{text}"
+      end
+
+      # @param body [Hash] a parsed error body
+      # @return [String, nil]
+      def error_text(body) = body.dig('error', 'message')
+
+      # --- shared lowering rules -----------------------------------------
+
+      # Whether a list of messages holds any {Message} values, which is how a
+      # protocol tells an IR request from a legacy hash one.
+      #
+      # @param messages [Object]
+      # @return [Boolean]
+      def self.ir?(messages)
+        messages.is_a?(Array) && messages.any?(Message)
+      end
+
+      # Coerces every message and drops thinking that may not be replayed to
+      # +provider+ / +model+.
+      #
+      # @param messages [Array<Message, Hash>]
+      # @param provider [String] slug of the provider the request goes to
+      # @param model [String, nil] model the request goes to
+      # @return [Array<Message>]
+      def self.prepare(messages, provider:, model:)
+        messages.map do |value|
+          msg = Message.coerce(value)
+          next msg unless msg.role == :assistant
+
+          kept = msg.content.reject { |b| thinking?(b) && !replayable?(b, provider: provider, model: model) }
+          kept.size == msg.content.size ? msg : msg.with(content: kept)
+        end
+      end
+
+      # @return [Boolean] whether +block+ is thinking or redacted thinking
+      def self.thinking?(block)
+        block.is_a?(Block::Thinking) || block.is_a?(Block::RedactedThinking)
+      end
+
+      # Whether a thinking block may be sent to +provider+ / +model+.
+      #
+      # A block with no origin replays as it is. One with an origin replays
+      # only to the same provider and model. Model ids compare after dropping
+      # a date or +-latest+ suffix, since a response names the dated model
+      # where the request may have used the undated alias.
+      #
+      # @return [Boolean]
+      def self.replayable?(block, provider:, model:)
+        origin = block.origin
+        return true if origin.nil?
+        return false if origin.provider && origin.provider != provider.to_s
+        return true if origin.model.nil? || model.nil?
+
+        same_model?(origin.model, model.to_s)
+      end
+
+      # @api private
+      def self.same_model?(left, right)
+        base = ->(id) { id.sub(/-(\d{8}|latest)\z/, '') }
+        left == right || base[left] == base[right]
+      end
+
+      # Parses a JSON-string tool argument list, as OpenAI sends it.
+      # Malformed or empty arguments become an empty hash.
+      #
+      # @param args [String, Hash, nil]
+      # @return [Hash]
+      def self.parse_arguments(args) = Block.parse_arguments(args)
+
+      # A +data:+ URL for a base64 source.
+      #
+      # @return [String]
+      def self.data_url(media_type, data)
+        "data:#{media_type};base64,#{data}"
+      end
+
+      # Raises for a block a protocol cannot carry, naming both.
+      #
+      # @raise [InvalidRequestError]
+      def self.unsupported!(protocol, what)
+        raise InvalidRequestError, "#{protocol} cannot carry #{what}"
+      end
+
+      private
+
+      def unsupported!(operation)
+        raise NotImplementedError, "#{self.class.label} does not support #{operation}"
+      end
+    end
+
+    # The protocols that ship with the gem.
+    module Protocols
+    end
+  end
+end

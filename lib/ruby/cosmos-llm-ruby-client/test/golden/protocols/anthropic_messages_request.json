@@ -1,0 +1,56 @@
+{
+  "model": "claude-sonnet-4-5",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What is 2+2?"
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "Let me check."
+        },
+        {
+          "type": "tool_use",
+          "id": "call_1",
+          "name": "calc",
+          "input": {
+            "expr": "2+2"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "tool_use_id": "call_1",
+          "content": "4"
+        }
+      ]
+    }
+  ],
+  "temperature": 0.2,
+  "max_tokens": 256,
+  "tools": [
+    {
+      "name": "calc",
+      "description": "Evaluate arithmetic",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr"
+        ]
+      }
+    }
+  ],
+  "system": "Be brief."
+}

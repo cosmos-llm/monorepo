@@ -230,6 +230,9 @@ Cosmos::Llm.configure do
 end
 
 require 'cosmos/llm/message'
+require 'cosmos/llm/completion_request'
+require 'cosmos/llm/protocol'
+require 'cosmos/llm/provider'
 require 'cosmos/llm/wire'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/client'
