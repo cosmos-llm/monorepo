@@ -204,6 +204,23 @@ mod loop_irs {
         ]
     }
 
+    /// What the run-integrity layer adds: a stream warning and the stop it
+    /// causes.
+    pub fn integrity_events() -> Vec<AgentEvent> {
+        vec![
+            AgentEvent::StreamWarning {
+                warning: cosmos_llm::StreamWarning::new(
+                    cosmos_llm::StreamWarningKind::FabricatedRoleMarker,
+                    "the model wrote a '## user' line; the text from it on was dropped",
+                ),
+            },
+            AgentEvent::TurnFinished {
+                turn: 1,
+                stop: TurnStop::OutputRejected,
+            },
+        ]
+    }
+
     /// What a foreign agent's run adds: calls it makes itself, a target path
     /// known mid-stream, a reasoning-token count and a raw frame.
     pub fn backend_events() -> Vec<AgentEvent> {
@@ -463,6 +480,11 @@ mod loop_golden {
     golden!(decision_golden, "decision", decisions());
     golden!(agent_event_golden, "agent_event", events());
     golden!(backend_event_golden, "backend_event", backend_events());
+    golden!(
+        integrity_event_golden,
+        "integrity_event",
+        integrity_events()
+    );
     golden!(user_input_golden, "user_input", user_input());
     golden!(thread_status_golden, "thread_status", statuses());
     golden!(loop_policy_golden, "loop_policy", loop_policy());
@@ -525,6 +547,7 @@ mod loop_golden {
         write(dir, "decision", &decisions());
         write(dir, "agent_event", &events());
         write(dir, "backend_event", &backend_events());
+        write(dir, "integrity_event", &integrity_events());
         write(dir, "user_input", &user_input());
         write(dir, "thread_status", &statuses());
         write(dir, "loop_policy", &loop_policy());

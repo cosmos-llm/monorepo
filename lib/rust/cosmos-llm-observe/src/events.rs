@@ -138,7 +138,10 @@ impl EventRedactor {
             | AgentEvent::Usage { .. }
             | AgentEvent::TurnFinished { .. }
             | AgentEvent::ThinkingTokens { .. }
-            | AgentEvent::Timeline { .. } => {}
+            | AgentEvent::Timeline { .. }
+            // The detail is the filter's own wording; the dropped text is
+            // never on the event.
+            | AgentEvent::StreamWarning { .. } => {}
             // A foreign agent's raw frame can hold anything it printed.
             AgentEvent::Raw { value, .. } => *value = Value::String(placeholder("raw_frame")),
             // A variant added later: mask every string in it rather than

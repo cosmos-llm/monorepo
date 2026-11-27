@@ -1,0 +1,11 @@
+[
+  {
+    :type "stream_warning"
+    :warning {:detail "the model wrote a '\#\# user' line; the text from it on was dropped" :kind "fabricated_role_marker"}
+  }
+  {
+    :stop {:type "output_rejected"}
+    :turn 1
+    :type "turn_finished"
+  }
+]

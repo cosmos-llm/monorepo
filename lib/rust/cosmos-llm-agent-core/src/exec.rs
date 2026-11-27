@@ -408,6 +408,14 @@ pub async fn run_exec<W: Write, E: Write>(
                         });
                         ExecStop::Error
                     }
+                    Some(StopReason::OutputRejected) => {
+                        result.error.get_or_insert_with(|| {
+                            "the run was stopped: the model wrote a line that would read as \
+another turn"
+                                .into()
+                        });
+                        ExecStop::Error
+                    }
                     _ => ExecStop::Error,
                 };
                 if result.stop_reason == ExecStop::Error && result.error.is_none() {

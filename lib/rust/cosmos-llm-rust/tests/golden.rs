@@ -102,6 +102,16 @@ fn completion_request() {
     check::<CompletionRequestEq>("completion_request");
 }
 
+#[test]
+fn stream_chunk_with_a_warning_and_markers() {
+    check::<StreamChunk>("stream_chunk_filtered");
+}
+
+#[test]
+fn marker_protocol() {
+    check::<cosmos_llm::MarkerProtocol>("marker_protocol");
+}
+
 /// `CompletionRequest` holds a cancellation token, which has no equality, so
 /// compare through its serialized form.
 #[derive(Debug, Serialize, serde::Deserialize)]

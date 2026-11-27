@@ -436,6 +436,15 @@ fn profile(category: FailureCategory, stage: FailureStage) -> Profile {
             A::FixConfiguration,
             false,
         ),
+        // The model broke the transcript's framing. A retry would show the
+        // user the same text again, so it is not offered.
+        C::OutputRejected => p(
+            M::ProtocolError,
+            D::CrossBoundary,
+            O::Provider,
+            A::Rephrase,
+            false,
+        ),
         C::Cancelled => p(M::Cancelled, D::ClientProduct, O::Nobody, A::None, false),
         C::Aborted => p(M::UserAbort, D::PolicyAdmission, O::Nobody, A::None, false),
         C::LimitReached => p(
@@ -570,6 +579,7 @@ fn stop_name(stop: TurnStop) -> &'static str {
         TurnStop::Aborted => "aborted",
         TurnStop::Interrupted => "interrupted",
         TurnStop::LoopDetected => "loop_detected",
+        TurnStop::OutputRejected => "output_rejected",
     }
 }
 
@@ -703,6 +713,11 @@ fn lifecycle(shape: &Shape<'_>) -> Finding {
                 C::LimitReached,
                 code,
                 "the loop guard halted a run that was not making progress",
+            ),
+            TurnStop::OutputRejected => found(
+                C::OutputRejected,
+                code,
+                "the model wrote a line that would read as another turn",
             ),
             _ if !shape.final_turn_output => {
                 found(C::EmptyOutput, code, "the model returned no output")

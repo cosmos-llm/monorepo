@@ -450,7 +450,7 @@ impl Thread {
             steps += outcome.steps_taken;
             let stop = matches!(
                 outcome.reason,
-                StopReason::Interrupted | StopReason::Aborted
+                StopReason::Interrupted | StopReason::Aborted | StopReason::OutputRejected
             );
             last = Some(outcome);
             if stop {

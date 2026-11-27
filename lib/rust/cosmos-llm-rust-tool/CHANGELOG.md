@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Output integrity
+
+- The loop runs every response's text through `cosmos_llm::RoleSpoofGuard`.
+  A fabricated `## user` / `## assistant` / `## system` line and the text
+  after it never reach the user or the history; `AgentEvent::StreamWarning`
+  reports it. `AgentLoop::with_role_guard` picks `abort` (the default: the
+  run ends with `StopReason::OutputRejected` and `TurnStop::OutputRejected`,
+  and that response's tool calls are not run), `warn` (carry on) or `off`.
+  `classify_run` reads the stop as `output_rejected`, not retryable.
+
 ### Foreign agent backends
 
 - `ToolOrigin` (`native`, or `backend` with the backend's id and its own tool

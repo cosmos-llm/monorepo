@@ -5,7 +5,7 @@
 //! every frontend consume these without depending on loop internals. On the
 //! wire each enum is a `type`-tagged, `snake_case` object.
 
-use cosmos_llm::ContentBlock;
+use cosmos_llm::{ContentBlock, StreamWarning};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -155,6 +155,9 @@ pub enum TurnStop {
     Interrupted,
     /// The loop guard halted a run that was repeating failing calls.
     LoopDetected,
+    /// A stream filter rejected the model's output, such as a fabricated
+    /// `## user` line; see [`AgentEvent::StreamWarning`].
+    OutputRejected,
 }
 
 /// One thing that happened during a run, in order.
@@ -303,6 +306,14 @@ pub enum AgentEvent {
     LoopHalted {
         /// What was seen.
         detection: LoopDetection,
+    },
+    /// A stream filter found a problem in the model's output and removed
+    /// the offending text before it was shown. With the default
+    /// [`RoleGuard::Abort`](crate::agent::RoleGuard::Abort), a
+    /// `TurnFinished` with [`TurnStop::OutputRejected`] follows.
+    StreamWarning {
+        /// What was found.
+        warning: StreamWarning,
     },
     /// A turn ended.
     TurnFinished {

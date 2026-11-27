@@ -180,7 +180,8 @@ pub use spec::{ToolEffect, ToolHints, ToolSpec};
 
 #[cfg(feature = "agent")]
 pub use agent::{
-    event_channel, AgentLoop, Completer, LoopEvent, RunHandles, RunOutcome, StopReason, TokenUsage,
+    event_channel, AgentLoop, Completer, LoopEvent, RoleGuard, RunHandles, RunOutcome, StopReason,
+    TokenUsage,
 };
 #[cfg(feature = "agent")]
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};

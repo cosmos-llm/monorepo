@@ -1,0 +1,6 @@
+{
+  "name": "cosmos-done",
+  "nonce": "3f9c2a7d10b84e56a1c0d2e3f4a5b6c7",
+  "when": "you have finished the task",
+  "attrs": ["status"]
+}

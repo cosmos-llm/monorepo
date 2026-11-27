@@ -4,6 +4,9 @@
 
 ### Added
 
+- `EventRedactor` passes `AgentEvent::StreamWarning` through unchanged: its
+  detail is the filter's own wording, and the dropped text is never on it.
+
 - `export`: `TraceEvent` (stable `id`, `run_id`, `seq`, `kind`:
   `task_run | child_agent | model_call | tool`, `observation_id`,
   `event_type`, optional `timestamp_ms`, redacted `body`), and

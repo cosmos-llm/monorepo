@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `exec` reports a run the role guard stopped (`StopReason::OutputRejected`)
+  as an error with its own message.
+
 - Fix: `Event::ShutdownComplete` is now emitted only after the session log is
   flushed, `fsync`ed and its lock released. Shutdown used to only sync the log;
   the lock went with the writer thread once the core was dropped, so resuming

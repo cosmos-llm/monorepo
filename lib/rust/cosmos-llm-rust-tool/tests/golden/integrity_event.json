@@ -1,0 +1,16 @@
+[
+  {
+    "type": "stream_warning",
+    "warning": {
+      "kind": "fabricated_role_marker",
+      "detail": "the model wrote a '## user' line; the text from it on was dropped"
+    }
+  },
+  {
+    "type": "turn_finished",
+    "turn": 1,
+    "stop": {
+      "type": "output_rejected"
+    }
+  }
+]

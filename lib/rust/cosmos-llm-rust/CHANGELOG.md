@@ -28,6 +28,19 @@
 
 ### Added
 
+- `integrity` module: output-integrity filters for a text stream, all built
+  on one `HoldbackScanner` (hold any tail that could still become a match,
+  cap the hold, release it as prose on `flush`). `RoleSpoofGuard` trips on a
+  line starting `## user`, `## assistant` or `## system` (case-sensitive,
+  a non-letter must follow, never across lines) and drops the text from it
+  on. `MarkerProtocol` renders a prompt section with a per-run nonce, and its
+  `MarkerExtractor` strips `<name key="…"/>` markers from the text, reporting
+  each as a `Marker` that is `authenticated` only when the key matches, with
+  `fenced` set inside a code block. `StreamFilter` / `filter_stream` apply
+  them to a `CompletionStream`. `StreamChunk` gained `warning` and `markers`
+  fields (struct literals need `..Default::default()`), and
+  `FailureCategory` gained `output_rejected`.
+
 - Isoquant provider (`isoquant`): OpenAI-compatible chat completions, tool
   calling, streaming, and model listing against `https://api.isoquant.ai/v1`.
   `reasoning_effort` is rounded to the levels each model accepts (`low`/`high`/`max`
