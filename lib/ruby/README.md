@@ -40,6 +40,21 @@ Pre-built tools for common operations:
 - Grep search
 - Web fetch
 
+### `cosmos-llm-observe` — [cosmos-llm-ruby-observe](cosmos-llm-ruby-observe/)
+
+Redaction for logs, traces and exports. No dependencies within this repo.
+
+- Ordered secret and PII rules (`[REDACTED:<kind>]`), shared with the Rust crate
+- Fail-closed tool payload policy (pass, mask or drop per tool)
+- A redactor for tool-loop events
+
+```ruby
+require 'cosmos/llm/observe'
+
+text, counts = Cosmos::Llm::Observe.redact('key sk-lf-0123456789abcdef0123')
+# => ["key [REDACTED:langfuse]", { "langfuse" => 1 }]
+```
+
 ### `cosmos-llm-virtual-filesystem` — [cosmos-llm-ruby-virtual-filesystem](cosmos-llm-ruby-virtual-filesystem/)
 
 Hierarchical in-memory filesystem. The foundational layer — no upstream dependencies within this repo.
@@ -54,6 +69,8 @@ cosmos-llm-context
 cosmos-llm-tool    cosmos-llm (client)
         ↑
 cosmos-llm-tool-preset
+
+cosmos-llm-observe (standalone)
 ```
 
 ## Installing from GitHub
@@ -69,6 +86,7 @@ gem "cosmos-llm",                    github: "cosmos-llm/monorepo", glob: "lib/r
 gem "cosmos-llm-context",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-context/*.gemspec"
 gem "cosmos-llm-tool",               github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-tool/*.gemspec"
 gem "cosmos-llm-tool-preset",        github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-tool-preset/*.gemspec"
+gem "cosmos-llm-observe",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-observe/*.gemspec"
 gem "cosmos-llm-virtual-filesystem", github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-virtual-filesystem/*.gemspec"
 ```
 

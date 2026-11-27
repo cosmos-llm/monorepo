@@ -22,3 +22,7 @@
 - `events::EventRedactor` (feature `agent`): redacts
   `cosmos_llm_tool::AgentEvent`s for export.
 - `tests/fixtures/redaction.json`: shared input/output fixtures for the rules.
+  The Ruby gem `cosmos-llm-observe` (`lib/ruby/cosmos-llm-ruby-observe`) reads
+  this file and `data/redaction_rules.json` from here, so this crate holds the
+  canonical copies. Cases cover where the two regex engines could disagree:
+  Unicode white space, word boundaries and case folding, and non-ASCII digits.

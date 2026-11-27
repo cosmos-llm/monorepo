@@ -153,6 +153,55 @@
       "input": "type C:\\Users\\bob\\secrets.txt",
       "output": "type [REDACTED:local_path]",
       "counts": {"local_path": 1}
+    },
+    {
+      "name": "phone-shaped run inside a longer number is kept",
+      "input": "id 98765432109876543210",
+      "output": "id 98765432109876543210",
+      "counts": {}
+    },
+    {
+      "name": "multibyte text around a match",
+      "input": "café ☕ bob@example.com ✓ clé: AKIAIOSFODNN7EXAMPLE",
+      "output": "café ☕ [REDACTED:email] ✓ clé: [REDACTED:aws_access_key]",
+      "counts": {"aws_access_key": 1, "email": 1}
+    },
+    {
+      "name": "word boundary is unicode-aware",
+      "input": "éAKIAIOSFODNN7EXAMPLE",
+      "output": "éAKIAIOSFODNN7EXAMPLE",
+      "counts": {}
+    },
+    {
+      "name": "unicode white space ends a query value",
+      "input": "GET /x?token=abc123\u00a0next",
+      "output": "GET /x?token=[REDACTED:api_key_query]\u00a0next",
+      "counts": {"api_key_query": 1}
+    },
+    {
+      "name": "unicode white space ends a home path",
+      "mode": "mask",
+      "input": "open /home/alice/notes\u2003done",
+      "output": "open [REDACTED:local_path]\u2003done",
+      "counts": {"local_path": 1}
+    },
+    {
+      "name": "case-insensitive rules fold the kelvin sign",
+      "input": "x?\u212aey=abc",
+      "output": "x?\u212aey=[REDACTED:api_key_query]",
+      "counts": {"api_key_query": 1}
+    },
+    {
+      "name": "non-ascii digits are not phone numbers",
+      "input": "call \u0664\u0661\u0665\u0665\u0665\u0665\u0660\u0661\u0663\u0664",
+      "output": "call \u0664\u0661\u0665\u0665\u0665\u0665\u0660\u0661\u0663\u0664",
+      "counts": {}
+    },
+    {
+      "name": "bearer needs a space or tab, not a newline",
+      "input": "Authorization: Bearer\nabcdefghijklmnopqrstuvwxyz",
+      "output": "Authorization: Bearer\nabcdefghijklmnopqrstuvwxyz",
+      "counts": {}
     }
   ]
 }
