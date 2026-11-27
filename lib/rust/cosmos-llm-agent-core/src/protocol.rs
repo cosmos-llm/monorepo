@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use cosmos_llm::{ContentBlock, Reasoning};
 use cosmos_llm_coding_tools::FileDiff;
-use cosmos_llm_tool::{AgentEvent, Decision, StopReason, TokenUsage, ToolHints};
+use cosmos_llm_tool::{AgentEvent, Decision, StopReason, TokenUsage, ToolHints, UsageLedger};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -240,8 +240,19 @@ pub enum Event {
         reason: Option<StopReason>,
         /// Model turns taken.
         steps: u32,
-        /// Tokens used by the run.
+        /// Tokens used by the run, **including** what its subagents used —
+        /// the figure this field has always carried. The run's own share is
+        /// `usage` less `inherited_usage`, and is also `ledger.total()`.
         usage: TokenUsage,
+        /// The part of `usage` that subagents used, rolled up and marked
+        /// inherited. Absent when no subagent reported.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inherited_usage: Option<TokenUsage>,
+        /// Each request of the run, subagents' marked `inherited: true` and
+        /// excluded from `total()`. Absent on synthetic finishes (blocked or
+        /// failed input) and in logs written before it existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ledger: Option<UsageLedger>,
     },
     /// Something the user should know that is not an error.
     Warning {

@@ -12,6 +12,7 @@ use cosmos_llm::{ContentBlock, CosmosError, Message, Role};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{AgentLoop, Completer, RunHandles, RunOutcome, StopReason, TokenUsage};
+use crate::ledger::UsageLedger;
 
 /// Identifies a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -421,6 +422,7 @@ impl Thread {
         handles.status = Some(self.status.clone());
 
         let mut total = TokenUsage::default();
+        let mut ledger = UsageLedger::new();
         let mut steps = 0;
         let mut last: Option<RunOutcome> = None;
 
@@ -444,6 +446,7 @@ impl Thread {
             let outcome = result?;
 
             total.add(&outcome.usage);
+            ledger.append(outcome.ledger.clone());
             steps += outcome.steps_taken;
             let stop = matches!(
                 outcome.reason,
@@ -461,9 +464,12 @@ impl Thread {
             steps_taken: 0,
             reason: StopReason::Finished,
             usage: TokenUsage::default(),
+            ledger: UsageLedger::new(),
             messages: self.history.clone(),
         });
+        ledger.close(total);
         outcome.usage = total;
+        outcome.ledger = ledger;
         outcome.steps_taken = steps;
         outcome.messages = self.history.clone();
         Ok(outcome)

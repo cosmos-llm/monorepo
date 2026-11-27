@@ -159,6 +159,6 @@ pub use tokio_util::sync::CancellationToken;
 #[cfg(feature = "trongo")]
 pub use trongo::{from_trongo, to_trongo};
 pub use types::{
-    Choice, CompletionRequest, CompletionResponse, Message, RouteInfo, StreamAccumulator,
-    StreamChunk, ToolCall, ToolCallDelta, Usage,
+    Choice, CompletionRequest, CompletionResponse, CostStatus, InputAccounting, Message, RouteInfo,
+    StreamAccumulator, StreamChunk, ToolCall, ToolCallDelta, UnpricedReason, Usage, UsageSource,
 };

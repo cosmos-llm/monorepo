@@ -11,7 +11,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use cosmos_llm::{
-    from_trongo, to_trongo, CompletionRequest, Message, ModelInfo, Reasoning, StreamChunk,
+    from_trongo, to_trongo, CompletionRequest, Message, ModelInfo, Reasoning, StreamChunk, Usage,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -90,6 +90,11 @@ fn model_info() {
 fn egress_policy_and_denial() {
     check::<cosmos_llm::EgressPolicy>("egress_policy");
     check::<cosmos_llm::EgressDenial>("egress_denial");
+}
+
+#[test]
+fn usage_with_provenance() {
+    check::<Vec<Usage>>("usage_provenance");
 }
 
 #[test]

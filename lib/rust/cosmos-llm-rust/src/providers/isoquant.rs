@@ -494,6 +494,7 @@ mod tests {
         let usage = resp.usage.unwrap();
         assert_eq!(usage.prompt_tokens, 10);
         assert_eq!(usage.cache_read_tokens, Some(4));
+        assert_eq!(usage.accounting, Some(crate::InputAccounting::Inclusive));
     }
 
     #[test]

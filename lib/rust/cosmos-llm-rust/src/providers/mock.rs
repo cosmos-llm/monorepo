@@ -41,8 +41,8 @@ use crate::error::CosmosError;
 use crate::providers::{CompletionStream, Provider};
 use crate::reasoning::ThinkingDelta;
 use crate::types::{
-    Choice, CompletionRequest, CompletionResponse, Message, StreamChunk, ToolCall, ToolCallDelta,
-    Usage,
+    Choice, CompletionRequest, CompletionResponse, CostStatus, InputAccounting, Message,
+    StreamChunk, ToolCall, ToolCallDelta, Usage, UsageSource,
 };
 
 /// Name this provider reports from [`Provider::name`] and attaches to errors.
@@ -784,6 +784,8 @@ fn response_of(
 /// longer response must report more tokens.
 fn estimated_usage(completion: &str) -> Usage {
     Usage::from_tokens(0, tokens_in(completion))
+        .with_provenance(InputAccounting::Inclusive, UsageSource::Estimated)
+        .with_cost_status(CostStatus::NotMetered)
 }
 
 /// Rough token count: one per four characters, minimum one for any text.
