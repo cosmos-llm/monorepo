@@ -66,9 +66,10 @@ module Cosmos
                 is_binary = content.include?("\x00")
 
                 if is_binary
-                  # For binary files, return raw content without line formatting
+                  # For binary files, return raw content without line formatting,
+                  # counted as a single unit so read_lines never exceeds total_lines
                   formatted_content = content
-                  total_lines = 0
+                  total_lines = 1
                   read_lines = 1
                   start_line = 1
                   end_line = 1
