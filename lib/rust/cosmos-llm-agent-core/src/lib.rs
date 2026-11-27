@@ -11,6 +11,9 @@
 //!   (150), plugged in as an [`Approver`](cosmos_llm_tool::Approver) in front
 //!   of the interactive one ([`approval`]).
 //! - [`budget`]: how full the window is, before sending (160).
+//! - [`skill`]: `SKILL.md` folders from ordered roots, with shadowing,
+//!   rename aliases, a path preamble and pre-flight reads (1105). One
+//!   [`SkillSet`] feeds the prompt index and the `load_skill` tool.
 //! - [`config`] and [`eval`]: [`CoreConfig`] loaded from `.trongo` (or TOML),
 //!   evaluated in a sandbox with a few pure host builtins (005).
 //!
@@ -56,6 +59,7 @@ pub mod policy;
 pub mod protocol;
 pub mod record;
 pub mod session;
+pub mod skill;
 pub mod subagent;
 pub mod trongo;
 
@@ -85,4 +89,8 @@ pub use policy::{
 pub use protocol::{Envelope, Event, Op, PROTOCOL_VERSION};
 pub use record::{BlobRef, DisplayItem, FileChange, Fork, MsgId, Record, RECORD_VERSION};
 pub use session::{LoadedSession, SessionLog, SessionStore, SessionSummary, SessionWriter};
+pub use skill::{
+    load_skill_tool, Deprecation, LoadedSkills, Resolved, ShadowedSkill, SkillError, SkillOrigin,
+    SkillRegistry, SkillRoot, SkillSet, SkillSpec, LOAD_SKILL_TOOL, SKILL_CATALOG, SKILL_FILE,
+};
 pub use subagent::{AgentSet, AgentSpec, SubagentOptions, SUBAGENT_ID_SEP};

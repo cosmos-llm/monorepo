@@ -1,0 +1,29 @@
+[
+  {
+    :aliases {:slides "deck"}
+    :shadowed [
+      {:by "project" :id "api" :origin "builtin" :path "/opt/app/skills/api"}
+    ]
+    :skills [
+      {
+        :body "Check `references/api.md` first.\n"
+        :description "Call the API"
+        :id "api"
+        :origin "project"
+        :preflight ["references/api.md"]
+        :root "/repo/.cosmos/skills/api"
+        :side_files ["references/api.md" "scripts/check.sh"]
+      }
+      {
+        :aliases ["slides"]
+        :allowed_tools ["read" "write"]
+        :body "Use 16:9.\n"
+        :description "Slide decks"
+        :id "deck"
+        :origin "builtin"
+        :root "/opt/app/skills/deck"
+      }
+    ]
+    :workspace "/repo"
+  }
+]
