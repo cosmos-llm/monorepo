@@ -122,7 +122,7 @@ fn unknown_adapters_name_the_alternatives() {
     let err = invoke(&["parse", "q -> a", "--adapter", "xml"], "").unwrap_err();
     assert_eq!(
         err,
-        "unknown adapter 'xml'; available: chat, json, json_schema"
+        "unknown adapter 'xml'; available: chat, json, json_schema, tagged"
     );
 }
 
@@ -136,6 +136,6 @@ fn plugins_lists_the_builtin_adapters() {
         .iter()
         .map(|row| row["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["chat", "json", "json_schema"]);
+    assert_eq!(names, ["chat", "json", "json_schema", "tagged"]);
     assert!(invoke(&["plugins"], "").unwrap().contains("* chat"));
 }
