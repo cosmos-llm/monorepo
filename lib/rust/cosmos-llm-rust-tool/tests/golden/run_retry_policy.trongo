@@ -1,0 +1,1 @@
+{:base_delay_ms 500 :billable true :max_delay_ms 8000 :max_retries 2 :max_retry_after_ms 60000 :rate_limit_base_delay_ms 1000 :replay_idempotent_tools true :resume false}

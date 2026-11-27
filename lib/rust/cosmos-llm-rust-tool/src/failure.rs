@@ -257,6 +257,9 @@ pub struct FailureEvidence {
     /// The HTTP status, when the error carries one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http_status: Option<u16>,
+    /// The delay the provider asked for (`Retry-After`), in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
     /// The pattern rule that matched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern_rule: Option<String>,
@@ -595,6 +598,9 @@ pub fn classify_run(events: &[AgentEvent], error: Option<&CosmosError>) -> RunFa
         let class = classify_error(err);
         evidence.error_variant = Some(err.variant_name().to_owned());
         evidence.http_status = err.http_status();
+        evidence.retry_after_ms = err
+            .retry_after()
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         match class.rule {
             Some(rule) => {
                 evidence.text_source = Some(TextSource::Error);

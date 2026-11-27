@@ -155,6 +155,25 @@ pub struct ToolSpec {
     /// The static [`ToolEffect`], when it is not what `hints` imply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<ToolEffect>,
+    /// Repeating a call with the same arguments has no further effect, so a
+    /// run that made it may be replayed from the start.
+    ///
+    /// Defaults to `false`: a tool nobody has vouched for is assumed unsafe
+    /// to repeat. Read-only tools are not assumed idempotent either (a
+    /// `random` or `now` tool reads nothing and still differs per call), so
+    /// mark them explicitly. See [`RunRetry`](crate::run_retry::RunRetry).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub idempotent: bool,
+    /// Each call is a paid submission (image or media generation, a batch
+    /// job): the provider may charge for it even when the response is lost.
+    /// Switches on the paid-request rule in
+    /// [`RunRetry`](crate::run_retry::RunRetry).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub billable: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl ToolSpec {
@@ -168,6 +187,8 @@ impl ToolSpec {
             timeout_ms: None,
             output_limit: None,
             effect: None,
+            idempotent: false,
+            billable: false,
         }
     }
 

@@ -157,6 +157,8 @@ pub mod failure;
 #[cfg(feature = "agent")]
 pub mod ledger;
 #[cfg(feature = "agent")]
+pub mod run_retry;
+#[cfg(feature = "agent")]
 pub mod thread;
 
 #[cfg(feature = "async")]
@@ -184,6 +186,8 @@ pub use events::{AgentEvent, ToolOutcome, TurnStop};
 pub use failure::{classify_run, FailureStage, RunFailure};
 #[cfg(feature = "agent")]
 pub use ledger::{LedgerEntry, UsageLedger};
+#[cfg(feature = "agent")]
+pub use run_retry::{RetryDecision, RetrySuppression, RunRetry, RunRetryPolicy, SideEffects};
 #[cfg(feature = "agent")]
 pub use thread::{
     validate_history, HistoryError, InputQueue, StatusCell, Thread, ThreadId, ThreadStatus,

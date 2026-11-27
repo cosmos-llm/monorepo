@@ -1,0 +1,15 @@
+[
+  {
+    "type": "retry",
+    "delay_ms": 250
+  },
+  {
+    "type": "resume",
+    "delay_ms": 20000,
+    "message": "The previous request failed with a transient error after some tool calls had already run. Treat every tool result already committed in this session as completed and do not repeat those tool calls. Continue from where you left off."
+  },
+  {
+    "type": "stop",
+    "reason": "billable_network_rejection"
+  }
+]

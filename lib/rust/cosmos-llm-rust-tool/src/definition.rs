@@ -136,6 +136,11 @@ pub struct ToolDefinition {
     pub base_hints: ToolHints,
     /// The static [`ToolEffect`], when it is not what the hints imply.
     pub base_effect: Option<ToolEffect>,
+    /// See [`ToolSpec::idempotent`]. Set it with
+    /// [`ToolDefinition::idempotent`].
+    pub idempotent: bool,
+    /// See [`ToolSpec::billable`]. Set it with [`ToolDefinition::billable`].
+    pub billable: bool,
     pub(crate) hints_fn: Option<HintsFn>,
     pub(crate) effect_fn: Option<EffectFn>,
     pub(crate) preview_fn: Option<PreviewFn>,
@@ -152,6 +157,8 @@ impl std::fmt::Debug for ToolDefinition {
             .field("output_limit", &self.output_limit)
             .field("base_hints", &self.base_hints)
             .field("base_effect", &self.base_effect)
+            .field("idempotent", &self.idempotent)
+            .field("billable", &self.billable)
             .field("handler", &self.handler)
             .finish()
     }
@@ -177,6 +184,8 @@ impl ToolDefinition {
             output_limit: None,
             base_hints: ToolHints::default(),
             base_effect: None,
+            idempotent: false,
+            billable: false,
             hints_fn: None,
             effect_fn: None,
             preview_fn: None,
@@ -204,6 +213,8 @@ impl ToolDefinition {
             output_limit: spec.output_limit,
             base_hints: spec.hints,
             base_effect: spec.effect,
+            idempotent: spec.idempotent,
+            billable: spec.billable,
             hints_fn: None,
             effect_fn: None,
             preview_fn: None,
@@ -224,7 +235,33 @@ impl ToolDefinition {
             .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         spec.output_limit = self.output_limit;
         spec.effect = self.base_effect;
+        spec.idempotent = self.idempotent;
+        spec.billable = self.billable;
         spec
+    }
+
+    /// Marks the tool as safe to repeat with the same arguments
+    /// ([`ToolSpec::idempotent`]). Off by default.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use cosmos_llm_tool::ToolDefinition;
+    ///
+    /// assert!(!ToolDefinition::new("write").spec().idempotent);
+    /// assert!(ToolDefinition::new("read").idempotent(true).spec().idempotent);
+    /// ```
+    #[must_use]
+    pub fn idempotent(mut self, yes: bool) -> Self {
+        self.idempotent = yes;
+        self
+    }
+
+    /// Marks each call as a paid submission ([`ToolSpec::billable`]).
+    #[must_use]
+    pub fn billable(mut self, yes: bool) -> Self {
+        self.billable = yes;
+        self
     }
 
     /// Marks the tool as read-only (read, glob, grep, list).

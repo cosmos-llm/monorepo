@@ -1,0 +1,10 @@
+{
+  "max_retries": 2,
+  "resume": false,
+  "replay_idempotent_tools": true,
+  "billable": true,
+  "rate_limit_base_delay_ms": 1000,
+  "base_delay_ms": 500,
+  "max_delay_ms": 8000,
+  "max_retry_after_ms": 60000
+}

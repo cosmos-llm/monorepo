@@ -146,5 +146,13 @@
     "type": "error",
     "message": "rate limited",
     "retryable": true
+  },
+  {
+    "type": "retry_decided",
+    "attempt": 1,
+    "decision": {
+      "type": "stop",
+      "reason": "user_visible_output_seen"
+    }
   }
 ]

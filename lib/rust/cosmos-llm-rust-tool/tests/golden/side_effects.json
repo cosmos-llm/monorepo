@@ -1,0 +1,7 @@
+{
+  "visible_output": 2,
+  "tool_calls": 1,
+  "non_idempotent_calls": 1,
+  "writes": 1,
+  "billable_submits": 0
+}

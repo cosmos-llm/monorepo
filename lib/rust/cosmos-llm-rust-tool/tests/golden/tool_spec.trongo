@@ -2,6 +2,7 @@
   :description "Read a file"
   :effect "read_only"
   :hints {:destructive false :read_only true}
+  :idempotent true
   :name "read"
   :output_limit {
     :max_bytes 30000

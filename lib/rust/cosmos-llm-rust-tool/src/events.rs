@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::agent::TokenUsage;
 use crate::approval::{ApprovalRequest, Decision};
 use crate::loop_guard::LoopDetection;
+use crate::run_retry::RetryDecision;
 
 /// Text shown to the model for a call that was cut short by an interrupt.
 pub const INTERRUPTED_TEXT: &str = "Interrupted by user";
@@ -279,5 +280,14 @@ pub enum AgentEvent {
         message: String,
         /// Whether trying again may succeed.
         retryable: bool,
+    },
+    /// A run driven by [`RunRetry`](crate::run_retry::RunRetry) failed, and
+    /// this is what happens next. Follows the attempt's `Error`; a `retry`
+    /// or `resume` is followed by a new attempt starting at turn 1.
+    RetryDecided {
+        /// The attempt that failed, counting from 1.
+        attempt: u32,
+        /// Retry, resume, or stop.
+        decision: RetryDecision,
     },
 }
