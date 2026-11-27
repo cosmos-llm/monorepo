@@ -86,23 +86,24 @@ module Cosmos
           chunks
         end
 
-        def message_provider(_slug) = PROVIDER
+        def stream_message(acc, state, **) = super(acc, state, provider: PROVIDER)
 
         # @api private
         def part_chunks(part, state)
           return [] unless part.is_a?(Hash)
+          return [call_chunk(part['functionCall'], state)] if part['functionCall']
+          return thought_chunks(part) if part['thought'] && part['text']
 
-          if (call = part['functionCall'])
-            index = state[:tools] = state.fetch(:tools, -1) + 1
-            delta = ToolCallDelta.new(index: index, id: call['id'], name: call['name'],
-                                      arguments: JSON.generate(call['args'] || {}))
-            [StreamChunk.new(tool_calls: [delta])]
-          elsif part['thought'] && part['text']
-            thought_chunks(part)
-          elsif part['text']
-            part['text'].empty? ? [] : [StreamChunk.text(part['text'])]
-          else []
-          end
+          [StreamChunk.text(part['text'].to_s)].reject(&:empty?)
+        end
+
+        # A +functionCall+ arrives whole: one fragment with all the arguments.
+        #
+        # @api private
+        def call_chunk(call, state)
+          index = state[:tools] = state.fetch(:tools, -1) + 1
+          StreamChunk.new(tool_calls: [ToolCallDelta.new(index: index, id: call['id'], name: call['name'],
+                                                         arguments: JSON.generate(call['args'] || {}))])
         end
 
         # @api private

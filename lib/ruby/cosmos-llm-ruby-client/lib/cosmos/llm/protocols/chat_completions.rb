@@ -78,11 +78,16 @@ module Cosmos
           choice = Array(event['choices']).first
           return usage ? [StreamChunk.new(usage: usage)] : [] unless choice
 
+          [choice_chunk(choice, usage, state)]
+        end
+
+        # @api private
+        def choice_chunk(choice, usage, state)
           delta = choice['delta'] || {}
-          [StreamChunk.new(delta: delta['content'].is_a?(String) ? delta['content'] : '',
-                           finish_reason: choice['finish_reason'], usage: usage,
-                           tool_calls: tool_call_deltas(delta['tool_calls'], state),
-                           thinking: reasoning_delta(delta))]
+          content = delta['content']
+          StreamChunk.new(delta: content.is_a?(String) ? content : '', finish_reason: choice['finish_reason'],
+                          usage: usage, tool_calls: tool_call_deltas(delta['tool_calls'], state),
+                          thinking: reasoning_delta(delta))
         end
 
         def render_embed(model:, input:, **options) = { model: model, input: input, **options }

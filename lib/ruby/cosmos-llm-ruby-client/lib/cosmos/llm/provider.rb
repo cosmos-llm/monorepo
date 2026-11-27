@@ -236,17 +236,9 @@ module Cosmos
       #   arguments that are not valid JSON once the stream ends
       def stream(options, &block)
         request, protocol = chat_request(options, :stream)
-        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
-        path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
         acc = StreamAccumulator.new
         state = protocol.stream_state
-        response = connection_for(request.model).post_stream(path) do |stream|
-          stream.on_chunk { |event| stream_event(protocol, state, acc, event, &block) }
-          stream.headers.merge!(headers(:stream))
-          stream.headers['Accept'] = 'text/event-stream'
-          stream.body = body
-        end
-
+        response = open_stream(request, protocol) { |event| stream_event(protocol, state, acc, event, &block) }
         handle_response(response, protocol) { protocol.stream_message(acc, state, provider: slug) }
       end
 
@@ -295,6 +287,18 @@ module Cosmos
         protocol = protocol_for(request.model, operation: operation)
         protocol.check_options!(operation, request, provider: slug)
         [request, protocol]
+      end
+
+      # Posts a streamed request, handing each parsed event to the block.
+      def open_stream(request, protocol, &on_event)
+        body = finalize_body(:stream, protocol.render_chat(request, provider: slug, stream: true), request)
+        path = endpoint(:stream, protocol.chat_path(request.model, stream: true), protocol.chat_query(stream: true))
+        connection_for(request.model).post_stream(path) do |stream|
+          stream.on_chunk(&on_event)
+          stream.headers.merge!(headers(:stream))
+          stream.headers['Accept'] = 'text/event-stream'
+          stream.body = body
+        end
       end
 
       # Parses one event, folds its chunks into +acc+ and yields the ones

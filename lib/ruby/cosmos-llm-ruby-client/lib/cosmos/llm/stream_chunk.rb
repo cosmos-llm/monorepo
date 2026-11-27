@@ -34,14 +34,15 @@ module Cosmos
       def self.from_h(hash)
         return hash unless hash.is_a?(Hash)
 
-        get = ->(key) { hash[key.to_s] || hash[key] }
-        case get[:type].to_s
-        when 'text' then Text.new(index: get[:index], text: get[:text])
-        when 'signature' then Signature.new(index: get[:index], signature: get[:signature])
-        when 'redacted' then Redacted.new(index: get[:index], data: get[:data])
-        else raise ArgumentError, "unknown thinking delta type #{get[:type].inspect}"
-        end
+        hash = hash.transform_keys(&:to_s)
+        klass = TYPES[hash['type'].to_s]
+        raise ArgumentError, "unknown thinking delta type #{hash['type'].inspect}" unless klass
+
+        klass.new(**klass.members.to_h { |m| [m, hash[m.to_s]] })
       end
+
+      # Delta classes by their +type+ tag.
+      TYPES = { 'text' => Text, 'signature' => Signature, 'redacted' => Redacted }.freeze
     end
 
     # A partial tool call in a {StreamChunk}. Providers stream arguments as

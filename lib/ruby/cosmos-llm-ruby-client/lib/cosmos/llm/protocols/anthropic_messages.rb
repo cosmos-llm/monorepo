@@ -74,21 +74,28 @@ module Cosmos
           end
         end
 
-        def message_provider(_slug) = PROVIDER
+        def stream_message(acc, state, **) = super(acc, state, provider: PROVIDER)
 
         # @api private
         def block_start(block, index, state)
           case block['type']
-          when 'tool_use'
-            input = block['input']
-            args = input.is_a?(Hash) && !input.empty? ? JSON.generate(input) : nil
-            [tool_chunk(state, index, id: block['id'], name: block['name'], arguments: args)]
+          when 'tool_use' then [tool_start(block, index, state)]
           when 'redacted_thinking'
             [StreamChunk.new(thinking: ThinkingDelta::Redacted.new(index: index, data: block['data']))]
           when 'thinking' then thinking_chunks(index, block['thinking'], block['signature'])
-          when 'text' then block['text'].to_s.empty? ? [] : [StreamChunk.text(block['text'])]
+          when 'text' then [StreamChunk.text(block['text'])].reject(&:empty?)
           else []
           end
+        end
+
+        # A +tool_use+ block names the call; its input normally follows as
+        # +input_json_delta+ fragments, so an empty start input is not sent.
+        #
+        # @api private
+        def tool_start(block, index, state)
+          input = block['input']
+          args = JSON.generate(input) if input.is_a?(Hash) && !input.empty?
+          tool_chunk(state, index, id: block['id'], name: block['name'], arguments: args)
         end
 
         # @api private

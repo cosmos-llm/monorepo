@@ -63,7 +63,7 @@ module Cosmos
           result = run_loop(StreamingClient.new(turns), events)
 
           assert_equal 'Done.', result[:text]
-          deltas = events.select { |kind, _| kind == :delta }.map { |_, chunk| chunk.text }
+          deltas = events.filter_map { |kind, chunk| chunk.text if kind == :delta }
 
           assert_equal ['Let me ', 'echo.', 'Done.'], deltas.reject(&:empty?)
           assert_equal 'echoed:x', events.find { |k, _| k == :tool }[1][:result]

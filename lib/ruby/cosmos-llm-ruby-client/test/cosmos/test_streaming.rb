@@ -34,18 +34,14 @@ module StreamingTestHelpers
   # Provider#stream does, and returns the chunks and the final message.
   def replay(protocol, provider, pieces)
     parser = EventStreamParser::Parser.new
-    acc = Cosmos::Llm::StreamAccumulator.new
     state = protocol.stream_state
     chunks = []
     pieces.each do |piece|
       parser.feed(piece) do |_type, data|
-        next if data == '[DONE]'
-
-        new_chunks = protocol.parse_stream_event(JSON.parse(data), state)
-        new_chunks.each { |c| acc.push(c) }
-        chunks.concat(new_chunks)
+        chunks.concat(protocol.parse_stream_event(JSON.parse(data), state)) unless data == '[DONE]'
       end
     end
+    acc = chunks.each_with_object(Cosmos::Llm::StreamAccumulator.new) { |c, a| a.push(c) }
     [chunks, protocol.stream_message(acc, state, provider: provider)]
   end
 
@@ -222,7 +218,8 @@ class TestProviderStream < Minitest::Test
   end
 
   def test_an_anthropic_error_event_maps_its_type
-    body = "event: error\ndata: #{JSON.generate(type: 'error', error: { type: 'rate_limit_error', message: 'slow' })}\n\n"
+    error = { type: 'error', error: { type: 'rate_limit_error', message: 'slow' } }
+    body = "event: error\ndata: #{JSON.generate(error)}\n\n"
     stub_sse('https://api.anthropic.com/v1/messages', body)
 
     assert_raises(Cosmos::Llm::RateLimitError) do

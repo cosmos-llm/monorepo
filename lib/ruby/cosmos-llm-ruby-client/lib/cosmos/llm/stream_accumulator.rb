@@ -114,13 +114,7 @@ module Cosmos
       end
 
       def push_thinking(delta)
-        kind = delta.is_a?(ThinkingDelta::Redacted) ? :redacted : :thinking
-        slot = @slots.find { |s| s[:kind] == kind && s[:index] == delta.index }
-        unless slot
-          slot = { kind: kind, index: delta.index, text: +'', data: +'', signature: nil }
-          @slots << slot
-        end
-
+        slot = thinking_slot(delta.is_a?(ThinkingDelta::Redacted) ? :redacted : :thinking, delta.index)
         case delta
         when ThinkingDelta::Text then slot[:text] << delta.text.to_s
         when ThinkingDelta::Signature then (slot[:signature] ||= +'') << delta.signature.to_s
@@ -128,15 +122,24 @@ module Cosmos
         end
       end
 
+      def thinking_slot(kind, index)
+        found = @slots.find { |s| s[:kind] == kind && s[:index] == index }
+        return found if found
+
+        @slots << { kind: kind, index: index, text: +'', data: +'', signature: nil }
+        @slots.last
+      end
+
       def push_tool_call(delta)
-        call = @calls[delta.index]
-        unless call
-          call = @calls[delta.index] = { id: nil, name: +'', arguments: +'' }
-          @slots << { kind: :tool, index: delta.index }
-        end
+        call = (@calls[delta.index] ||= new_call(delta.index))
         call[:id] = delta.id if delta.id
         call[:name] = String.new(delta.name) if delta.name
         call[:arguments] << delta.arguments if delta.arguments
+      end
+
+      def new_call(index)
+        @slots << { kind: :tool, index: index }
+        { id: nil, name: +'', arguments: +'' }
       end
 
       def tool_use(call)

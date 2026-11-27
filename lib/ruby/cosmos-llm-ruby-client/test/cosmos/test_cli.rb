@@ -88,6 +88,13 @@ class TestCLI < Minitest::Test
     assert_includes $stdout.string, 'Hello! How can I help you?'
   end
 
+  # A mocked +stream+ yields one StreamChunk per text and returns the
+  # message they add up to.
+  def streams(expectation, *texts)
+    expectation.multiple_yields(*texts.map { |t| [Cosmos::Llm::StreamChunk.text(t)] })
+               .returns(Cosmos::Llm::Message.assistant(texts.join))
+  end
+
   def test_prompt_command_with_streaming
     client_mock = mock('client')
 
@@ -95,11 +102,10 @@ class TestCLI < Minitest::Test
     Cosmos::Llm::Client.expects(:new).with(:openai).returns(client_mock)
 
     client_mock.expects(:stream?).returns(true)
-    client_mock.expects(:stream).with(
-      model: 'gpt-3.5-turbo',
-      messages: [{ role: 'user', content: 'Stream test' }]
-    ).multiple_yields(*['Hello', ' ', 'world'].map { |t| [Cosmos::Llm::StreamChunk.text(t)] })
-               .returns(Cosmos::Llm::Message.assistant('Hello world'))
+    streams(client_mock.expects(:stream).with(
+              model: 'gpt-3.5-turbo',
+              messages: [{ role: 'user', content: 'Stream test' }]
+            ), 'Hello', ' ', 'world')
 
     @cli.invoke(:prompt, ['Stream test'])
 

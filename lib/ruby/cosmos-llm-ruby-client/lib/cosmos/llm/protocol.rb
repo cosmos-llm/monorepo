@@ -143,10 +143,7 @@ module Cosmos
       # @param state [Hash] from {#stream_state}, the same for every event of
       #   one stream
       # @return [Array<StreamChunk>]
-      def parse_stream_event(event, _state = {})
-        text = wrap_stream_event(event).to_s
-        text.empty? ? [] : [StreamChunk.text(text)]
-      end
+      def parse_stream_event(event, _state = {}) = [StreamChunk.text(wrap_stream_event(event).to_s)].reject(&:empty?)
 
       # The error an event carries in place of data, if any: a bare
       # +{"error": ...}+ object, which OpenAI-compatible APIs, Anthropic
@@ -155,28 +152,20 @@ module Cosmos
       # @param event [Hash]
       # @return [Hash, nil] the error object (+message+, +type+, +code+, ...)
       def stream_error(event)
-        error = event.is_a?(Hash) ? event['error'] : nil
-        return nil if error.nil?
-
-        error.is_a?(Hash) ? error : { 'message' => error.to_s }
+        error = event['error'] if event.is_a?(Hash)
+        error.nil? || error.is_a?(Hash) ? error : { 'message' => error.to_s }
       end
 
-      # The assistant message a finished stream amounts to.
+      # The assistant message a finished stream amounts to. A protocol whose
+      # parsed messages name a fixed provider (Anthropic, Gemini) passes that
+      # instead of the slug.
       #
-      # @param accumulator [StreamAccumulator]
+      # @param acc [StreamAccumulator]
       # @param state [Hash] from {#stream_state}; +:model+ names the model
-      # @param provider [String] the provider slug
+      # @param provider [String] the provider slug, recorded in +meta+ and on
+      #   thinking origins
       # @return [Message]
-      def stream_message(accumulator, state, provider:)
-        accumulator.to_message(provider: message_provider(provider), model: state[:model])
-      end
-
-      # The provider name a parsed message records, in +meta+ and on
-      # thinking origins.
-      #
-      # @param slug [String]
-      # @return [String]
-      def message_provider(slug) = slug
+      def stream_message(acc, state, provider:) = acc.to_message(provider: provider, model: state[:model])
 
       # Wraps one parsed server-sent event in the chunk object streaming
       # used to yield.

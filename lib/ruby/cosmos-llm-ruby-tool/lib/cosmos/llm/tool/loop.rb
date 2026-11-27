@@ -166,7 +166,8 @@ module Cosmos
           max_steps.times do |i|
             steps_taken = i + 1
             log.turn_started(steps_taken)
-            response = log.model_call { model_turn(client, { messages: messages, tools: tool_schemas }, stream, on_event) }
+            params = { messages: messages, tools: tool_schemas }
+            response = log.model_call { model_turn(client, params, stream, on_event) }
             last_text = response.text.to_s unless response.text.to_s.empty?
             usage = add_usage(usage, response)
             log.text(response.text.to_s)
