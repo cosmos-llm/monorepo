@@ -1,0 +1,60 @@
+[
+  {
+    :id "stats"
+    :status {
+      :data {:label "a/b" :value 42}
+      :type "refreshed"
+    }
+  }
+  {
+    :id "gone"
+    :status {
+      :data {}
+      :missing_paths ["/stars"]
+      :type "refreshed"
+    }
+  }
+  {
+    :id "post"
+    :status {
+      :refusal {:effect "mutating" :type "not_read_only"}
+      :type "refused"
+    }
+  }
+  {
+    :id "paid"
+    :status {
+      :refusal {:type "billable"}
+      :type "refused"
+    }
+  }
+  {
+    :id "x"
+    :status {
+      :refusal {:tool "x" :type "unknown_tool"}
+      :type "refused"
+    }
+  }
+  {
+    :id "m"
+    :status {
+      :refusal {
+        :error {:pointer "stars" :type "bad_pointer"}
+        :type "mapping"
+      }
+      :type "refused"
+    }
+  }
+  {
+    :id "slow"
+    :status {:after_ms 30000 :limit "per_call" :type "timed_out"}
+  }
+  {
+    :id "late"
+    :status {:after_ms 120000 :limit "total" :type "timed_out"}
+  }
+  {
+    :id "broken"
+    :status {:message "upstream 503" :type "failed"}
+  }
+]

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Replayable tool calls
+
+- `replay`: stored read-only calls that refresh their data with no model.
+  `ReplayableCall { v, id, tool, args, effect, mapping }` is data;
+  `OutputMapping { paths: [DataPath { from, to }], transform }` copies JSON
+  Pointer paths and applies a fixed `Transform` (`identity`,
+  `compact_table`, `metric_summary`). `ReplayableCall::record` (feature
+  `agent`) builds one from a real `ToolOutcome` and refuses a call that was
+  not read-only or that failed. `refresh(calls, registry, opts)` (feature
+  `async`) re-checks each tool as registered now (read-only, and not
+  billable unless `allow_billable`), runs the rest with a per-call (30 s)
+  and total (120 s) limit, and returns one `ReplayResult` per call:
+  `refreshed`, `refused`, `timed_out` (which limit) or `failed`. Golden files
+  `replayable_call`, `replay_result`.
+
 ### Human input requests
 
 - `human_input`: typed questions for a person. `HumanInputRequest` (`id`,

@@ -1,0 +1,32 @@
+[
+  {
+    :args {:repo "a/b"}
+    :effect "read_only"
+    :id "stats"
+    :mapping {
+      :paths [
+        {:from "/stars" :to "/value"}
+        {:from "/repo" :to "/label"}
+      ]
+      :transform "metric_summary"
+    }
+    :tool "repo_stats"
+    :v 1
+  }
+  {
+    :args {}
+    :effect "read_only"
+    :id "issues"
+    :mapping {:transform "compact_table"}
+    :tool "issues"
+    :v 1
+  }
+  {
+    :args nil
+    :effect "read_only"
+    :id "raw"
+    :mapping {:transform "identity"}
+    :tool "repo_stats"
+    :v 1
+  }
+]
