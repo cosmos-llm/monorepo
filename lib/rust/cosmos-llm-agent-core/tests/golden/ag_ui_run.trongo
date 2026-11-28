@@ -1,0 +1,339 @@
+[
+  {
+    :event {:protocolVersion "1.0" :runId "run-1" :threadId "thread-1" :type "RUN_STARTED"}
+    :seq 1
+  }
+  {
+    :event {
+      :metadata {:turn 1}
+      :stepName "turn 1"
+      :type "STEP_STARTED"
+    }
+    :seq 2
+  }
+  {
+    :event {:messageId "run-1-reasoning-1" :type "REASONING_START"}
+    :seq 3
+  }
+  {
+    :event {:messageId "run-1-reasoning-1" :role "reasoning" :type "REASONING_MESSAGE_START"}
+    :seq 4
+  }
+  {
+    :event {:delta "Need the file." :messageId "run-1-reasoning-1" :type "REASONING_MESSAGE_CONTENT"}
+    :seq 5
+  }
+  {
+    :event {:messageId "run-1-reasoning-1" :type "REASONING_MESSAGE_END"}
+    :seq 6
+  }
+  {
+    :event {:messageId "run-1-reasoning-1" :type "REASONING_END"}
+    :seq 7
+  }
+  {
+    :event {:messageId "run-1-msg-2" :role "assistant" :type "TEXT_MESSAGE_START"}
+    :seq 8
+  }
+  {
+    :event {:delta "Let me " :messageId "run-1-msg-2" :type "TEXT_MESSAGE_CONTENT"}
+    :seq 9
+  }
+  {
+    :event {:delta "look." :messageId "run-1-msg-2" :type "TEXT_MESSAGE_CONTENT"}
+    :seq 10
+  }
+  {
+    :event {:messageId "run-1-msg-2" :type "TEXT_MESSAGE_END"}
+    :seq 11
+  }
+  {
+    :event {:parentMessageId "run-1-msg-2" :toolCallId "call_1" :toolCallName "write" :type "TOOL_CALL_START"}
+    :seq 12
+  }
+  {
+    :event {:delta "{\"file_path\":\"a.md\"" :toolCallId "call_1" :type "TOOL_CALL_ARGS"}
+    :seq 13
+  }
+  {
+    :event {
+      :name "cosmos.tool_call_target"
+      :type "CUSTOM"
+      :value {:call_id "call_1" :path "a.md" :type "tool_call_target"}
+    }
+    :seq 14
+  }
+  {
+    :event {:delta ",\"content\":\"hi\"}" :toolCallId "call_1" :type "TOOL_CALL_ARGS"}
+    :seq 15
+  }
+  {
+    :event {:toolCallId "call_1" :type "TOOL_CALL_END"}
+    :seq 16
+  }
+  {
+    :event {
+      :activityType "cosmos.approval"
+      :content {
+        :request {
+          :call_id "call_1"
+          :hints {:destructive true :read_only false}
+          :input {:content "hi" :file_path "a.md"}
+          :tool "write"
+        }
+        :status "pending"
+      }
+      :messageId "run-1-approval-call_1"
+      :type "ACTIVITY_SNAPSHOT"
+    }
+    :seq 17
+  }
+  {
+    :event {
+      :activityType "cosmos.approval"
+      :content {
+        :decision {:type "allow"}
+        :request {
+          :call_id "call_1"
+          :hints {:destructive true :read_only false}
+          :input {:content "hi" :file_path "a.md"}
+          :tool "write"
+        }
+        :status "resolved"
+      }
+      :messageId "run-1-approval-call_1"
+      :replace true
+      :type "ACTIVITY_SNAPSHOT"
+    }
+    :seq 18
+  }
+  {
+    :event {
+      :name "cosmos.tool_started"
+      :type "CUSTOM"
+      :value {:call_id "call_1" :type "tool_started"}
+    }
+    :seq 19
+  }
+  {
+    :event {
+      :name "cosmos.tool_output_delta"
+      :type "CUSTOM"
+      :value {:call_id "call_1" :chunk "writing" :type "tool_output_delta"}
+    }
+    :seq 20
+  }
+  {
+    :event {
+      :content "wrote a.md"
+      :messageId "run-1-result-call_1"
+      :metadata {
+        :display {:path "a.md"}
+        :isError false
+      }
+      :role "tool"
+      :toolCallId "call_1"
+      :type "TOOL_CALL_RESULT"
+    }
+    :seq 21
+  }
+  {
+    :event {
+      :name "cosmos.usage"
+      :type "CUSTOM"
+      :value {
+        :total {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 5 :prompt_tokens 10 :reasoning_tokens 0 :steps 1 :total_tokens 15}
+        :turn {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 5 :prompt_tokens 10 :reasoning_tokens 0 :steps 1 :total_tokens 15}
+        :type "usage"
+      }
+    }
+    :seq 22
+  }
+  {
+    :event {
+      :metadata {
+        :stop {:type "tool_use"}
+        :turn 1
+      }
+      :stepName "turn 1"
+      :type "STEP_FINISHED"
+    }
+    :seq 23
+  }
+  {
+    :event {
+      :metadata {:turn 2}
+      :stepName "turn 2"
+      :type "STEP_STARTED"
+    }
+    :seq 24
+  }
+  {
+    :event {:toolCallId "call_2" :toolCallName "ask_user" :type "TOOL_CALL_START"}
+    :seq 25
+  }
+  {
+    :event {:delta "{\"prompt\":\"Which palette?\"}" :toolCallId "call_2" :type "TOOL_CALL_ARGS"}
+    :seq 26
+  }
+  {
+    :event {:toolCallId "call_2" :type "TOOL_CALL_END"}
+    :seq 27
+  }
+  {
+    :event {
+      :activityType "cosmos.input_request"
+      :content {
+        :request {
+          :id "call_2"
+          :kind "choice"
+          :on_timeout "abort"
+          :prompt "Which palette?"
+          :schema {
+            :enum ["dusk" "neon"]
+            :type "string"
+          }
+          :scope "conversation"
+        }
+        :status "pending"
+      }
+      :messageId "run-1-input-call_2"
+      :type "ACTIVITY_SNAPSHOT"
+    }
+    :seq 28
+  }
+  {
+    :event {
+      :activityType "cosmos.input_request"
+      :content {
+        :request {
+          :id "call_2"
+          :kind "choice"
+          :on_timeout "abort"
+          :prompt "Which palette?"
+          :schema {
+            :enum ["dusk" "neon"]
+            :type "string"
+          }
+          :scope "conversation"
+        }
+        :response {:responded_by "user" :values "dusk"}
+        :status "resolved"
+      }
+      :messageId "run-1-input-call_2"
+      :replace true
+      :type "ACTIVITY_SNAPSHOT"
+    }
+    :seq 29
+  }
+  {
+    :event {
+      :content "dusk"
+      :messageId "run-1-result-call_2"
+      :metadata {:isError false}
+      :role "tool"
+      :toolCallId "call_2"
+      :type "TOOL_CALL_RESULT"
+    }
+    :seq 30
+  }
+  {
+    :event {:messageId "run-1-msg-3" :role "user" :type "TEXT_MESSAGE_START"}
+    :seq 31
+  }
+  {
+    :event {:delta "and make it short" :messageId "run-1-msg-3" :type "TEXT_MESSAGE_CONTENT"}
+    :seq 32
+  }
+  {
+    :event {:messageId "run-1-msg-3" :type "TEXT_MESSAGE_END"}
+    :seq 33
+  }
+  {
+    :event {:messageId "run-1-msg-4" :role "assistant" :type "TEXT_MESSAGE_START"}
+    :seq 34
+  }
+  {
+    :event {:delta "Done." :messageId "run-1-msg-4" :type "TEXT_MESSAGE_CONTENT"}
+    :seq 35
+  }
+  {
+    :event {
+      :name "cosmos.usage"
+      :type "CUSTOM"
+      :value {
+        :total {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 5 :prompt_tokens 30 :reasoning_tokens 0 :steps 1 :total_tokens 35}
+        :turn {:cache_read_tokens 0 :cache_write_tokens 0 :completion_tokens 5 :prompt_tokens 20 :reasoning_tokens 0 :steps 1 :total_tokens 25}
+        :type "usage"
+      }
+    }
+    :seq 36
+  }
+  {
+    :event {:messageId "run-1-msg-4" :type "TEXT_MESSAGE_END"}
+    :seq 37
+  }
+  {
+    :event {
+      :metadata {
+        :stop {:type "end_turn"}
+        :turn 2
+      }
+      :stepName "turn 2"
+      :type "STEP_FINISHED"
+    }
+    :seq 38
+  }
+  {
+    :event {
+      :name "cosmos.run_verdict"
+      :type "CUSTOM"
+      :value {
+        :type "run_verdict"
+        :verdict {
+          :completion {:type "done"}
+        }
+      }
+    }
+    :seq 39
+  }
+  {
+    :event {
+      :name "cosmos.timeline"
+      :type "CUSTOM"
+      :value {
+        :timeline {
+          :last_event_us 3205000
+          :last_phase "finalize"
+          :marks {:run_end 3205000 :run_start 0}
+          :schema_version 1
+        }
+        :type "timeline"
+      }
+    }
+    :seq 40
+  }
+  {
+    :event {
+      :outcome {:type "success"}
+      :result {
+        :timeline {
+          :last_event_us 3205000
+          :last_phase "finalize"
+          :marks {:run_end 3205000 :run_start 0}
+          :schema_version 1
+        }
+        :verdict {
+          :completion {:type "done"}
+        }
+      }
+      :runId "run-1"
+      :threadId "thread-1"
+      :type "RUN_FINISHED"
+      :usage [
+        {:cacheWriteInputTokens 0 :cachedInputTokens 0 :inputTokens 30 :outputTokens 5 :reasoningTokens 0 :totalTokens 35}
+      ]
+    }
+    :seq 41
+  }
+]

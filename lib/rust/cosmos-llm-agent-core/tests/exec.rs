@@ -120,6 +120,58 @@ async fn jsonl_and_trongo_stream_events_then_the_result() {
 }
 
 #[tokio::test]
+async fn ag_ui_output_is_one_sse_run() {
+    let (cwd, sess) = dirs();
+    let r = exec(
+        MockProvider::new()
+            .respond_with_tool_call("peek", json!({}))
+            .respond("hello"),
+        config(cwd.path(), sess.path()),
+        registry(),
+        ExecOptions::new("ag-ui".parse().unwrap()),
+        CancellationToken::new(),
+    )
+    .await;
+    let frames: Vec<(u64, Value)> = r
+        .stdout
+        .split("\n\n")
+        .filter(|f| !f.trim().is_empty())
+        .map(|f| {
+            let (id, data) = f.split_once('\n').unwrap();
+            let seq = id.strip_prefix("id: ").unwrap().parse().unwrap();
+            let data = data.strip_prefix("data: ").unwrap();
+            (seq, serde_json::from_str(data).unwrap())
+        })
+        .collect();
+    let seqs: Vec<u64> = frames.iter().map(|(s, _)| *s).collect();
+    assert_eq!(seqs, (1..=frames.len() as u64).collect::<Vec<_>>());
+    let types: Vec<&str> = frames
+        .iter()
+        .map(|(_, e)| e["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(types[0], "RUN_STARTED");
+    assert_eq!(frames[0].1["threadId"], r.result.session_id);
+    assert_eq!(*types.last().unwrap(), "RUN_FINISHED", "{types:?}");
+    for t in [
+        "STEP_STARTED",
+        "TOOL_CALL_START",
+        "TOOL_CALL_END",
+        "TOOL_CALL_RESULT",
+        "TEXT_MESSAGE_CONTENT",
+    ] {
+        assert!(types.contains(&t), "{t} missing from {types:?}");
+    }
+    let result = frames
+        .iter()
+        .find(|(_, e)| e["name"] == "cosmos.exec_result")
+        .unwrap();
+    assert_eq!(result.1["value"]["result"], "hello");
+    assert!(frames
+        .iter()
+        .any(|(_, e)| e["name"] == "cosmos.core.session_configured"));
+}
+
+#[tokio::test]
 async fn text_output_streams_text_and_summarizes_tools_on_stderr() {
     let (cwd, sess) = dirs();
     let r = exec(

@@ -1,0 +1,87 @@
+[
+  {
+    "id": "stats",
+    "status": {
+      "type": "refreshed",
+      "data": {
+        "label": "a/b",
+        "value": 42
+      }
+    }
+  },
+  {
+    "id": "gone",
+    "status": {
+      "type": "refreshed",
+      "data": {},
+      "missing_paths": [
+        "/stars"
+      ]
+    }
+  },
+  {
+    "id": "post",
+    "status": {
+      "type": "refused",
+      "refusal": {
+        "type": "not_read_only",
+        "effect": "mutating"
+      }
+    }
+  },
+  {
+    "id": "paid",
+    "status": {
+      "type": "refused",
+      "refusal": {
+        "type": "billable"
+      }
+    }
+  },
+  {
+    "id": "x",
+    "status": {
+      "type": "refused",
+      "refusal": {
+        "type": "unknown_tool",
+        "tool": "x"
+      }
+    }
+  },
+  {
+    "id": "m",
+    "status": {
+      "type": "refused",
+      "refusal": {
+        "type": "mapping",
+        "error": {
+          "type": "bad_pointer",
+          "pointer": "stars"
+        }
+      }
+    }
+  },
+  {
+    "id": "slow",
+    "status": {
+      "type": "timed_out",
+      "limit": "per_call",
+      "after_ms": 30000
+    }
+  },
+  {
+    "id": "late",
+    "status": {
+      "type": "timed_out",
+      "limit": "total",
+      "after_ms": 120000
+    }
+  },
+  {
+    "id": "broken",
+    "status": {
+      "type": "failed",
+      "message": "upstream 503"
+    }
+  }
+]

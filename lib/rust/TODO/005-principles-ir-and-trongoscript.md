@@ -83,6 +83,8 @@ truncation) are functions IR → IR.
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |
 | `AgentSpec`, `CommandSpec`, `HookSpec` | `cosmos-llm-agent-core` | `.trongo` / markdown files | core | 230, 240 |
 | `SkillRegistry`, `SkillRoot`, `SkillSpec`, `SkillSet` | `cosmos-llm-agent-core` | config; `SKILL.md` folders (`SkillRegistry::load`) | `SkillSet::lower` → `PromptSection` (via `Catalog`); `load_skill` tool; core | ../TODO/-1105 |
+| `AgUiFrame`, `AgUiEvent`, `AgUiKind` | `cosmos-llm-agent-core` | `AgUiEncoder` (from `AgentEvent`) | AG-UI frontends over SSE (`exec --output ag-ui`) | ../TODO/-1135 |
+| `ReplayableCall`, `OutputMapping`, `ReplayResult` | `cosmos-llm-tool` | `ReplayableCall::record` from a `ToolOutcome`; stored reports | `replay::refresh` (no model) | ../TODO/-1136 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is

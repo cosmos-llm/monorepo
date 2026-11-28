@@ -144,6 +144,7 @@ pub mod partial_args;
 pub mod preset;
 pub mod progress;
 pub mod registry;
+pub mod replay;
 pub mod schemas;
 #[cfg(feature = "web-search")]
 pub mod search;
