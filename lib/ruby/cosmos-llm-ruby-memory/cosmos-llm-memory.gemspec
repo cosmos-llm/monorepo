@@ -49,6 +49,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'cosmos-llm', '~> 0.1'
   spec.add_dependency 'cosmos-llm-context', '~> 0.1'
   spec.add_dependency 'cosmos-llm-evaluate', '~> 0.1'
+  spec.add_dependency 'cosmos-llm-observe', '~> 0.1'
   spec.add_dependency 'cosmos-llm-predict', '~> 0.1'
   spec.add_dependency 'cosmos-llm-signature', '~> 0.1'
   spec.add_dependency 'cosmos-llm-tool', '~> 0.1'

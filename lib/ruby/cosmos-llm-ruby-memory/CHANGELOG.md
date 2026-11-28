@@ -6,6 +6,37 @@
   entry's body and checks that a markdown round trip keeps it idempotent.
 ### Added
 
+- `Distill::RuleDistiller`: rule drafts from `FeedbackNote`s (`from_feedback`
+  reads an observe `Feedback` reason). The heuristic pass always runs, one
+  draft per note. The model pass (`DistillRules`: `existing_rules, notes ->
+  rules, one_off`) generalizes and names one-off tweaks. `Distill.merge` puts
+  model drafts first and drops heuristic drafts they match or cover. Caps of
+  24 notes and 8 drafts; rules already in memory are dropped. A failed,
+  refused, truncated or unparseable model reply returns the heuristic drafts
+  alone, with the failure on the `Distillation`. Drafts come out as pending
+  evaluate `Proposal`s, never as writes. Unlike the Rust crate, every note is
+  masked with the observe `Redactor` before either pass reads it
+  (`redactor: nil` turns this off).
+- `Memory.entry_proposal` and `Memory.apply_proposal`: an entry as a
+  `replace` proposal on a `memory` target, and an approved proposal written
+  as an active entry. Applying it again writes nothing.
+- `Connector`: `ConnectorTool` (from an MCP `tools/list` entry or an MCP gem
+  `ToolInfo`), `ToolArgSynth.from_schema` (arguments from a JSON Schema and
+  `ArgHints`, or a skip), `Connector.score` and `Connector.plan` (keyword
+  ranking, -25 per required id-like field, server, per-server and per-tool
+  budgets, round-robin), and `Explore`, which calls only `readOnlyHint: true`
+  tools, drops meta lines and off-domain text, masks tool text with the
+  observe `Redactor`, stops at the character budget, and returns an
+  `ExploreReport`. An `MCP::Server` is accepted directly (`McpConnector`):
+  its tools come from `tool_infos` and every call goes through
+  `Server#call`. `ConnectorMemory` extracts `connector`-sourced entries from
+  a report, with the sources fenced in `Tool::Untrusted` blocks (the Rust
+  crate uses `<source>` blocks).
+- Golden tests for `FeedbackNote`, `RuleDraft`, `Distillation`,
+  `ConnectorTool`, `ArgHints`, `Synthesized`, `ExploreBudget`, `ExplorePlan`,
+  `ExploreReport` and `ConnectorAttempt` against the Rust crate's JSON files.
+- The gem now depends on `cosmos-llm-observe` directly. The tests use
+  `cosmos-llm-mcp`, which is not a runtime dependency.
 - `Memory.rubric_from_snapshot`: the active `rule` entries, in index order, as a
   `Cosmos::Llm::Evaluate::Rubric` (the check is the body's `Check:` line, else
   the description, else the body), and `Memory.rubric_section`, which renders

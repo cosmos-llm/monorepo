@@ -14,6 +14,8 @@ gem 'rubocop', '~> 1.21'
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
 gem 'cosmos-llm-context', path: '../cosmos-llm-ruby-context'
 gem 'cosmos-llm-evaluate', path: '../cosmos-llm-ruby-evaluate'
+# Tests explore a real MCP server object over an in-process transport.
+gem 'cosmos-llm-mcp', path: '../cosmos-llm-ruby-mcp'
 gem 'cosmos-llm-observe', path: '../cosmos-llm-ruby-observe'
 gem 'cosmos-llm-predict', path: '../cosmos-llm-ruby-predict'
 gem 'cosmos-llm-signature', path: '../cosmos-llm-ruby-signature'

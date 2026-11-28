@@ -91,3 +91,106 @@ class TestGolden < Minitest::Test
     assert_raises(ArgumentError) { Extract::ExtractionAttempt.from_h('v' => 1, 'mode' => 'propose', 'status' => 'odd') }
   end
 end
+
+# The connector and distillation IRs against the Rust goldens.
+class TestGoldenConnector < Minitest::Test
+  Memory = Cosmos::Llm::Memory
+  C = Memory::Connector
+  D = Memory::Distill
+  Extract = Memory::Extract
+
+  def round_trip(rel, klass, value)
+    json = RustCrate.json("tests/golden/#{rel}.json")
+    back = value.is_a?(Array) ? value.map(&:to_h) : value.to_h
+    assert_equal json, back, "#{rel}: the fixture serializes to the golden"
+    assert_equal json, JSON.parse(JSON.generate(value)), "#{rel}: to_json"
+    loaded = json.is_a?(Array) ? json.map { |h| klass.from_h(h) } : klass.from_h(json)
+    assert_equal value, loaded, "#{rel}: the golden loads to the fixture"
+  end
+
+  def tools
+    list = { 'query' => { 'type' => 'string' }, 'limit' => { 'type' => 'integer' } }
+    [C::ConnectorTool.new(server: 'linear', name: 'list_issues', description: 'Recent issues assigned to me',
+                          input_schema: { 'type' => 'object', 'properties' => list }, read_only: true),
+     C::ConnectorTool.new(server: 'linear', name: 'get_issue', read_only: true,
+                          input_schema: { 'type' => 'object', 'properties' => { 'issue_id' => { 'type' => 'string' } },
+                                          'required' => ['issue_id'] }),
+     C::ConnectorTool.new(server: 'linear', name: 'create_issue', read_only: false),
+     C::ConnectorTool.new(server: 'slack', name: 'list_channels', read_only: true),
+     C::ConnectorTool.new(server: 'slack', name: 'post_message')]
+  end
+
+  def hints
+    C::ArgHints.new.query('payments').query('ledger').with_limit(20).with_since('2026-11-01')
+               .value('workspace_id', 'W1')
+  end
+
+  def the_plan = C.plan(tools, C::ExploreBudget.new, hints, %w[list recent])
+
+  def test_connector_tool = round_trip('connector_tool', C::ConnectorTool, tools)
+  def test_arg_hints = round_trip('arg_hints', C::ArgHints, hints)
+  def test_explore_budget = round_trip('explore_budget', C::ExploreBudget, C::ExploreBudget.new)
+
+  def test_synthesized
+    both = tools.first(2).map { |t| C::ToolArgSynth.from_schema(t.input_schema, hints) }
+    round_trip('synthesized', C::Synthesized, both)
+  end
+
+  def test_explore_plan = round_trip('explore_plan', C::ExplorePlan, the_plan)
+
+  def test_explore_report
+    report = C::ExploreReport.new(
+      budget: C::ExploreBudget.new(chars_total: 80),
+      sources: [C::ExploreSource.new(server: 'linear', tool: 'list_issues',
+                                     args: { 'query' => 'payments', 'limit' => 20 },
+                                     text: "PAY-1 Ledger migration\nPAY-2 Refund flow"),
+                C::ExploreSource.new(server: 'slack', tool: 'list_channels', args: {},
+                                     text: '#payments-eng #ledger-oncall', truncated: true)],
+      chars_used: 68, skipped: the_plan.skipped,
+      unreached: [C::Unreached.new(server: 'linear', tool: 'list_issues', reason: :char_budget),
+                  C::Unreached.new(server: 'drive', reason: :server_budget)],
+      failed: [C::FailedCall.new(server: 'notion', message: 'tools/list: connection refused')], empty: 1
+    )
+    round_trip('explore_report', C::ExploreReport, report)
+  end
+
+  def notes
+    [D::FeedbackNote.new(id: 'n1', text: 'The hero still says lorem ipsum.', verdict: :negative),
+     D::FeedbackNote.new(id: 'n2', text: 'Make THIS button green.')]
+  end
+
+  def drafts
+    [D::RuleDraft.new(assertion: 'No placeholder text ships',
+                      check: 'No lorem ipsum or TODO copy anywhere in the output.',
+                      verified_by: 'lint', source: :llm, notes: ['n1']),
+     D::RuleDraft.new(assertion: 'Charts need axis labels.',
+                      check: 'Verify future artifacts satisfy: Charts need axis labels.',
+                      verified_by: 'self-check scorecard', source: :heuristic, notes: ['n3'])]
+  end
+
+  def test_feedback_note = round_trip('feedback_note', D::FeedbackNote, notes)
+  def test_rule_draft = round_trip('rule_draft', D::RuleDraft, drafts)
+
+  def test_distillation
+    truncated = Cosmos::Llm::Predict::TruncatedError.new(max_tokens: 256).message
+    ds = [
+      D::Distillation.new(drafts: drafts, model: D::ModelPass.succeeded(1, 0),
+                          usage: Cosmos::Llm::Usage.new(prompt_tokens: 310, completion_tokens: 64), one_off: ['n2']),
+      D::Distillation.new(drafts: drafts.drop(1), model: D::ModelPass.failed(:truncated, truncated),
+                          notes_dropped: ['n25'], known: 1)
+    ]
+    round_trip('distillation', D::Distillation, ds)
+  end
+
+  def test_connector_attempt
+    draft = Extract::MemoryEntryDraft.new(kind: :reference, name: 'PAY board',
+                                          body: 'Payments issues live on the Linear board PAY.')
+    attempts = [
+      C::ConnectorAttempt.new(outcome: Extract::Skipped.new(reason: :no_sources)),
+      C::ConnectorAttempt.new(mode: :write, sources: 2,
+                              outcome: Extract::Succeeded.new(proposed: [draft], written: ['reference_pay_board'],
+                                                              dropped: Extract::DropCounts.new(known: 1)))
+    ]
+    round_trip('connector_attempt', C::ConnectorAttempt, attempts)
+  end
+end
