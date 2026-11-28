@@ -21,13 +21,17 @@ require_relative 'backend/normalize/codex'
 require_relative 'backend/normalize/opencode'
 require_relative 'backend/normalize/gemini'
 require_relative 'backend/normalize/plain'
+require_relative 'backend/normalize/acp'
+require_relative 'backend/acp'
+require_relative 'backend/acp/session'
 require_relative 'backend/run'
 
 module Cosmos
   module Llm
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
-    # OpenCode, Gemini CLI) instead of running our own loop. The Ruby half
-    # of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126, -1127).
+    # OpenCode, Gemini CLI, any ACP agent) instead of running our own loop.
+    # The Ruby half of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126,
+    # -1127, -1128).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -46,6 +50,8 @@ module Cosmos
     #   stdout into frames, and one {Normalizer} per stream format turns
     #   them into AgentEvents (Hashes in the Rust serde shape), with tool
     #   names mapped by a {ToolNameMap} (the crate's +data/tool_names.json+).
+    #   An +acp_json_rpc+ spec is driven by the ACP client ({Acp}), which
+    #   routes the agent's permission requests to our approver.
     #
     # == Posture
     #

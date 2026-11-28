@@ -165,16 +165,25 @@ module Cosmos
 
     # What a person (or a policy) is asked about one tool call before it
     # runs. Mirrors the Rust +ApprovalRequest+ (+call_id+, +tool+, +input+,
-    # +preview+, +hints+; +origin+ is not modelled). +preview+ is the tool's
-    # own summary for the prompt (a command, a diff), when it gives one.
+    # +preview+, +hints+, +origin+). +preview+ is the tool's own summary for
+    # the prompt (a command, a diff), when it gives one.
+    #
+    # +origin+ says who would run the call, in the Rust +ToolOrigin+ serde
+    # shape: nil (or +{"type" => "native"}+) for our own loop, which is left
+    # off the wire as in Rust, or +{"type" => "backend", "id", "tool"}+ for a
+    # foreign agent (+cosmos-llm-backend+'s ACP client) asking before it
+    # runs one of its own tools.
     #
     # @example
     #   req = Cosmos::Llm::ApprovalRequest.new(call_id: 'c1', tool: 'shell', input: { 'command' => 'rm -rf build' })
     #   req.to_h['hints'] # => { "read_only" => false, "destructive" => false }
-    ApprovalRequest = Data.define(:call_id, :tool, :input, :preview, :hints) do
-      def initialize(call_id:, tool:, input: {}, preview: nil, hints: ToolHints.new)
+    ApprovalRequest = Data.define(:call_id, :tool, :input, :preview, :hints, :origin) do
+      def initialize(call_id:, tool:, input: {}, preview: nil, hints: ToolHints.new, origin: nil) # rubocop:disable Metrics/ParameterLists
+        origin = origin.nil? ? nil : JSON.parse(JSON.generate(origin)).freeze
+        origin = nil if origin.is_a?(Hash) && origin['type'] == 'native'
         super(call_id: call_id.to_s, tool: tool.to_s, input: JSON.parse(JSON.generate(input || {})).freeze,
-              preview: preview.nil? ? nil : JSON.parse(JSON.generate(preview)), hints: ToolHints.coerce(hints))
+              preview: preview.nil? ? nil : JSON.parse(JSON.generate(preview)), hints: ToolHints.coerce(hints),
+              origin: origin)
       end
 
       # @param hash [Hash] string or symbol keys
@@ -182,7 +191,7 @@ module Cosmos
       def self.from_h(hash)
         hash = hash.transform_keys(&:to_s)
         new(call_id: hash.fetch('call_id'), tool: hash.fetch('tool'), input: hash['input'] || {},
-            preview: hash['preview'], hints: hash['hints'])
+            preview: hash['preview'], hints: hash['hints'], origin: hash['origin'])
       end
 
       # @return [Hash] string keys
@@ -190,6 +199,7 @@ module Cosmos
         hash = { 'call_id' => call_id, 'tool' => tool, 'input' => input }
         hash['preview'] = preview unless preview.nil?
         hash['hints'] = hints.to_h
+        hash['origin'] = origin if origin
         hash
       end
 
@@ -199,9 +209,10 @@ module Cosmos
       def tool_scope = ApprovalScope.tool(tool)
 
       # SHA-256 of {#to_h} as JSON: the call id, the tool, the input, the
-      # preview and the hints. A single-use approval is bound to it (see
-      # +ChatInput+), so a call whose input or preview changed after it was
-      # approved is a different request. Keys keep the order they are
+      # preview, the hints and, for a foreign agent's call, the origin. A
+      # single-use approval is bound to it (see +ChatInput+), so a call whose
+      # input or preview changed after it was approved is a different
+      # request. Keys keep the order they are
       # stored in (JSON round trips keep it), so a reordered input counts as
       # changed too, which errs on the side of asking again.
       #

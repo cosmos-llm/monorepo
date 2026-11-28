@@ -7,7 +7,18 @@ module Cosmos
       # (to continue it next turn), whether the backend reported the end of
       # its turn (or, for plain text, exited cleanly), whether the run failed
       # (an +error+ event was sent), and whether it was cancelled.
-      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted) do
+      #
+      # +resumed+ says whether the stored session the turn asked to resume
+      # was continued: nil when the turn did not resume, or the backend gives
+      # no signal (the CLI formats); an ACP agent that cannot load the
+      # session gets a new one and +false+. +approvals+ lists each ACP
+      # permission request and its answer ({Acp::PermissionRecord}), in
+      # order.
+      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted, :resumed, :approvals) do
+        def initialize(exit:, session_id:, completed:, failed:, interrupted:, resumed: nil, approvals: [])
+          super
+        end
+
         alias_method :completed?, :completed
         alias_method :failed?, :failed
         alias_method :interrupted?, :interrupted
@@ -35,11 +46,17 @@ module Cosmos
         # @param tool_names [ToolNameMap, nil] the built-in map when nil
         # @param emit_raw [Boolean] send frames no other event carries as +raw+
         # @param cancel [#cancelled?, nil] a +Cosmos::Llm::CancelToken+: the
-        #   process is killed and the open turn ends as +interrupted+
+        #   process is killed and the open turn ends as +interrupted+ (an ACP
+        #   agent is sent +session/cancel+ first)
+        # @param approver [#call, nil] answers an ACP agent's permission
+        #   requests ({Approvals.decide} reads its answer). Without one,
+        #   +:unattended+ allows ({Acp::UNATTENDED_APPROVER}) and
+        #   +:supervised+ denies.
+        # @param acp [Acp::AcpSettings] the watchdog and timeouts of an ACP run
         # @param events [#<<, nil] receives each event, when no block is given
         # @yieldparam event [Hash] an AgentEvent in its serde shape
         # @return [RunOutcome]
-        # @raise [LaunchError, SpawnError, UnsupportedFormat] when the turn
+        # @raise [LaunchError, SpawnError, UnsupportedFormat, ProtocolError] when the turn
         #   cannot start. Once the process runs, failures are events.
         def run(spec, detected, turn, prompt_dir: nil, **, &)
           inv = Planner.plan(spec, detected, turn, prompt_dir: prompt_dir)
@@ -49,8 +66,15 @@ module Cosmos
         # Like {.run}, for an {Invocation} already planned.
         #
         # @return [RunOutcome]
-        def run_invocation(inv, format, tool_names: nil, emit_raw: false, cancel: nil, events: nil, &block)
+        def run_invocation(inv, format, tool_names: nil, emit_raw: false, cancel: nil, events: nil, approver: nil,
+                           acp: Acp::AcpSettings.new, &block)
           sink = block || (events ? ->(e) { events << e } : ->(_) {})
+          if format.to_sym == :acp_json_rpc
+            return Acp::Session.run(inv, sink: sink, tool_names: tool_names || ToolNameMap.builtin,
+                                         emit_raw: emit_raw, cancel: cancel, approver: approver, acp: acp)
+          end
+          raise UnsupportedFormat, format.to_sym unless Normalize::FORMATS.include?(format.to_sym)
+
           normalizer = Normalize.for_format(format, backend: inv.backend, tool_names: tool_names || ToolNameMap.builtin,
                                                     emit_raw: emit_raw)
           process = BackendProcess.spawn(inv)

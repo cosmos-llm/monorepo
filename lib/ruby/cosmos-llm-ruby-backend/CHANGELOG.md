@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### ACP client (1128)
+
+- `Runner.run` drives an `acp_json_rpc` spec over the agent's stdio
+  (`Acp::Session`): `initialize`, `session/load` when resuming and the agent
+  can (its replayed history is not re-sent as events) or `session/new`,
+  model selection by `session/set_config_option` with a `session/set_model`
+  fallback, and `session/prompt` with `resource_link` images. Cancelling
+  sends `session/cancel` and kills after a grace period.
+- `session/request_permission` goes to the new `approver:` option as a
+  `Cosmos::Llm::ApprovalRequest` whose `origin` is the backend, with
+  `approval_requested` / `approval_resolved` between the call's
+  `tool_call_ready` and `tool_started`. `Acp.choose_option` maps the
+  `Decision` onto the agent's options, `allow_always` grants are remembered
+  for the run, and a request that no option fits cancels the turn and fails
+  the run instead of hanging. Without an approver, `:unattended` uses
+  `Acp::UNATTENDED_APPROVER` and supervised runs deny. Each answer is an
+  `Acp::PermissionRecord` in the new `RunOutcome#approvals`.
+- Tool rows the agent never closes are closed at turn end with
+  `display.host_synthesized`. A silence watchdog (`Acp::AcpSettings`, 10
+  minutes, reset by every line, paused while the approver decides) and
+  request timeouts fail the run as retryable; agent errors are classified
+  by the client gem's provider-error pattern table. Client file-system and
+  terminal methods are refused.
+- `AcpStream` normalizes a recorded ACP stream, so `Normalize.for_format`
+  accepts `acp_json_rpc`. The emitter gains `tool_ready_waiting`,
+  `tool_running`, `call_state` and a retryable `error`.
+- `BackendProcess` keeps stdin open for a `:protocol` invocation (`write`,
+  `close_stdin`), and `wait(grace:)` kills a process that outlives the
+  grace period. `RunOutcome` gains `resumed`.
+- Tests run against a scripted fake agent (`test/fake_acp_agent.rb`), a port
+  of the Rust `tests/acp_fake.rs` scenarios, and round-trip the
+  `acp_settings`, `permission_record` and `invocation_acp` goldens.
+
 ### Backend event normalization (1127)
 
 - `JsonLines` frames a backend's stdout. It reassembles a frame

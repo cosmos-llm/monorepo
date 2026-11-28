@@ -135,9 +135,10 @@ class TestStreaming < Minitest::Test
   end
 
   def test_unsupported_formats_are_refused
-    %i[acp_json_rpc codex_app_server pi_rpc].each do |format|
+    %i[codex_app_server pi_rpc].each do |format|
       assert_raises(B::UnsupportedFormat) { B::Normalize.for_format(format, backend: 'x') }
     end
+    assert_kind_of B::AcpStream, B::Normalize.for_format(:acp_json_rpc, backend: 'x')
   end
 
   def test_interrupt_ends_the_open_turn

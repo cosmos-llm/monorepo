@@ -35,12 +35,17 @@ module Cosmos
       #   {ToolNameMap};
       # - +usage+ comes before the last +turn_finished+.
       #
-      # There are no approval events: a CLI decides, under the posture it
-      # was launched with.
+      # There are no approval events from the CLI formats: a CLI decides,
+      # under the posture it was launched with. ACP is the exception: its
+      # client ({Acp::Session}) asks our approver and sends
+      # +approval_requested+ and +approval_resolved+ between a call's
+      # +tool_call_ready+ and +tool_started+.
       module Normalize
-        # Formats with a normalizer here. The protocol formats need their
-        # drivers (lib/TODO/-1128, -1129), which this gem does not have yet.
-        FORMATS = %i[claude_stream_json codex_json opencode_json gemini_stream_json plain].freeze
+        # Formats with a normalizer here. +acp_json_rpc+ reads a recorded
+        # agent's stdout (JSON-RPC messages, one per frame) for replay; a
+        # live run uses the ACP client. The other protocol formats need
+        # their drivers (lib/TODO/-1129), which this gem does not have yet.
+        FORMATS = %i[claude_stream_json codex_json opencode_json gemini_stream_json plain acp_json_rpc].freeze
 
         module_function
 
@@ -57,6 +62,9 @@ module Cosmos
         #   n.feed(Cosmos::Llm::Backend::Frame.json('type' => 'message', 'role' => 'assistant', 'content' => 'Hi'))
         #   # => [{"type"=>"turn_started", "turn"=>1}, {"type"=>"text_delta", "text"=>"Hi"}]
         def for_format(format, backend:, tool_names: ToolNameMap.builtin, emit_raw: false)
+          emitter = Emitter.new(backend: backend, tool_names: tool_names, emit_raw: emit_raw)
+          return AcpStream.new(emitter) if format.to_sym == :acp_json_rpc
+
           parser = case format.to_sym
                    when :claude_stream_json then ClaudeParser.new
                    when :codex_json then CodexParser.new
@@ -65,7 +73,7 @@ module Cosmos
                    when :plain then PlainParser.new
                    else raise UnsupportedFormat, format.to_sym
                    end
-          Normalizer.new(parser, Emitter.new(backend: backend, tool_names: tool_names, emit_raw: emit_raw))
+          Normalizer.new(parser, emitter)
         end
 
         # Feeds a whole recorded stream through a normalizer, as a run
@@ -231,7 +239,7 @@ module Cosmos
                         reasoning_tokens steps].freeze
 
         attr_accessor :session_id, :ended
-        attr_reader :errored
+        attr_reader :errored, :backend
 
         def initialize(backend:, tool_names:, emit_raw:)
           @backend = backend.to_s
@@ -360,6 +368,37 @@ module Cosmos
           push('type' => 'tool_started', 'call_id' => id) unless in_flight
         end
 
+        # The call's arguments are known, but it waits (for approval) before
+        # the backend runs it: no +tool_started+ yet.
+        def tool_ready_waiting(id, raw, input)
+          tool_started(id, raw)
+          call = @calls[id]
+          return if call.ready
+
+          call.ready = true
+          push('type' => 'tool_call_ready', 'call_id' => id, 'name' => name(raw), 'input' => input,
+               'origin' => origin(raw))
+        end
+
+        # The backend began running a call: +tool_started+ once its
+        # arguments are known, +tool_in_flight+ before.
+        def tool_running(id, raw)
+          return tool_in_flight(id, raw) unless @calls.key?(id) && @calls[id].ready
+
+          call = @calls[id]
+          return if call.running
+
+          call.running = true
+          push('type' => 'tool_started', 'call_id' => id)
+        end
+
+        # @return [Array(Boolean, Boolean), nil] +[ready, finished]+ for a
+        #   call that was started
+        def call_state(id)
+          call = @calls.key?(id) ? @calls[id] : nil
+          call&.started ? [call.ready, call.finished] : nil
+        end
+
         def tool_finished(id, result)
           call = @calls[id]
           return if call.finished
@@ -378,9 +417,9 @@ module Cosmos
           push('type' => 'usage', 'turn' => turn, 'total' => @total.dup)
         end
 
-        def error(message)
+        def error(message, retryable: false)
           @errored = true
-          push('type' => 'error', 'message' => message, 'retryable' => false)
+          push('type' => 'error', 'message' => message, 'retryable' => retryable)
         end
 
         def raw(value)
@@ -388,6 +427,12 @@ module Cosmos
         end
 
         def raw_frame(frame) = raw(frame.value)
+
+        # The +origin+ of a call the backend named +raw+.
+        def origin(raw) = { 'type' => 'backend', 'id' => @backend, 'tool' => raw }
+
+        # Our name for the backend's tool +raw+.
+        def name(raw) = @tool_names.canonical(raw)
 
         private
 
@@ -397,10 +442,6 @@ module Cosmos
           push('type' => 'turn_finished', 'turn' => @turn, 'stop' => { 'type' => @pending_end })
           @pending_end = nil
         end
-
-        def origin(raw) = { 'type' => 'backend', 'id' => @backend, 'tool' => raw }
-
-        def name(raw) = @tool_names.canonical(raw)
 
         # The Rust +TokenUsage::add+: counters sum; cost sums only when the
         # turn reported one; the cost status is the first one seen (the

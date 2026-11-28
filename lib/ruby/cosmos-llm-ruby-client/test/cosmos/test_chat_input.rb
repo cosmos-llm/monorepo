@@ -437,6 +437,21 @@ class TestHumanInputIr < Minitest::Test
     assert_equal hash, Cosmos::Llm::ApprovalRequest.from_h(hash).to_h
   end
 
+  def test_a_foreign_agents_approval_request_keeps_its_origin
+    event = golden('backend_event.json').find { |e| e['type'] == 'approval_requested' }
+    request = Cosmos::Llm::ApprovalRequest.from_h(event['request'])
+
+    assert_equal event['request'], request.to_h
+    assert_equal 'codex', request.origin['id']
+  end
+
+  def test_a_native_origin_is_left_off_the_wire
+    native = Cosmos::Llm::ApprovalRequest.new(call_id: 'c', tool: 'shell', origin: { 'type' => 'native' })
+
+    assert_nil native.origin
+    refute native.to_h.key?('origin')
+  end
+
   def test_decisions_match_the_rust_golden
     list = golden('decision.json')
 
