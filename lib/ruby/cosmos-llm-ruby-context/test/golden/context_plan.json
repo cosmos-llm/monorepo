@@ -1,0 +1,90 @@
+{
+  "sections": [
+    {
+      "kind": "base",
+      "label": "system",
+      "content": [
+        {
+          "type": "text",
+          "text": "You are a coding agent."
+        }
+      ],
+      "cache": {
+        "type": "ephemeral"
+      },
+      "stability": "static"
+    },
+    {
+      "kind": "environment",
+      "label": "filesystem",
+      "content": [
+        {
+          "type": "text",
+          "text": "<filesystem>"
+        },
+        {
+          "type": "text",
+          "text": "<file path=\"/README.md\">\n# Demo\n</file>"
+        },
+        {
+          "type": "text",
+          "text": "<file path=\"/src/main.rb\">\nputs \"hi\"\n</file>"
+        },
+        {
+          "type": "text",
+          "text": "<file path=\"/src/empty.rb\" />"
+        },
+        {
+          "type": "text",
+          "text": "<file path=\"/src/big.txt\" bytes=\"40\" inline=\"false\" />"
+        },
+        {
+          "type": "text",
+          "text": "Files marked inline=\"false\" are too large to include here; read them with the read tool when you need them."
+        },
+        {
+          "type": "text",
+          "text": "</filesystem>"
+        }
+      ],
+      "cache": {
+        "type": "ephemeral"
+      },
+      "stability": "session"
+    },
+    {
+      "kind": "instructions",
+      "label": "guidelines",
+      "content": [
+        {
+          "type": "text",
+          "text": "<guidelines>\nRun the tests before you commit.\n</guidelines>"
+        }
+      ],
+      "stability": "session"
+    },
+    {
+      "kind": "memory",
+      "label": "memory",
+      "content": [
+        {
+          "type": "text",
+          "text": "<memory>\nThe user prefers two-space indents.\n</memory>"
+        }
+      ],
+      "stability": "session"
+    },
+    {
+      "kind": "instructions",
+      "label": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Fix the failing test."
+        }
+      ],
+      "stability": "session",
+      "role": "user"
+    }
+  ]
+}
