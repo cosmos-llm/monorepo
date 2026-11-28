@@ -146,6 +146,71 @@ module Cosmos
           end
         end
 
+        # Scores a prediction with an LLM judge: one request per example
+        # grades every criterion (see {Judge}).
+        #
+        # The score is the fraction of criteria that passed. With
+        # +unassessed: :fail+ (the default) a criterion the judge could not
+        # decide counts as not passed; with +:skip+ it is left out of the
+        # fraction, and a judgment that assessed nothing raises.
+        #
+        # A judge reply that was cut off or withheld is not a verdict: the
+        # metric raises {JudgeSkippedError}, so the evaluator records an
+        # errored row rather than a failed one.
+        #
+        # Returns a {Score}, so the evaluator puts the judge's usage on the
+        # evaluator side of the cost split and keeps the {Judgment} on the row.
+        #
+        # @param criteria [Array, Hash] what to grade (see {Judge#initialize})
+        # @param field [Symbol] the prediction field holding the answer
+        # @param reference [Symbol, nil] the example field holding the expected
+        #   answer; nil sends none
+        # @param task [Boolean, Symbol] true sends the example's inputs as the
+        #   task, a Symbol sends that example field, false sends none
+        # @param unassessed [Symbol] +:fail+ or +:skip+
+        # @param judge [Judge, nil] a prebuilt judge; otherwise one is built
+        #   from +criteria+ and +options+
+        # @param options [Hash] passed to {Judge#initialize} (+client:+,
+        #   +model:+, +role:+, ...)
+        # @return [Proc] a metric returning a {Score}
+        # @raise [ConfigurationError] for an unknown +unassessed+ mode
+        # @example
+        #   Metrics.judge(criteria: { correct: 'Agrees with the reference' }, reference: :answer,
+        #                 client: judge_client)
+        def judge(criteria: nil, field: :answer, reference: nil, task: true, unassessed: :fail, judge: nil, **options)
+          unless %i[fail skip].include?(unassessed)
+            raise ConfigurationError, "unassessed: must be :fail or :skip, got #{unassessed.inspect}"
+          end
+
+          grader = judge || Judge.new(criteria: criteria, **options)
+          lambda do |example, prediction|
+            task_value = case task
+                         when true then example.respond_to?(:inputs) ? example.inputs : nil
+                         when false, nil then nil
+                         else value_of(example, task)
+                         end
+            score = grader.grade(answer: value_of(prediction, field),
+                                 reference: reference && value_of(example, reference), task: task_value)
+            judged_score(score, unassessed, grader.criteria.length)
+          end
+        end
+
+        # @api private
+        def judged_score(score, unassessed, total)
+          judgment = score.detail
+          if judgment.skipped?
+            raise JudgeSkippedError.new("no verdict: #{judgment.notes}", judgment: judgment, usage: score.usage)
+          end
+
+          denominator = unassessed == :fail ? total : judgment.assessed.length
+          if denominator.zero?
+            raise JudgeSkippedError.new('the judge assessed none of the criteria', judgment: judgment,
+                                                                                   usage: score.usage)
+          end
+
+          Score.new(value: judgment.passed.length.to_f / denominator, usage: score.usage, detail: judgment)
+        end
+
         # Builds a metric that passes only when every supplied metric passes.
         #
         # @param metrics [Array<#call>] the metrics to combine

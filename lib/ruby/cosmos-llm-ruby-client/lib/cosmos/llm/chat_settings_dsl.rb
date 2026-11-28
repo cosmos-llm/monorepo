@@ -57,6 +57,48 @@ module Cosmos
         update_settings(schema: ResponseSchema.coerce(schema, name: name, strict: strict))
       end
 
+      # Asks the model to reason before it answers, until changed.
+      #
+      # - +with_thinking+: the model's registered default (the middle of its
+      #   effort levels), resolved again when {Chat#with_model} switches;
+      # - +with_thinking(false)+: no reasoning asked for; +nil+ removes the
+      #   setting;
+      # - +with_thinking(effort: :high)+, +(budget: 8000)+, +(:low)+,
+      #   +(4096)+, and +display: :summarized | :omitted+.
+      #
+      # The setting is fitted to the model's registry entry when each
+      # request is sent ({Reasoning#resolve}): an effort the model lacks
+      # moves to the nearest, a budget is clamped, and a model known not to
+      # reason raises {ConfigurationError}.
+      #
+      # @param setting [Object] see {Reasoning.coerce}
+      # @param split_think_tags [Boolean, nil] also move +<think>+ spans in
+      #   reply text to thinking (open models over chat completions)
+      # @return [self]
+      # @example
+      #   chat.with_thinking(effort: :high, display: :summarized).ask('Why?').thinking
+      def with_thinking(setting = :default, split_think_tags: nil, **options)
+        fields = { thinking: Reasoning.coerce(options.empty? ? setting : options) }
+        fields[:split_think_tags] = split_think_tags unless split_think_tags.nil?
+        update_settings(**fields)
+      end
+
+      # Turns on prompt caching, until changed: every request marks the
+      # tool list, the system prompt and the two newest messages as cache
+      # breakpoints ({CachePolicy}). Anthropic sends them as
+      # +cache_control+ (four at most); OpenAI and Gemini cache prefixes on
+      # their own and ignore them. +with_caching(false)+ turns it off.
+      #
+      # @param enabled [Boolean]
+      # @param ttl [String, nil] +'5m'+ (default) or +'1h'+
+      # @param key [String, nil] OpenAI +prompt_cache_key+ (chat completions only)
+      # @return [self]
+      # @example
+      #   chat.with_caching(ttl: '1h').ask('...')
+      def with_caching(enabled = :on, ttl: nil, key: nil)
+        update_settings(caching: enabled == false ? nil : CachePolicy.new(ttl: ttl, key: key))
+      end
+
       # Provider fields sent verbatim, merged into earlier ones.
       #
       # @param params [Hash]

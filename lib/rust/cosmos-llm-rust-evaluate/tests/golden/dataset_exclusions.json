@@ -1,0 +1,25 @@
+[
+  {
+    "run_id": "a",
+    "reason": {
+      "type": "filtered"
+    }
+  },
+  {
+    "run_id": "b",
+    "reason": {
+      "type": "incomplete",
+      "reasons": [
+        "prompt_identity_missing",
+        "cross_ledger_collision"
+      ]
+    }
+  },
+  {
+    "run_id": "c",
+    "reason": {
+      "type": "needs_promotion",
+      "sensitivity": "private"
+    }
+  }
+]

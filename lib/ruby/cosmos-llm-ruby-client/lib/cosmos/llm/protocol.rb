@@ -76,8 +76,13 @@ module Cosmos
       # @return [Array<String>]
       def rejected_options(_operation) = []
 
-      # IR fields no protocol lowers yet. Set, they raise rather than vanish.
-      UNLOWERED = %w[reasoning cache_tools].freeze
+      # Whether this protocol lowers {CompletionRequest#reasoning}. One that
+      # does not raises for any reasoning but {Reasoning.off}, rather than
+      # drop it. Cache hints ({CompletionRequest#cache_tools}, +cache+ on
+      # messages and blocks) are hints: a protocol without them ignores them.
+      #
+      # @return [Boolean]
+      def lowers_reasoning? = false
 
       # Raises for the first option in +request+ this protocol cannot send.
       #
@@ -88,7 +93,8 @@ module Cosmos
       # @return [void]
       def check_options!(operation, request, provider: nil)
         bad = (rejected_options(operation) & request.to_options.keys).first
-        bad ||= rejected_response_format(request) || UNLOWERED.find { |f| request.public_send(f) }
+        bad ||= rejected_response_format(request)
+        bad ||= 'reasoning' if request.reasoning&.on? && !lowers_reasoning?
         raise UnsupportedParameterError.new(bad, provider: provider, operation: operation) if bad
       end
 

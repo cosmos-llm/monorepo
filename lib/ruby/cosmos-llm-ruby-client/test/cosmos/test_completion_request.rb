@@ -21,7 +21,7 @@ class TestCompletionRequest < Minitest::Test
     assert_equal 'claude-sonnet-4-6', req.model
     assert_equal :ephemeral_long, req.messages.first.cache
     assert_equal :ephemeral, req.cache_tools
-    assert_equal({ 'type' => 'budget', 'tokens' => 2048 }, req.reasoning)
+    assert_equal Cosmos::Llm::Reasoning.budget(2048), req.reasoning
     assert_equal json, req.to_h
   end
 

@@ -1,0 +1,19 @@
+{
+  :completeness ["snapshot_incomplete"]
+  :inputs {
+    :attachment {:detail "could not read [REDACTED:local_path]" :type "missing"}
+    :notes {:media_type "text/markdown" :redacted true :sensitivity "internal" :sha256 "7831d3ccea72139cdb2927d466c481628643ddfd72e0483a65f41ee5a3b873f5" :size 24 :storage "memory" :type "object"}
+    :question {:type "inline" :value "Summarize the notes for [REDACTED:email]"}
+  }
+  :labels [
+    {:name "user_rating" :reason "good, cc [REDACTED:email]" :run_id "run-1" :value 1 :verdict "positive"}
+  ]
+  :model "claude-sonnet-4-5"
+  :outcome "success"
+  :outputs {:answer "Ship on Friday."}
+  :prompt_digest "3f2a9c0d1e2b4a5f"
+  :run_id "run-1"
+  :sensitivity "internal"
+  :usage {:completion_tokens 80 :cost 0.0042 :prompt_tokens 1200 :total_tokens 1280}
+  :v 1
+}

@@ -1,0 +1,13 @@
+{
+  :compression {:after_tokens 24 :before_tokens 49 :dropped_messages 1 :preserved_source_id "run-1"}
+  :id "054b42185f3f6e6fdf5966c10572935e06bd64c497602d69995b303a41837b73"
+  :messages [
+    {:role "tool" :text "call bash {\"command\"" :truncated true}
+    {:role "tool" :text "src/cli.rs:12: old_f" :truncated true}
+    {:role "assistant" :text "Renamed old_flag to " :truncated true}
+  ]
+  :prompt "Rename the flag"
+  :run_id "run-1"
+  :summary "Renamed old_flag to "
+  :v 1
+}

@@ -1,0 +1,87 @@
+{
+  "v": 1,
+  "proposals": {
+    "4a3e5d1c3f56fb84": {
+      "v": 1,
+      "id": "4a3e5d1c3f56fb84",
+      "target": {
+        "type": "instructions",
+        "signature": "summarize"
+      },
+      "patch": {
+        "type": "replace",
+        "text": "Summarize in three bullets."
+      },
+      "rationale": "shorter summaries scored better in review",
+      "provenance": [
+        {
+          "kind": "feedback",
+          "id": "run-9/user_rating"
+        }
+      ],
+      "state": "rejected",
+      "reason": "eval delta -0.0500 < 0.02",
+      "review": {
+        "policy": {
+          "type": "auto_if_eval_delta",
+          "min_delta": 0.02
+        },
+        "decision": "reject",
+        "baseline": 0.8,
+        "candidate": 0.75,
+        "detail": "eval delta -0.0500 < 0.02"
+      }
+    },
+    "af57326282eb445c": {
+      "v": 1,
+      "id": "af57326282eb445c",
+      "target": {
+        "type": "memory",
+        "id": "deploys"
+      },
+      "patch": {
+        "type": "append",
+        "text": "Deploys need a green CI run first."
+      },
+      "rationale": "the run waited on CI twice",
+      "provenance": [
+        {
+          "kind": "packet",
+          "id": "pk-1"
+        },
+        {
+          "kind": "run",
+          "id": "run-7"
+        }
+      ],
+      "confidence": 0.7,
+      "state": "applied",
+      "review": {
+        "policy": {
+          "type": "manual"
+        },
+        "decision": "apply",
+        "detail": "approved"
+      }
+    },
+    "b91a8acab9042ec4": {
+      "v": 1,
+      "id": "b91a8acab9042ec4",
+      "target": {
+        "type": "demos",
+        "signature": "qa"
+      },
+      "patch": {
+        "type": "demos",
+        "demos": [
+          {
+            "question": "2+2",
+            "answer": "4"
+          }
+        ]
+      },
+      "rationale": "a clean example",
+      "state": "pending"
+    }
+  }
+}

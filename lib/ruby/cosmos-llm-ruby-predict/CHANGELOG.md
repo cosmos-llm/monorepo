@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Added: `TruncatedError` and `RefusedError`. A reply whose `finish_reason` says it was cut off at
+  the token limit (`length`, `max_tokens`, `MAX_TOKENS`, `model_context_window_exceeded`) or
+  withheld (`content_filter`, `refusal`, `SAFETY`, `RECITATION`, ...) now raises instead of being
+  parsed, retried as a parse failure, or cached, matching the Rust `PredictError::Truncated` /
+  `Refused`. A `finish_reason` of `error` raises `Predict::Error`. Both errors carry the call's
+  `usage`.
+- Changed: `Prediction#usage` is the sum over every attempt, so parse retries are counted.
 - Changed: `JsonAdapter.new(native_structured_output: true)` now works on Anthropic and
   Gemini as well as OpenAI-compatible providers. The client lowers the schema to each
   provider's native structured output. When the client reports none

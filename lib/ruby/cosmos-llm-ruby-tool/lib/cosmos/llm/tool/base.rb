@@ -22,6 +22,10 @@ module Cosmos
       #   result the model sees, sent with +is_error+.
       # - **Progress.** {#progress} reports from inside +execute+; the loop
       #   emits it as +:tool_progress+.
+      # - **People.** +requires_approval+ (or +approval { |input| ... }+)
+      #   makes a +Chat+ ask before a call runs; {#ask} and {#confirm} ask
+      #   from inside +execute+; returning a {Task} and defining
+      #   +resume(task, **input)+ finishes a call later.
       #
       # Subclasses inherit their parent's settings. One instance serves every
       # call made through a registry it is registered in, so keep per-call
@@ -147,6 +151,36 @@ module Cosmos
             changed!(tool_config[:billable] = yes ? true : false)
           end
 
+          # @see Approvals#approval
+          def approval(policy = nil, &block)
+            policy = block if block
+            changed!(tool_config[:approval] = Tool.approval(policy)) unless policy.nil?
+            tool_config[:approval] || :never
+          end
+
+          # @see Approvals#requires_approval
+          def requires_approval(yes = true, &) # rubocop:disable Style/OptionalBooleanParameter
+            approval(block_given? ? nil : yes, &)
+          end
+
+          # @see Approvals#preview
+          def preview(&block) = changed!(tool_config[:preview_fn] = block)
+
+          # @see Approvals#hints
+          def hints(&block) = changed!(tool_config[:hints_fn] = block)
+
+          # @see Approvals#approval_required?
+          def approval_required?(input = {}, call = nil) = tool.approval_required?(input, call)
+
+          # @see Approvals#approval_preview
+          def approval_preview(input = {}) = tool.approval_preview(input)
+
+          # @see Approvals#approval_hints
+          def approval_hints(input = {}) = tool.approval_hints(input)
+
+          # @see Approvals#resume_outcome
+          def resume_outcome(task, input = {}, call = nil) = tool.resume_outcome(task, input, call)
+
           # A shared instance, for using the class where a tool is expected.
           #
           # @return [Base]
@@ -219,8 +253,23 @@ module Cosmos
           @timeout = config[:timeout]
           @idempotent = config[:idempotent]
           @billable = config[:billable]
+          @approval = config[:approval]
+          @preview_fn = config[:preview_fn]
+          @hints_fn = config[:hints_fn]
           @handler = method(:execute) if self.class.instance_method(:execute).owner != Definition
+          @resume_handler = method(:resume) if self.class.instance_method(:resume).owner != Approvals
         end
+
+        # Asks the person (see {Tool.ask}); the call runs again from the top
+        # once they answer, so ask before you act.
+        #
+        # @return [Object, nil]
+        def ask(prompt, **) = Tool.ask(prompt, **)
+
+        # A yes/no {#ask}.
+        #
+        # @return [Boolean, nil]
+        def confirm(prompt, **) = Tool.confirm(prompt, **)
 
         # Reports progress from inside +execute+ (see {Tool.progress}).
         #

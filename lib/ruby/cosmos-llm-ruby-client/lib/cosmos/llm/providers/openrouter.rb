@@ -84,7 +84,8 @@ module Cosmos
         end
 
         api_key_env 'OPENROUTER_API_KEY'
-        protocol :chat_completions, Protocols::ChatCompletions, response_class: OpenRouterResponse
+        protocol :chat_completions, Protocols::ChatCompletions, response_class: OpenRouterResponse,
+                                                                reasoning: :openrouter
         legacy_constants 'OpenRouter'
 
         # @param api_key [String, nil] OpenRouter API key

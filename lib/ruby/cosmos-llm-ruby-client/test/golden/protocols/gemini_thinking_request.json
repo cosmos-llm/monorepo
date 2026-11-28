@@ -1,0 +1,75 @@
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "What is 3*3?"
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "functionCall": {
+            "name": "calc",
+            "args": {
+              "expr": "3*3"
+            }
+          },
+          "thoughtSignature": "sig-1"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "calc",
+            "response": {
+              "result": "9"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "systemInstruction": {
+    "parts": [
+      {
+        "text": "Be brief."
+      }
+    ]
+  },
+  "tools": [
+    {
+      "functionDeclarations": [
+        {
+          "name": "calc",
+          "description": "Evaluate arithmetic.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "expr": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "expr"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "temperature": 0.5,
+    "maxOutputTokens": 4096,
+    "thinkingConfig": {
+      "thinkingLevel": "high",
+      "includeThoughts": true
+    }
+  }
+}

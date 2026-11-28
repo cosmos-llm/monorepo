@@ -11,6 +11,32 @@
 - `EventRedactor` has an explicit arm for `ToolOrigin::Served`: the backend
   id passes, as for `ToolOrigin::Backend`.
 
+- `crystallize` module: `SourcePacket` (prompt, summary, the last 8
+  messages at 2000 characters each, all masked) with `Compression`
+  (`before_tokens`, `after_tokens`, `dropped_messages`,
+  `preserved_source_id`) and configurable `CrystallizeCaps`.
+  `crystallize::from_run` (feature `agent`) builds one from a successful
+  run's events through a `Transcript`. JSON and trongo golden files for
+  `SourcePacket`.
+
+- `objects` module: `ObjectStore`, a content-addressed body store over any
+  `cosmos-llm-cache` store, keyed by sha256. Bodies are frozen when stored
+  (`freeze_file` reads the file once), text bodies are masked before they
+  are hashed, and binary bodies are marked unredacted and raised to
+  `private`. `ObjectRef { sha256, size, media_type, storage, sensitivity,
+  redacted }` and the ordered `Sensitivity` (`public` < `internal` <
+  `private` < `secret`).
+- `record` module: the versioned `EvalRecord` (inputs as inline values,
+  object refs or missing snapshots; outputs; prompt digest; model; usage;
+  outcome; feedback labels with masked reasons; completeness `Reason`s),
+  built only through `RecordBuilder`, which masks everything it is given.
+  `rescrub` re-masks a record from elsewhere.
+- `recorder::EvalRecorder` (feature `agent`): builds an `EvalRecord` from a
+  run's events (final answer merged and masked whole, usage, outcome from
+  `RunVerdict` or `Error`). Tool payloads are never recorded.
+- JSON and trongo golden files for `EvalRecord` and `ObjectRef`.
+- Depends on `cosmos-llm-cache`.
+
 - `EventRedactor` passes `AgentEvent::DeadlineReached` through: it carries
   only which limit passed and its length.
 

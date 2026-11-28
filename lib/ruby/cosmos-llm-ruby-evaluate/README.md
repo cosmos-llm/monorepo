@@ -110,6 +110,101 @@ Cosmos::Llm::Evaluate.run(
 )
 ```
 
+## LLM as judge
+
+`Metrics.judge` grades every criterion in one request, through `Predict`:
+
+```ruby
+metric = Metrics.judge(
+  criteria: { correct: 'Agrees with the reference', concise: 'One sentence or less' },
+  reference: :answer,           # example field with the expected answer
+  client: Cosmos::Llm.new(:anthropic, model: 'claude-sonnet-4-6')
+)
+result = Cosmos::Llm::Evaluate.run(program, devset, metric: metric)
+result.rows.first.detail.verdicts  # => [#<data Verdict criterion="correct", verdict="passed", ...>, ...]
+```
+
+Each criterion comes back `passed`, `failed`, or `unassessed`, with a reason.
+The score is the fraction that passed; `unassessed: :skip` leaves undecided
+criteria out of the fraction instead of counting them as not passed.
+
+The answer is fenced in `<answer_to_grade>` tags and the judge is told it is
+data, not instructions; a closing tag inside the answer is broken so it cannot
+end its own fence.
+
+A judge reply cut off at the token limit or withheld by the provider is not a
+verdict. The row is recorded as errored (`JudgeSkippedError`), with a skipped
+`Judgment` (no score, every criterion `unassessed`) on `row.detail`.
+
+`Judgment#to_h` has the shape of the Rust `panel::Judgment` (`role`, `score`,
+`dims`, `must_fix`, `notes`), plus `verdicts` and `skipped`. Use
+`Judge.new(scale: 10)` to score on the panel's scale.
+
+## Datasets
+
+`Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no
+aliases). Cases use the Pydantic Evals shape:
+
+```yaml
+name: arithmetic
+cases:
+  - name: add
+    inputs: { question: "2+2?" }
+    expected_output: { answer: "4" }
+    metadata: { level: easy }
+```
+
+`inputs` become the example's inputs and `expected_output` its labels. Inputs
+that are not a hash (a list of turns, say) arrive as `input:`, and a scalar
+expected output as the label `expected_output`. Flat rows, as the Rust devset
+reads them, take `inputs: [:question]`. A `Dataset` can be passed as a devset.
+
+## Trials and cost
+
+```ruby
+result = Cosmos::Llm::Evaluate.run(program, dataset, metric: metric, repetitions: 3)
+result.pass_rate            # fraction of rows (examples x trials) scoring 1.0
+result.trials.first.score   # mean over one example's trials
+result.usage                # => { task: Usage, evaluator: Usage }
+result.cost                 # => { task: 0.042, evaluator: 0.013 } (charged cost; nil when unreported)
+```
+
+Task usage is each prediction's `usage`; evaluator usage is what a metric
+returning a `Score` (the judge does) reports.
+
+## Judge agreement
+
+Before trusting a judge, grade a sample by hand:
+
+```ruby
+report = Agreement.measure(Agreement.labels(result, criterion: :correct), human_labels)
+report.agreement  # raw agreement
+report.kappa      # Cohen's kappa: corrected for chance
+```
+
+## CI
+
+Define suites, then run them with rake:
+
+```ruby
+# evals/support_eval.rb
+class SupportEvaluation < Cosmos::Llm::Evaluate::Suite
+  dataset 'support.yml'
+  program { SupportBot.new }
+  metric { Cosmos::Llm::Evaluate::Metrics.judge(criteria: %w[helpful polite], client: judge_client) }
+  repetitions 3
+  threshold 0.9
+end
+
+# Rakefile
+require 'cosmos/llm/evaluate/rake_task'
+Cosmos::Llm::Evaluate::RakeTask.new
+```
+
+`rake cosmos_llm:eval[support]` writes `tmp/evals/support.json` and exits 1
+when the pass rate is below the threshold. With no name it runs every suite; a
+second argument (or `THRESHOLD=`) overrides the threshold.
+
 ## Development
 
 ```
