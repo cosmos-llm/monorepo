@@ -1,303 +1,187 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/tool'
-require 'fileutils'
-require 'open3'
-require 'tmpdir'
 require 'json'
+require_relative 'sandbox_policy'
+require_relative 'sandbox'
+require_relative 'escalation'
+require_relative 'exec_container'
 
 module Cosmos
   module Llm
     module Tool
+      # Pre-defined tools (see +cosmos/llm/tool/preset.rb+).
       module Preset
-        # Exec preset tool (virtual filesystem + gvisor sandbox)
+        # The +exec+ tool: shell commands in a sandbox over a {Workspace}.
         #
-        # Runs shell commands inside a persistent gvisor (runsc) container scoped to
-        # a VirtualFilesystem instance. The container is started lazily on the first
-        # call and kept alive until the Ruby process exits.
+        # Each call copies the workspace's changed files into a run
+        # directory, runs +/bin/sh -c command+ there under a {SandboxPolicy}
+        # through a {Sandbox} backend ({Sandbox::Gvisor} by default), and
+        # reads back what the command changed ({ExecContainer}):
         #
-        # Lifecycle:
-        # 1. First call: a temp dir is created, the VFS is materialized into it,
-        #    and a gvisor container is started with that dir as its root.
-        # 2. Before each command: changed VFS files are written to the temp dir
-        #    (inotify watches the container's working dir for writes back out).
-        # 3. The command runs inside the container.
-        # 4. inotify-detected changes in the container dir are synced back to the VFS
-        #    (returned in result[:fs_changes] for the caller to commit via write tool).
-        # 5. At_exit: container is killed and temp dir is removed.
+        # - **Changes** are written to the workspace's store (+apply_changes+,
+        #   on by default) without refreshing the read stamps, so the file
+        #   tools see them as changed since the model last read them, and
+        #   +edit+ asks for a fresh +read+. Deletions are applied too. Binary
+        #   files are not written to the store; images and PDFs come back as
+        #   attachments.
+        # - **Output**: stdout and stderr are each kept head and tail (20,000
+        #   characters by default), and streamed line by line as tool
+        #   progress (+Tool.progress+) in a loop.
+        # - **Network**: a command refused the network by +network: none+ is
+        #   reported with +network_blocked: true+ and a note.
+        # - **Escalation**: with +escalate_to:+, the model may name a wider
+        #   sandbox per call; each such call needs a single-use approval (see
+        #   {Escalation}).
+        # - **Effect** per call: +:read_only+ for commands
+        #   {Tool::ShellEffect.command_effect} reads as only reading (+cat+,
+        #   +ls+, +git diff+), +:unknown+ otherwise.
         #
-        # Requirements:
-        # - `runsc` (gvisor) must be on PATH
-        # - `inotifywait` (inotify-tools) must be on PATH for change detection
+        # An unsupported host or policy makes the call an error: nothing
+        # runs, and it never falls back to running unsandboxed.
         #
         # @example
-        #   tool = Cosmos::Llm::Tool::Preset.exec(filesystem)
-        #   result = tool.call(command: 'ruby main.rb')
-        #   puts result[:stdout]
-        #   result[:fs_changes].each { |c| puts "#{c[:path]}: #{c[:content]}" }
+        #   ws = Preset.workspace(fs)
+        #   exec = Preset.exec(ws, escalate_to: [Preset::SandboxPolicy.online])
+        #   exec.call(command: 'ruby main.rb')[:stdout]
         #
-        # @param filesystem [Cosmos::Llm::VirtualFilesystem::Filesystem]
-        # @param allowlist [Array<String>, nil] if provided, only commands whose argv[0]
-        #   matches an entry are permitted. Pass nil to allow all commands.
+        # @param source [Workspace, VirtualFilesystem::Store, VirtualFilesystem::Filesystem]
+        # @param allowlist [Array<String>, nil] if given, only commands whose
+        #   first word is listed run
+        # @param sandbox [SandboxPolicy] the default policy
+        # @param escalate_to [Array<SandboxPolicy>] wider policies a call may ask for
+        # @param backend [#run, #supported?] see {Sandbox}
+        # @param apply_changes [Boolean] write the command's changes to the store
+        # @param attachments [Boolean] return changed images and PDFs as attachments
+        # @param verify [Boolean] raise {Sandbox::Unsupported} now when the
+        #   backend cannot run here or cannot enforce a policy
         # @return [Cosmos::Llm::Tool::Definition]
-        def self.exec(filesystem, allowlist: nil)
-          container = Preset::ExecContainer.new(filesystem)
+        def self.exec(source, allowlist: nil, sandbox: SandboxPolicy.isolated, escalate_to: [], # rubocop:disable Metrics/ParameterLists
+                      backend: Sandbox.default, apply_changes: true, attachments: true, verify: false)
+          Sandbox.verify!(backend, sandbox, *escalate_to) if verify
+          container = ExecContainer.new(source, backend: backend, apply_changes: apply_changes)
+          Exec.new(container, Escalation.new(sandbox, escalate_to), allowlist: allowlist,
+                                                                    attachments: attachments).definition
+        end
 
-          Cosmos::Llm::Tool.define(:exec, register: false) do
-            description 'Run a shell command inside a sandboxed gvisor container backed by the virtual filesystem'
+        # Images and PDFs a run wrote, as content blocks for the tool result.
+        #
+        # @api private
+        module Attachments
+          # The most attachments one call returns.
+          MAX = 8
+          # The largest file returned as an attachment.
+          MAX_BYTES = 5 * 1024 * 1024
+          # Media types returned as attachments.
+          TYPES = %r{\A(?:image/|application/pdf\z)}.freeze
 
-            parameter :command,
-                      type: :string,
-                      required: true,
-                      description: 'Shell command to run (e.g. "ruby main.rb", "ls -la src/")'
+          # @param path [String]
+          # @return [Boolean] whether a file at +path+ is returned as an attachment
+          def self.type?(path)
+            type = Cosmos::Llm::Tool::Attachment.media_type_for(path)
+            !type.nil? && type.match?(TYPES)
+          end
 
-            parameter :timeout,
-                      type: :number,
-                      required: false,
-                      description: 'Maximum seconds to wait for the command (default: 30)'
+          # @param files [Array<Array(String, String)>] +[path, bytes]+ pairs
+          # @return [Array<Object>] image and document blocks
+          def self.blocks(files)
+            files.filter_map { |path, bytes| block(path, bytes) }.first(MAX)
+          end
 
-            execute do |params|
-              command = params[:command]
-              timeout_sec = params.fetch(:timeout, 30).to_i
+          # @api private
+          def self.block(path, bytes)
+            return nil unless bytes && type?(path) && bytes.bytesize <= MAX_BYTES
 
-              unless command.is_a?(String) && !command.empty?
-                next { success: false, error: 'command is required and must be a non-empty string' }
-              end
-
-              if allowlist
-                argv0 = command.split.first
-                unless allowlist.include?(argv0)
-                  next {
-                    success: false,
-                    error: "Command '#{argv0}' is not in the allowlist",
-                    command: command,
-                    allowlist: allowlist
-                  }
-                end
-              end
-
-              container.run(command, timeout_sec)
+            type = Cosmos::Llm::Tool::Attachment.media_type_for(path)
+            if type.start_with?('image/')
+              Cosmos::Llm::Tool.image(bytes, media_type: type)
+            else
+              Cosmos::Llm::Tool.document(bytes, media_type: type)
             end
+          end
+
+          # +result+, or an {Outcome} holding it as JSON followed by +blocks+.
+          #
+          # @param result [Hash]
+          # @param blocks [Array<Object>]
+          # @return [Hash, Outcome]
+          def self.result(result, blocks)
+            return result if blocks.empty?
+
+            Cosmos::Llm::Tool::Outcome.new(content: [JSON.generate(result), *blocks],
+                                           is_error: result[:success] == false && result.key?(:error),
+                                           display: result)
           end
         end
 
-        # Manages a persistent gvisor container instance tied to a VirtualFilesystem.
+        # The +exec+ tool's definition and handler.
         #
-        # One container per VFS instance. Started lazily, stopped at_exit.
-        class ExecContainer
-          RUNSC      = 'runsc'
-          INOTIFY    = 'inotifywait'
-          OCI_BUNDLE = 'cosmos-llm-exec'
+        # @api private
+        class Exec
+          # What the model reads about the tool.
+          DESCRIPTION = 'Run a shell command in a sandbox over the workspace files. Changed files are written ' \
+                        'back to the workspace; read a file again before editing it.'
 
-          def initialize(filesystem)
-            @filesystem  = filesystem
-            @tmpdir      = nil
-            @container_id = nil
-            @vfs_snapshot = {}   # path => content at last sync
-            @mutex       = Mutex.new
+          # The command of a call's raw input.
+          def self.command_of(input)
+            input['command'] || input[:command]
           end
 
-          # Run a command in the container, syncing VFS before and collecting
-          # file changes after.
-          #
-          # @param command [String]
-          # @param timeout [Integer]
-          # @return [Hash]
-          def run(command, timeout)
-            ensure_running
+          def initialize(container, escalation, allowlist:, attachments:)
+            @container = container
+            @escalation = escalation
+            @allowlist = allowlist
+            @attachments = attachments
+          end
 
-            @mutex.synchronize do
-              sync_vfs_to_disk
-              changes_before = snapshot_disk
+          # @return [Cosmos::Llm::Tool::Definition]
+          def definition
+            tool = Cosmos::Llm::Tool.define(:exec, register: false)
+            tool.description DESCRIPTION
+            declare_parameters(tool)
+            @escalation.declare(tool) { |input| { 'command' => Exec.command_of(input).to_s } }
+            tool.effect { |input| Cosmos::Llm::Tool::ShellEffect.command_effect(Exec.command_of(input)) }
+            handler = self
+            tool.execute { |params| handler.call(params) }
+            tool
+          end
 
-              stdout, stderr, exit_code = exec_in_container(command, timeout)
+          # @param params [Hash]
+          # @return [Hash, Outcome]
+          def call(params)
+            command = params[:command]
+            return { success: false, error: 'command is required and must be a non-empty string' } unless
+              command.is_a?(String) && !command.empty?
 
-              changes_after = snapshot_disk
-              fs_changes    = diff_snapshots(changes_before, changes_after)
-
-              {
-                success: exit_code == 0,
-                command: command,
-                exit_code: exit_code,
-                stdout: stdout,
-                stderr: stderr,
-                fs_changes: fs_changes
-              }
-            end
-          rescue StandardError => e
-            { success: false, error: e.message, command: command }
+            allowlist_error(command) || run(command, @escalation.policy_for(params), params[:timeout])
+          rescue Escalation::UnknownSandbox => e
+            { success: false, error: e.message, command: command, sandboxes: @escalation.names }
           end
 
           private
 
-          def ensure_running
-            return if @container_id
-
-            @tmpdir = Dir.mktmpdir('cosmos-llm-exec-')
-            materialize_vfs
-            start_container
-
-            at_exit { stop_container }
+          def declare_parameters(tool)
+            tool.parameter :command, type: :string, required: true,
+                                     description: 'Shell command to run (e.g. "ruby main.rb", "ls -la src/")'
+            tool.parameter :timeout, type: :number, required: false,
+                                     description: "Seconds to wait (default and maximum: the sandbox's limit, " \
+                                                  "#{@escalation.default.timeout_ms / 1000} s by default)"
           end
 
-          # Write every VFS file to the temp dir.
-          def materialize_vfs
-            @filesystem.all_files.each do |entry|
-              abs = File.join(@tmpdir, entry[:path])
-              FileUtils.mkdir_p(File.dirname(abs))
-              File.write(abs, entry[:file].content || '')
-              @vfs_snapshot[entry[:path]] = entry[:file].content || ''
-            end
+          def run(command, policy, timeout)
+            result = @container.run(command, timeout, policy: policy, on_line: Sandbox.progress_lines)
+            files = result.delete(:attachment_files) || []
+            Attachments.result(result, @attachments ? Attachments.blocks(files) : [])
           end
 
-          # Write only VFS files that differ from our last snapshot.
-          def sync_vfs_to_disk
-            @filesystem.all_files.each do |entry|
-              path    = entry[:path]
-              content = entry[:file].content || ''
-              next if @vfs_snapshot[path] == content
+          def allowlist_error(command)
+            return nil unless @allowlist
 
-              abs = File.join(@tmpdir, path)
-              FileUtils.mkdir_p(File.dirname(abs))
-              File.write(abs, content)
-              @vfs_snapshot[path] = content
-            end
-          end
+            argv0 = command.split.first
+            return nil if @allowlist.include?(argv0)
 
-          # Snapshot current disk state of the working dir.
-          # @return [Hash<String, String>] relative_path => content
-          def snapshot_disk
-            result = {}
-            Dir.glob(File.join(@tmpdir, '**', '*'), File::FNM_DOTMATCH).each do |abs|
-              next if File.directory?(abs)
-
-              rel = abs.sub("#{@tmpdir}/", '')
-              result[rel] = File.read(abs) rescue nil
-            end
-            result
-          end
-
-          # Compare two snapshots; return entries that were added or modified.
-          # @return [Array<Hash>] [{path:, content:, change: :created|:modified}]
-          def diff_snapshots(before, after)
-            changes = []
-            after.each do |path, content|
-              next if content.nil?
-
-              if !before.key?(path)
-                changes << { path: path, content: content, change: :created }
-              elsif before[path] != content
-                changes << { path: path, content: content, change: :modified }
-              end
-            end
-            changes
-          end
-
-          # Start a gvisor container using `runsc run`.
-          # The container runs a long-lived sleep so it stays alive.
-          def start_container
-            @container_id = "cosmos-llm-#{Process.pid}-#{object_id}"
-            bundle_dir    = build_oci_bundle
-
-            # Start detached; we exec commands into it with `runsc exec`
-            pid = spawn(
-              RUNSC, 'run',
-              '--rootless',
-              '--network=none',
-              '--bundle', bundle_dir,
-              @container_id,
-              in: :close, out: :close, err: :close
-            )
-            Process.detach(pid)
-
-            # Brief wait for container to initialize
-            sleep 0.3
-          end
-
-          # Execute a command inside the running container via `runsc exec`.
-          # Uses inotifywait on a best-effort basis — falling back gracefully if unavailable.
-          #
-          # @return [Array(String, String, Integer)] stdout, stderr, exit_code
-          def exec_in_container(command, timeout)
-            cmd = [RUNSC, 'exec', '--rootless', @container_id, '/bin/sh', '-c', command]
-
-            stdout_data = ''
-            stderr_data = ''
-            exit_code   = -1
-
-            begin
-              Open3.popen3(*cmd) do |_stdin, stdout, stderr, wait_thr|
-                stdout_thread = Thread.new { stdout_data = stdout.read }
-                stderr_thread = Thread.new { stderr_data = stderr.read }
-
-                deadline = Time.now + timeout
-                until wait_thr.join(0.1) || Time.now > deadline
-                  # waiting
-                end
-
-                if Time.now > deadline && wait_thr.alive?
-                  Process.kill('KILL', wait_thr.pid) rescue nil
-                  stdout_data = "(timed out after #{timeout}s)\n"
-                  exit_code   = -1
-                else
-                  exit_code = wait_thr.value.exitstatus || 0
-                end
-
-                stdout_thread.join(1)
-                stderr_thread.join(1)
-              end
-            rescue Errno::ENOENT
-              raise "gvisor (runsc) not found on PATH. Install gvisor to use the exec tool."
-            end
-
-            [stdout_data, stderr_data, exit_code]
-          end
-
-          # Build a minimal OCI bundle (config.json + rootfs) in a temp location.
-          # @return [String] path to the bundle directory
-          def build_oci_bundle
-            bundle = File.join(@tmpdir, '.oci-bundle')
-            rootfs = File.join(bundle, 'rootfs')
-            FileUtils.mkdir_p(rootfs)
-
-            # Minimal OCI runtime spec
-            config = {
-              ociVersion: '1.0.2',
-              process: {
-                terminal: false,
-                user: { uid: 0, gid: 0 },
-                args: ['/bin/sh', '-c', 'while true; do sleep 3600; done'],
-                env: ['PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'],
-                cwd: '/workspace'
-              },
-              root: { path: 'rootfs', readonly: false },
-              mounts: [
-                { destination: '/workspace', type: 'bind', source: @tmpdir, options: %w[rbind rw] },
-                { destination: '/proc',      type: 'proc', source: 'proc',  options: [] },
-                { destination: '/tmp',       type: 'tmpfs', source: 'tmpfs', options: [] }
-              ],
-              linux: {
-                namespaces: [
-                  { type: 'pid' }, { type: 'ipc' }, { type: 'uts' }, { type: 'mount' }, { type: 'user' }
-                ],
-                uidMappings: [{ hostID: Process.uid, containerID: 0, size: 1 }],
-                gidMappings: [{ hostID: Process.gid, containerID: 0, size: 1 }]
-              }
-            }
-
-            File.write(File.join(bundle, 'config.json'), JSON.generate(config))
-            bundle
-          end
-
-          def stop_container
-            return unless @container_id
-
-            system(RUNSC, 'kill',   '--rootless', @container_id, 'KILL', err: :close, out: :close)
-            system(RUNSC, 'delete', '--rootless', @container_id,         err: :close, out: :close)
-          rescue StandardError
-            nil
-          ensure
-            FileUtils.rm_rf(@tmpdir) if @tmpdir
+            { success: false, error: "Command '#{argv0}' is not in the allowlist", command: command,
+              allowlist: @allowlist }
           end
         end
       end

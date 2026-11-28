@@ -1,5 +1,48 @@
 ## [Unreleased]
 
+- Added: `Preset::SandboxPolicy`, the IR of what a sandboxed command may touch (1072):
+  `name`, `description`, `readable` and `writable` paths (relative to the run directory,
+  or absolute host paths), `network` (`SandboxNetwork`: `none`, `all`, or `allow` with
+  hosts), `timeout_ms` and `env`. `to_h`/`from_h` round-trip
+  `test/golden/sandbox_policy.json`; `summary` is the line an approver reads; `digest`.
+  Presets: `isolated` (the default), `read_only`, `online`.
+- Added: `Preset::Sandbox` backends taking a policy: `Sandbox::Gvisor` (the default; a
+  fresh `runsc --rootless` container per command, empty read-only root, system
+  directories read-only) and `Sandbox::Bubblewrap` (`bwrap --unshare-all`). Both answer
+  `supported?` and `unsupported_reason(policy)`; `run` raises `Sandbox::Unsupported`
+  instead of ever running unsandboxed, and both refuse a network host allowlist (no
+  egress proxy yet). `Sandbox.verify!(backend, *policies)` checks at boot. Output is kept
+  head and tail per stream (`Sandbox::HeadTail`, 20,000 characters), and the process
+  group is killed on timeout.
+- Added: escalation (`Preset::Escalation`). `exec` and `run_code` take
+  `escalate_to: [policies]`; the tool then has `sandbox` (an enum of the names) and
+  `reason` arguments, and a call naming a wider sandbox needs a single-use approval whose
+  preview shows the command or code, the reason, the policy summary and the policy. The
+  approval is bound to the call, checked again before the run and used once; it cannot
+  be remembered. An unknown name is an error, never the default.
+- Added: the `run_code` preset (`Preset.run_code(languages:, sandbox:, escalate_to:,
+  mounts:, packages:)`): Ruby, Python, shell or JavaScript in a fresh directory per call;
+  written files come back (images and PDFs as attachments, small text files inline);
+  `mounts` appear read-only under `/mnt`; package sets are installed once by
+  `Preset::PackageCache` and mounted read-only under `/packages`.
+- Changed: `exec` runs under a `SandboxPolicy` (`sandbox:`, default `isolated`) through
+  a backend (`backend:`, default gVisor), one container per command instead of one
+  long-lived container (whose root filesystem was an empty directory, so `/bin/sh` could
+  not have started in it). Its changes
+  are now written to the workspace's store (`apply_changes: true`) without refreshing
+  read stamps, so `edit` sees them as changed since the last read; deletions are applied
+  too, symlinks are ignored, and `fs_changes` lists `path`, `change` (`created`,
+  `modified`, `deleted`), `size` and `applied` (with the content only when
+  `apply_changes: false`). Images and PDFs it writes come back as attachments (the
+  result is then an `Outcome`). stdout and stderr are kept head and tail, lines stream
+  as tool progress, a command refused the network reports `network_blocked: true` and
+  a note, and each call reports its effect (`ShellEffect.command_effect`: `:read_only`
+  for `cat`, `ls`, `git diff`...). `timeout` can shorten the policy's limit but not
+  extend it. The result also has `sandbox`, `timed_out` and `duration_ms`.
+- Removed: the mock-based `exec` unit test; `exec` is tested in `test/integration`
+  against a fake backend, plus real Bubblewrap and gVisor tests that skip when the
+  runtime is missing.
+
 - Added: the `load_skill` preset (`Preset::LoadSkill`, `Preset.load_skill(set)`) over a
   `Cosmos::Llm::Context::SkillSet` (1073, 1105). `skill` takes an id from the index;
   a deprecated id forwards and the result carries a `warning`. Without `file` it
