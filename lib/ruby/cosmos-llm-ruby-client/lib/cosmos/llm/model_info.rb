@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/cost'
+require 'cosmos/llm/media/capability'
 
 module Cosmos
   module Llm
@@ -26,6 +27,9 @@ module Cosmos
     #   say, so a caller can tell "no" (false) from "not stated" (nil); see
     #   {Provider#structured_output?}.
     # - +modalities+: +{ 'input' => [...], 'output' => [...] }+.
+    # - +media+: what a media generation model accepts (durations, sizes,
+    #   ...), a {Media::MediaCapability} for {Media::MediaRequest#snap}, or
+    #   nil for a model nobody has described as one. The Rust +media+ field.
     # - +reasoning_options+: how reasoning is requested, as models.dev lists
     #   it (+[{ 'type' => 'effort', 'values' => [...] }]+).
     # - +knowledge_cutoff+, +status+ (+"deprecated"+, +"beta"+, or nil).
@@ -42,13 +46,14 @@ module Cosmos
     ModelInfo = Data.define(:id, :provider, :name, :family, :kind, :context_window, :max_input_tokens,
                             :max_output_tokens, :supports_tools, :supports_images, :supports_reasoning,
                             :supports_prompt_cache, :supports_structured_output, :modalities, :reasoning_options,
-                            :knowledge_cutoff, :status, :pricing) do
+                            :knowledge_cutoff, :status, :pricing, :media) do
       def initialize(**fields)
         fields = ModelInfo::DEFAULTS.merge(fields)
         super(**fields, id: fields[:id].to_s, provider: fields[:provider]&.to_s, kind: fields[:kind].to_s,
                         modalities: ModelInfo.modalities(fields[:modalities]),
                         reasoning_options: ModelInfo.frozen_json(fields[:reasoning_options] || []),
-                        pricing: Pricing.coerce(fields[:pricing]))
+                        pricing: Pricing.coerce(fields[:pricing]),
+                        media: Media::MediaCapability.coerce(fields[:media]))
       end
 
       # @param hash [Hash] string or symbol keys; unknown keys are ignored
@@ -77,7 +82,7 @@ module Cosmos
       #
       # @return [Hash]
       def to_h
-        hash = members.to_h { |m| [m.to_s, public_send(m)] }.merge('pricing' => pricing&.to_h)
+        hash = members.to_h { |m| [m.to_s, plain(m)] }
         hash.delete('kind') if kind == 'chat'
         hash.reject { |k, v| ModelInfo::BLANK.include?(v) && !(k == 'supports_structured_output' && v == false) }
       end
@@ -98,6 +103,13 @@ module Cosmos
 
       # @return [Array<String>] output modalities
       def output_modalities = modalities['output']
+
+      # Whether +modality+ is an output, ignoring case (the Rust
+      # +Modalities::outputs+).
+      #
+      # @param modality [String, Symbol] +"image"+, +"video"+, +"audio"+, ...
+      # @return [Boolean]
+      def outputs?(modality) = output_modalities.any? { |m| m.casecmp?(modality.to_s) }
 
       # @return [Array<Symbol>] the capabilities {#supports?} answers true for
       def capabilities
@@ -143,6 +155,12 @@ module Cosmos
 
       private
 
+      # A member's value in the snapshot shape: nested IRs as hashes.
+      def plain(member)
+        value = public_send(member)
+        value.is_a?(Pricing) || value.is_a?(Media::MediaCapability) ? value.to_h : value
+      end
+
       def merged_pricing(value)
         value.is_a?(Hash) && pricing ? pricing.to_h.merge(value.transform_keys(&:to_s)) : value
       end
@@ -153,7 +171,7 @@ module Cosmos
       provider: nil, name: nil, family: nil, kind: 'chat', context_window: nil, max_input_tokens: nil,
       max_output_tokens: nil, supports_tools: false, supports_images: false, supports_reasoning: false,
       supports_prompt_cache: false, supports_structured_output: nil, modalities: nil, reasoning_options: nil,
-      knowledge_cutoff: nil, status: nil, pricing: nil
+      knowledge_cutoff: nil, status: nil, pricing: nil, media: nil
     }.freeze
 
     # Field values {ModelInfo#to_h} leaves out: the Rust reader defaults them.

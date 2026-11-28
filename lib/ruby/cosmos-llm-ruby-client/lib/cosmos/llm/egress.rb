@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'uri'
 require 'cosmos/llm/errors'
 
 module Cosmos
@@ -43,8 +44,13 @@ module Cosmos
       # client fetching an attachment URL itself ({Policy#check_fetch}).
       # +:mcp+ is Ruby-only too: the requests +cosmos-llm-mcp+ sends to an
       # MCP server over HTTP, checked against the server's endpoint URL with
-      # no model.
-      ROUTES = %i[completion stream models embedding attachment mcp].freeze
+      # no model. +:media+ and +:media_download+ are the Rust routes for
+      # media generation jobs ({Media::MediaClient}): +:media+ for
+      # submitting, polling and cancelling, checked against the media
+      # provider's API root and the model; +:media_download+ for fetching a
+      # finished asset, checked against the asset URL's origin
+      # ({.url_origin}), since assets are often on a CDN.
+      ROUTES = %i[completion stream models embedding attachment mcp media media_download].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.
@@ -267,6 +273,26 @@ module Cosmos
         authority = (s.index('://') || -3) + 3
         path_start = s.index('/', authority) || s.length
         s[0...path_start].downcase(:ascii) + s[path_start..]
+      end
+
+      # The origin of +url+, +scheme://host[:port]+, lowercased, with a
+      # default port left out: the base URL checked for +:media_download+.
+      # nil when +url+ does not parse or has no host.
+      #
+      # @param url [String]
+      # @return [String, nil]
+      # @example
+      #   Cosmos::Llm::Egress.url_origin('HTTPS://Cdn.Example.com:443/v/1.mp4?sig=x') # => "https://cdn.example.com"
+      #   Cosmos::Llm::Egress.url_origin('not a url') # => nil
+      def self.url_origin(url)
+        uri = URI.parse(url.to_s.strip)
+        host = uri.host.to_s.downcase
+        return nil if uri.scheme.nil? || host.empty?
+
+        port = uri.port == uri.default_port ? '' : ":#{uri.port}"
+        "#{uri.scheme.downcase}://#{host}#{port}"
+      rescue URI::InvalidURIError
+        nil
       end
 
       # The API root a provider sends requests to, or nil when it cannot be

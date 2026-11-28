@@ -1,5 +1,38 @@
 ## [Unreleased]
 
+- Added `Cosmos::Llm::Media` (1137), the Ruby half of the Rust `cosmos_llm::media` module; each
+  IR has the Rust serde shape and round-trips its golden (`media_capability`, `model_info_media`,
+  `media_snapped`, `media_job`, `media_error_timeout`, `wait_options`, `prompt_template`).
+  - `MediaCapability` (OpenRouter `/videos/models` field names; `from_openrouter_video` reads a
+    listing entry), and `MediaRequest#snap`, which is pure and returns a `Snapped` request with
+    every `Adjustment` it made: durations to the nearest allowed (ties to the shorter), pixel
+    resolutions to tokens by their short side, sizes within their orientation, aspect ratios,
+    unlisted frame roles and passthrough parameters dropped, defaults filled. The Rust fixture is
+    what snapping produces in Ruby too.
+  - `Job`, `JobProgress`, `WaitOptions` (12-minute ceiling, 5-second interval, the setting a
+    timeout names, `bounded_by` for a run deadline) and `Media.interrupt_in_flight`.
+  - `MediaError`, raisable, with `code` (`Media::Codes`), `subject`, and `retryable` and
+    `next_step` that are nil when not proven; `Media.next_step_for` classifies from the code,
+    then a real HTTP status, then a proven retry verdict.
+  - `PromptTemplate` with inline `{argument name="…" default="…"}` slots (`slots`, `render`,
+    `validate`, `attribution`; byte offsets in `bad_slot` errors, as in Rust), `TemplateError`,
+    and `Media.load_templates(root)` for `<root>/{image,video}/*.json`, which reports bad files
+    instead of failing.
+  - The runtime is a separate require, as the Rust `media` feature: `cosmos/llm/media/client`
+    gives `MediaClient` and the `JobBackend` contract, `cosmos/llm/media/fake_job_backend` the
+    network-free `FakeJobBackend`. `submit` checks egress (route `:media`), refuses a capability
+    for another kind, snaps, and calls the backend once: a submit is never retried. `wait`
+    reports progress before the first poll, follows `Retry-After`, retries only proven-retryable
+    poll failures, checks a poll URL off the provider's origin by its own origin, and past the
+    ceiling raises `poll_timeout` naming the elapsed time, last status, ceiling and setting.
+    `download` checks route `:media_download` against the asset's origin; `Media.attach_auth?`
+    allows credentials only on the provider's own origin. The clock and sleeper are injectable
+    and a `CancelToken` stops the wait (not the job). The current context's egress policy
+    applies as well as the client's own. There is no real provider backend in Ruby yet.
+- Added `ModelInfo#media` (a `Media::MediaCapability`, nil unless described) and
+  `ModelInfo#outputs?`, matching the Rust `ModelInfo`.
+- Added egress routes `:media` and `:media_download` and `Egress.url_origin`.
+
 - Added `Cosmos::Llm::RunTimeline` (1124), the Rust `RunTimeline` IR: lifecycle marks
   (`model_call_start`, `first_model_event`, `first_token`, `first_visible_output`,
   `first_tool_call`, `first_tool_start`, `first_tool_result`, `finalize_start`, `run_end`) and
