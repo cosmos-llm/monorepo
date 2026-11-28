@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- Added: `Tool.ask_user_tool` (`ASK_USER_TOOL`, `lib/TODO/-1134`), the Rust `ask_user` tool:
+  the model asks one question (`prompt`, `kind`, `options`, `schema`, `key`, `scope`), the call
+  pauses in a `Chat` until it is answered or settled from the answer cache, and the result is
+  the `HumanInputResponse`; a decline or a timeout is an error result naming why. Read-only.
+  `Tool::HumanInputResponse`, `InputError`, `HumanInputError`, `Questionnaire`, `Question`,
+  `Confirmations` and `MemoryAnswerCache` name the client's classes.
+- Changed: a subagent's question is put to the parent keyed by the subagent's own key (its
+  call id for an approval), not by its kind, so the parent's answer cache never answers one
+  subagent question with another's answer.
+
 - Added: `Loop.run` and `Loop.start` record a `RunTimeline` (1124) from the run's own events
   (`timeline:` takes a `RunTimeline::Recorder`, to inject a clock). It is sealed when the run
   is done, or when `Loop.run` raises, and comes back as `result[:timeline]` and

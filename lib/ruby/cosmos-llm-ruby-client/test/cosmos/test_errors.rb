@@ -18,7 +18,7 @@ module ErrorHierarchy
   LOCAL = [
     L::ConfigurationError, L::UnsupportedProviderError, L::HistoryError, L::InputRequiredError,
     L::Egress::DeniedError, L::Scripted::ExhaustedError, L::Scripted::UnusedRepliesError, L::AttachmentError,
-    L::CancelledError, L::ToolRoundLimitError
+    L::CancelledError, L::ToolRoundLimitError, L::HumanInputError, L::HumanInput::ConfirmError
   ].freeze
 
   # Every error class and the failure category it must classify to.
@@ -39,7 +39,8 @@ module ErrorHierarchy
     L::Scripted::ExhaustedError => :configuration, L::Scripted::UnusedRepliesError => :configuration,
     L::UnsupportedAttachmentError => :invalid_request, L::AttachmentError => :invalid_request,
     L::CancelledError => :cancelled, L::InvalidToolChoiceError => :invalid_request,
-    L::ToolRoundLimitError => :limit_reached
+    L::ToolRoundLimitError => :limit_reached, L::HumanInputError => :unknown,
+    L::HumanInput::ConfirmError => :unknown
   }.freeze
 
   RETRYABLE = [L::RateLimitError, L::ServerError, L::ServiceUnavailableError, L::OverloadedError, L::TimeoutError,

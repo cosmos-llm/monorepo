@@ -56,20 +56,17 @@ module Cosmos
       module Running
         private
 
-        # Runs what the open calls allow. Returns +:aborted+ when a call was
-        # aborted (the turn ends), else nil.
+        # Runs what the open calls allow, once questions that no longer need
+        # the person are settled. Returns +:aborted+ when a call was aborted
+        # (the turn ends), else nil.
         def run_open_calls
+          settle_open_questions
           gate = input_gate
           calls = each_open_call.map { |call, state| [call, state, gate.decision(call, state)] }
-          if calls.any? { |*, decision| decision&.type == :abort }
-            abort_turn(calls)
-            answer_capped_calls
-            return :aborted
-          end
-
-          run_decided(calls, gate)
+          aborted = calls.any? { |*, decision| decision&.type == :abort }
+          aborted ? abort_turn(calls) : run_decided(calls, gate)
           answer_capped_calls
-          nil
+          aborted ? :aborted : nil
         end
 
         # Runs the calls whose decision lets them run, then records every
@@ -160,7 +157,7 @@ module Cosmos
           catch(:paused) do
             content, failure, kind = Instrumentation.tool_call(call) do
               kind, *rest = run_asking(call, state)
-              %i[result halt].include?(kind) ? [*rest, kind] : throw(:paused, [:paused, kind, rest.first])
+              %i[result halt].include?(kind) ? [*rest, kind] : throw(:paused, [:paused, kind, *rest])
             end
             [:done, content, failure, kind]
           end
@@ -175,19 +172,6 @@ module Cosmos
             record_result(call, content, failure, turn_end: (HALTED if kind == :halt))
           else
             record_pause(call, *rest)
-          end
-        end
-
-        def run_asking(call, state)
-          HumanInput.asking(call.id, questions: CallState.questions(state), answers: CallState.answers(state)) do
-            run_or_resume(call, CallState.task(state))
-          end
-        end
-
-        def record_pause(call, kind, value)
-          case kind
-          when :task then update_call_state(call.id) { |s| s['task'] = value.to_h }
-          else update_call_state(call.id) { |s| CallState.record_questions(s, value) }
           end
         end
 

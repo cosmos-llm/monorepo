@@ -277,13 +277,14 @@ module Cosmos
       #   success, the exception raised, or +:tool_error+ when the outcome
       #   says it failed), +[:halt, content, failure]+ when the tool
       #   returned a {ToolHalt}, +[:task, ToolTask]+ or
-      #   +[:input, Array<HumanInputRequest>]+
+      #   +[:input, Array<HumanInputRequest>, Hash]+ (the questions, and
+      #   what settled those the run settled without the person)
       # @raise [CancelledError] when the tool stopped for a cancel
       def self.call(handler, call)
         input = call.input || {}
         settle(handler.respond_to?(:call_outcome) ? handler.call_outcome(input, call) : handler.call(input))
       rescue InputRequiredError => e
-        [:input, e.requests]
+        [:input, e.requests, e.resolved]
       rescue CancelledError
         raise
       rescue StandardError => e
@@ -304,7 +305,7 @@ module Cosmos
 
         settle(handler.resume_outcome(task, call.input || {}, call))
       rescue InputRequiredError => e
-        [:input, e.requests]
+        [:input, e.requests, e.resolved]
       rescue CancelledError
         raise
       rescue StandardError => e

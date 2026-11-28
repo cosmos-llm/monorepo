@@ -1,5 +1,31 @@
 ## [Unreleased]
 
+- Added: human input requests act on their scope and timeout (`lib/TODO/-1134`, the Ruby half
+  of the Rust `human_input` module). A `Chat` settles a question without the person when it
+  can: from an earlier answer to the same question (`key` and `schema_digest`) in its `scope`,
+  found in the transcript (`:run` within the current run, `:conversation` and `:project`
+  anywhere in the chat) or in a shared store (`with_human_input(cache:, project:)`, a
+  `HumanInput::MemoryAnswerCache` or anything with `get`/`put` of a `HumanInput::CacheKey`);
+  with the default when nobody can be asked (`available: false`); or by `on_timeout` once
+  `timeout_ms` has passed since it was asked (`:default` and `:skip` resolve, `:abort` fails
+  the call). `default_timeout_ms:` / `on_timeout:` apply to questions without a timeout,
+  `clock:` injects the time, and `input_deadline_ms` says when to call `complete` again. What
+  settled each question is recorded in the call state (`responses`, `errors`, `asked_at`), so
+  a reloaded chat agrees. New IRs in the Rust serde shapes: `HumanInputResponse`
+  (`responded_by` `user` / `cache` / `default` / `timeout`), `InputError`, `HumanInput::ScopeIds`,
+  `HumanInput::CacheKey`, and `HumanInput::Questionnaire` / `Question` / `Collected` / `Draft` /
+  `Confirmation` with `HumanInput::Confirmations#confirm`, idempotent by answer digest (the same
+  answers return the same confirmation, other answers raise `HumanInput::ConfirmError`
+  `conflict`). `HumanInput.respond` is `ask` returning the response (a decline raises
+  `HumanInputError`); `HumanInput.collect` asks a questionnaire's open questions in a tool.
+  Round-trips the Rust `human_input_request`, `human_input_response`, `input_error`,
+  `user_answer`, `questionnaire` and `input_event` goldens.
+- Changed: answers are checked as the Rust `validate_answer` checks them (`const`, nested
+  `properties`, array `items`; `integer` no longer accepts `1.0`), and the messages read as the
+  Rust ones (`$.size: must be one of "s", "m"`). A question answered from the cache or a
+  default no longer pauses the call. `InputRequiredError#resolved` carries what a run settled
+  without the person; `ToolRun` returns it as a third element of `[:input, ...]`.
+
 - Added `Cosmos::Llm::RunTimeline` (1124), the Rust `RunTimeline` IR: lifecycle marks
   (`model_call_start`, `first_model_event`, `first_token`, `first_visible_output`,
   `first_tool_call`, `first_tool_start`, `first_tool_result`, `finalize_start`, `run_end`) and
