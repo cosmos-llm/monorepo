@@ -40,6 +40,23 @@ Pre-built tools for common operations:
 - Grep search
 - Web fetch
 
+### `cosmos-llm-mcp` — [cosmos-llm-ruby-mcp](cosmos-llm-ruby-mcp/)
+
+An MCP client. It offers a Model Context Protocol server's tools to a chat
+as `cosmos-llm-tool` definitions.
+
+- stdio and Streamable HTTP transports, with lazy connection and an outage backoff
+- `only`, `except`, `prefix`, and renames with fixed arguments, in a server class DSL
+- Destructive tools need approval by default, and results are fenced as untrusted content
+- Resources, prompts and progress
+
+```ruby
+require 'cosmos/llm/mcp'
+
+files = Cosmos::Llm::MCP.connect(command: %w[npx -y @modelcontextprotocol/server-filesystem /srv/docs])
+Cosmos::Llm.chat(provider: :anthropic, model: 'claude-sonnet-4-6').with_toolset(:files, files).ask('What is in /srv/docs?')
+```
+
 ### `cosmos-llm-observe` — [cosmos-llm-ruby-observe](cosmos-llm-ruby-observe/)
 
 Redaction for logs, traces and exports. No dependencies within this repo.
@@ -69,6 +86,7 @@ cosmos-llm-context
 cosmos-llm-tool    cosmos-llm (client)
         ↑
 cosmos-llm-tool-preset
+cosmos-llm-mcp (also needs the client)
 
 cosmos-llm-observe (standalone)
 ```
@@ -86,6 +104,7 @@ gem "cosmos-llm",                    github: "cosmos-llm/monorepo", glob: "lib/r
 gem "cosmos-llm-context",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-context/*.gemspec"
 gem "cosmos-llm-tool",               github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-tool/*.gemspec"
 gem "cosmos-llm-tool-preset",        github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-tool-preset/*.gemspec"
+gem "cosmos-llm-mcp",                github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-mcp/*.gemspec"
 gem "cosmos-llm-observe",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-observe/*.gemspec"
 gem "cosmos-llm-virtual-filesystem", github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-virtual-filesystem/*.gemspec"
 ```

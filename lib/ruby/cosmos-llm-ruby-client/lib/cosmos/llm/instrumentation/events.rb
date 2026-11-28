@@ -188,6 +188,25 @@ module Cosmos
       # kinds, labels and hashes, never section text.
       PromptDigestEvent = payload(:digest, :drift)
 
+      # An MCP server connection changing state (+cosmos-llm-mcp+): never
+      # tool inputs, results or URLs.
+      #
+      # @!attribute [r] server
+      #   @return [String] the server's name
+      # @!attribute [r] transport
+      #   @return [Symbol] +:stdio+ or +:http+
+      # @!attribute [r] status
+      #   @return [Symbol] +:connected+, +:outage+ (its tools are left out
+      #     until +retry_in_ms+ has passed) or +:closed+
+      # @!attribute [r] tools
+      #   @return [Integer, nil] tools offered, when connected
+      # @!attribute [r] error
+      #   @return [String, nil] the error class, on an outage
+      # @!attribute [r] retry_in_ms
+      #   @return [Integer, nil] the backoff, on an outage
+      McpServerEvent = payload(:server, :transport, :status, :tools, :error, :retry_in_ms, :duration_ms,
+                               symbols: %i[transport status])
+
       # Event names and their payload IRs.
       PAYLOADS = {
         'request' => RequestEvent,
@@ -197,7 +216,8 @@ module Cosmos
         'chat' => ChatEvent,
         'fallback' => FallbackEvent,
         'cancelled' => CancelledEvent,
-        'prompt_digest' => PromptDigestEvent
+        'prompt_digest' => PromptDigestEvent,
+        'mcp_server' => McpServerEvent
       }.freeze
 
       # Version of the {Event#to_h} envelope.

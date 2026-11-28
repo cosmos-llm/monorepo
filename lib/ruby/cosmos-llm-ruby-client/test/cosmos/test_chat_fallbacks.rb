@@ -483,3 +483,18 @@ class TestChatFallbacksHttp < Minitest::Test
     assert_equal %w[claude-sonnet-5-5 tool_use tool_result], [bodies[2]['model'], *(block_types(bodies[2]) - ['text'])]
   end
 end
+
+# What a fallback request carries besides the history: tools that are
+# worked out per request (toolsets) are offered to the fallback model too.
+class TestChatFallbackToolsets < Minitest::Test
+  include ChatFallbackHelpers
+
+  def test_the_fallback_request_offers_toolset_tools
+    script = stub_replies(error(L::ConnectionError), reply('ok'))
+    new_chat.with_toolset(:mcp, -> { [Echo.new] }).with_fallbacks('gpt-4o-mini').ask('hi')
+    failed, fallback = script.requests
+
+    refute_nil failed.tools, 'the first model is offered the toolset tool'
+    assert_equal failed.tools, fallback.tools
+  end
+end

@@ -92,6 +92,8 @@ module Cosmos
         @before_request = nil
         @extra_instructions = {}
         @cancel_lock = Mutex.new
+        @toolsets = {}
+        @toolset_handlers = nil
       end
 
       # Restores a chat saved with {#to_h}.
@@ -249,7 +251,8 @@ module Cosmos
       def build_request(model, client, chat_settings)
         protocol = protocol_class(client)
         fields = chat_settings.request_fields
-        fields[:tools] = ToolSchema.lower(tools, protocol) unless tools.empty?
+        offered = tools + toolset_schemas
+        fields[:tools] = ToolSchema.lower(offered, protocol) unless offered.empty?
         request = CompletionRequest.from_options(model: model, messages: request_history(chat_settings), **fields)
         chat_settings.with_cache(request, protocol)
       end

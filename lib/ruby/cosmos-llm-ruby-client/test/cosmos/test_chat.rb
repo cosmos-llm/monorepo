@@ -350,6 +350,65 @@ class TestChatTools < Minitest::Test
     chat = openai_chat.with_tools(Adder.new).with_tools({ name: 'other' }, replace: true)
     assert_equal(['other'], chat.tools.map { |t| t['name'] })
   end
+
+  # A toolset whose tools can change between requests.
+  class Toolset
+    attr_accessor :tools
+
+    def initialize(*tools) = @tools = tools
+  end
+
+  def offered_names = @bodies.last.fetch('tools', []).map { |t| t.dig('function', 'name') }
+
+  def test_a_toolset_is_offered_and_run
+    serve(OPENAI, openai_call('add', { 'a' => 1, 'b' => 2 }), openai_text('3'))
+    chat = openai_chat.with_toolset(:math, Toolset.new(Adder.new))
+
+    assert_equal '3', chat.ask('1+2?').text
+    assert_equal ['add'], offered_names
+  end
+
+  def test_a_toolset_is_kept_out_of_state
+    serve(OPENAI, openai_text('ok'))
+    chat = openai_chat.with_toolset(:math, Toolset.new(Adder.new))
+    chat.ask('hi')
+
+    assert_empty chat.tools
+    refute_includes chat.to_json, 'Adds two numbers'
+  end
+
+  def test_a_toolset_that_empties_offers_nothing
+    serve(OPENAI, openai_text('ok'))
+    openai_chat.with_toolset(:math, Toolset.new).ask('hi')
+
+    assert_empty offered_names
+  end
+
+  def test_a_with_tools_tool_wins_over_a_toolset_tool
+    serve(OPENAI, openai_text('ok'))
+    other = Class.new(Adder) { def to_anthropic_schema = super.merge(description: 'from the toolset') }.new
+    openai_chat.with_tools(Adder.new).with_toolset(:x) { [other] }.ask('hi')
+
+    assert_equal(['Adds two numbers'], @bodies.last['tools'].map { |t| t.dig('function', 'description') })
+  end
+
+  def test_nil_removes_a_toolset
+    serve(OPENAI, openai_text('ok'))
+    openai_chat.with_toolset(:x) { [Adder.new] }.with_toolset(:x, nil).ask('hi')
+
+    assert_empty offered_names
+  end
+
+  def test_a_call_runs_on_the_tool_its_request_offered
+    serve(OPENAI, openai_call('add', { 'a' => 2, 'b' => 2 }), openai_text('4'))
+    toolset = Toolset.new(Adder.new)
+    chat = openai_chat.with_toolset(:math, toolset)
+    chat.generate
+    toolset.tools = []
+
+    chat.complete
+    assert_equal '4', chat.messages[2].text
+  end
 end
 
 # The history invariants, as Rust's validate_history has them.

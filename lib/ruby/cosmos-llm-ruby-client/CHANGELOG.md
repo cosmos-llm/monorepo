@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added `Chat#with_toolset(key, source = nil, &block)`: tools worked out again for every
+  request from an object that responds to `tools` (or `call`), such as a
+  `cosmos-llm-mcp` server whose tools come and go. Like `with_extra_instructions` it is
+  kept on the chat object, out of `ChatState`, `to_h` and `Chat#tools`. The calls in a
+  reply run on the tools that request offered, and a `with_tools` tool wins over a
+  toolset tool of the same name.
+- Added the `:mcp` egress route (Ruby-only), which `cosmos-llm-mcp` checks before each
+  request to an HTTP MCP server, and the `mcp_server` instrumentation event
+  (`Instrumentation::McpServerEvent`: server, transport, status, tools, error class,
+  `retry_in_ms`). It is logged at `warn` on an outage.
+
 - Added `Chat#with_extra_instructions(key, text = nil, &block)` and `Chat#system_prompt`.
   An addition is sent after the instructions on every request but kept on the chat
   object, out of `ChatState`, `to_h` and `messages`, so a skill index (1073) is worked

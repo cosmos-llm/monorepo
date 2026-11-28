@@ -101,5 +101,18 @@
       "digest": { "whole": "0123456789abcdef", "sections": [["system", null, "fedcba9876543210"]] },
       "drift": { "status": "miss", "reason": "new_session" }
     }
+  },
+  {
+    "v": 1,
+    "name": "mcp_server",
+    "timestamp_ms": 1764000000006,
+    "payload": {
+      "server": "github",
+      "transport": "stdio",
+      "status": "outage",
+      "error": "Cosmos::Llm::MCP::ConnectionError",
+      "retry_in_ms": 60000,
+      "duration_ms": 12
+    }
   }
 ]
