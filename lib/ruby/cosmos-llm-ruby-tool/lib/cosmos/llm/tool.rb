@@ -106,7 +106,8 @@ module Cosmos
         end
 
         # The {Definition} a tool argument stands for: a Definition as it is,
-        # or a new instance of a {Base} subclass.
+        # a new instance of a {Base} subclass, or the tool of an
+        # +Cosmos::Llm::Agent+ class (+to_tool+).
         #
         # @param tool [Definition, Class]
         # @return [Definition]
@@ -114,6 +115,7 @@ module Cosmos
         def coerce(tool)
           return tool if tool.is_a?(Definition)
           return tool.new if tool.is_a?(Class) && tool < Base
+          return tool.to_tool if tool.is_a?(Class) && tool.respond_to?(:to_tool)
 
           raise ArgumentError, "Expected a Tool::Definition or Tool::Base subclass, got #{tool.inspect}"
         end

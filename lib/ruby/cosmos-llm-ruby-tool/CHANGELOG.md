@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+- Added: subagents. `Agent.to_tool(**bound_inputs)` is a tool named after the agent that
+  takes `task` plus the inputs not bound; each call runs a fresh agent on the task and
+  returns its last answer. An agent class also goes wherever a tool goes
+  (`chat.with_tools(ResearchAgent)`, `tools ResearchAgent`, `Registry#register`,
+  `Loop.run(tools:)`). The subagent's usage is added to the caller's `usage` and shown
+  apart in `inherited_usage` under the agent's name; its events carry `parent_chat_id`,
+  `root_chat_id`, `parent_call_id` and `subagent` in their context. A question or approval
+  the subagent stops on is asked of the caller's person as a question of the tool call
+  (an approval becomes a choice of `allow`/`allow_always`/`deny`/`abort`), with the
+  subagent's chat kept in its `detail`, so a parent `Chat` waits, survives a reload and
+  then picks the subagent up where it stopped. Where nothing can wait the question raises
+  `InputRequiredError` (an error result in `Loop.run`); a subagent waiting on a task, or
+  nested deeper than `max_depth:` (default 3), raises `Agent::SubagentError`.
+- Changed: `Loop.run` charges usage that a tool reports (`InheritedUsage`) to its chat, so
+  `result[:usage]` includes a subagent's.
+
 - Added: `Cosmos::Llm::Agent`, a named agent configuration over a `Chat`. Class macros
   mirror the chat's setters (`model`/`provider`, `instructions`, `tools`, `schema`,
   `thinking`, `caching`, `params`, `temperature`, `max_tokens`, `top_p`, `stop`,

@@ -54,6 +54,12 @@ module Cosmos
         # halted); one that pauses on a task or a question records it and
         # sends no event yet.
         def run_open_call(call, state)
+          InheritedUsage.charging(self) { run_or_pause(call, state) }
+        end
+
+        # Usage a subagent reports while the call runs is charged to the
+        # chat ({InheritedUsage}), whether the call finishes or pauses.
+        def run_or_pause(call, state)
           paused = catch(:paused) do
             content, failure, kind = Instrumentation.tool_call(call) do
               kind, *rest = run_asking(call, state)

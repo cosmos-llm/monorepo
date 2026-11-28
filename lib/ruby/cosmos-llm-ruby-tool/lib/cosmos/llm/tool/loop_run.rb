@@ -280,9 +280,12 @@ module Cosmos
 
           # Whatever the dispatch returns goes through {Outcome.from}; an
           # exception it raises becomes a structured error outcome the model
-          # can read. A {Halt} is unwrapped and remembered.
+          # can read. A {Halt} is unwrapped and remembered. Usage a
+          # subagent reports is charged to the chat.
           def run_call(call)
-            value = Tool.with_call(call, on_progress: method(:progress)) { @dispatch.call(call) }
+            value = Cosmos::Llm::InheritedUsage.charging(@chat) do
+              Tool.with_call(call, on_progress: method(:progress)) { @dispatch.call(call) }
+            end
             return Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}") if value.is_a?(Task)
             return halted(call, Outcome.from(value.content)) if value.is_a?(Halt)
 

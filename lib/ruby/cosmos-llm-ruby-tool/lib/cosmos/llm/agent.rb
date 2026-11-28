@@ -23,6 +23,10 @@ module Cosmos
     # The same agent can be written as data, an {AgentSpec}, and loaded
     # from a JSON or markdown file ({.load}); {.to_spec} goes the other way.
     #
+    # An agent class is also a tool ({AsTool}, {.to_tool}): a subagent that
+    # another chat or agent hands a task to, whose usage rolls up into the
+    # caller's ({Chat#inherited_usage}).
+    #
     # @example
     #   class SupportAgent < Cosmos::Llm::Agent
     #     inputs :customer
@@ -45,9 +49,12 @@ module Cosmos
       require 'cosmos/llm/agent/macros'
       require 'cosmos/llm/agent/tool_hooks'
       require 'cosmos/llm/agent/specs'
+      require 'cosmos/llm/agent/subagent_tool'
+      require 'cosmos/llm/agent/as_tool'
 
       extend Macros
       extend Specs
+      extend AsTool
 
       # The chat verbs {rescue_from} covers.
       VERBS = %i[ask ask_later complete step generate run_tools].freeze

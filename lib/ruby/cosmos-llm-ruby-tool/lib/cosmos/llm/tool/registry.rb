@@ -37,15 +37,16 @@ module Cosmos
         #
         # A {Base} subclass is registered as a new instance of it.
         #
-        # @param tool [Definition, Class] The tool to register
+        # @param tool [Definition, Class] The tool to register: a Definition,
+        #   a {Base} subclass, or an agent class (+Cosmos::Llm::Agent+)
         # @return [Definition] The registered tool
-        # @raise [ArgumentError] If tool is neither a Definition nor a Base subclass
+        # @raise [ArgumentError] If tool is none of those
         # @example Register a tool
         #   registry.register(calculator_tool)
         # @example Register a class tool
         #   registry.register(Weather)
         def register(tool)
-          unless tool.is_a?(Definition) || (tool.is_a?(Class) && tool < Base)
+          unless tool.is_a?(Definition) || (tool.is_a?(Class) && (tool < Base || tool.respond_to?(:to_tool)))
             raise ArgumentError, "Expected a Tool::Definition, got #{tool.class}"
           end
 

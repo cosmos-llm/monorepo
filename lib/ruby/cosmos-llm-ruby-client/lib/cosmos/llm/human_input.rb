@@ -226,6 +226,9 @@ module Cosmos
         # @return [String, nil]
         attr_reader :call_id
 
+        # @return [Array<HumanInputRequest>] what earlier runs of the call asked
+        attr_reader :questions
+
         def initialize(call_id, questions, answers)
           @call_id = call_id
           @questions = questions
@@ -275,6 +278,14 @@ module Cosmos
         ensure
           Thread.current[KEY] = previous
         end
+
+        # What earlier runs of the current call asked, in order, as recorded
+        # in the transcript ({HumanInputRequest#detail} included). A tool that
+        # keeps state in a question's +detail+ reads it back here; the
+        # answers still come from {.ask}. Empty outside a chat.
+        #
+        # @return [Array<HumanInputRequest>]
+        def recorded = Thread.current[KEY]&.questions || []
 
         # Asks a person. Returns the recorded answer when there is one:
         # the String for free text or a choice, a boolean for a
