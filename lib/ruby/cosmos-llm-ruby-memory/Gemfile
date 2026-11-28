@@ -13,6 +13,7 @@ gem 'rubocop', '~> 1.21'
 
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
 gem 'cosmos-llm-context', path: '../cosmos-llm-ruby-context'
+gem 'cosmos-llm-evaluate', path: '../cosmos-llm-ruby-evaluate'
 gem 'cosmos-llm-predict', path: '../cosmos-llm-ruby-predict'
 gem 'cosmos-llm-signature', path: '../cosmos-llm-ruby-signature'
 gem 'cosmos-llm-tool', path: '../cosmos-llm-ruby-tool'

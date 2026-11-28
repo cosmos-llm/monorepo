@@ -157,6 +157,49 @@ end
 
 Attempts that raise are skipped rather than aborting the run.
 
+### Refine
+
+Re-runs a module with lint findings as feedback until no P0 finding is left.
+Each repair round costs one call and no judge. The linter and the repair
+prompt come from cosmos-llm-evaluate (`Evaluate::Lint`), which is loaded on
+first use; this gem does not depend on it.
+
+```ruby
+copy = Cosmos::Llm::Predict::Predict.new(Cosmos::Llm::Predict.repair_inputs('brief -> copy'))
+refine = Cosmos::Llm::Predict::Refine.new(copy, field: :copy, target: 'landing copy', max_rounds: 3)
+prediction = refine.call(brief: 'a build tool')
+prediction.refine_rounds    # => calls made
+prediction.refine_clean     # => no P0 finding left
+prediction.refine_findings  # => what is left, as hashes
+```
+
+`repair_inputs` adds optional `draft` and `feedback` inputs to a signature.
+Out of rounds, the round with the fewest P0 findings is returned (the later
+one on a tie). A failed first call raises; a failed repair call keeps the
+draft in hand and sets `refine_error`.
+
+### Critique
+
+Runs an author, a weighted judge panel (`Evaluate::Panel` from
+cosmos-llm-evaluate), and revisions until the panel ships a draft or the
+rounds run out. Judges run concurrently; their must-fix items and notes go
+back to the author as `feedback`. A judge whose reply is cut off, refused, or
+unreadable gives no verdict: it is left out of the round with a
+`judge_failed` warning, never scored as zero.
+
+```ruby
+judge = Cosmos::Llm::Predict::Predict.new(Cosmos::Llm::Predict::Critique.judge_signature)
+critique = Cosmos::Llm::Predict::Critique.new(author, panel: panel, field: :copy,
+                                              judges: { critic: judge, copy: judge })
+result = critique.run(brief: 'a build tool')
+result.report.status.type   # => "converged", "fallback" or "failed"
+critique.call(brief: 'a build tool').critique  # the chosen draft, with the report
+```
+
+An `Evaluate::Judge` can be seated directly. The one-call path (one model
+playing the whole panel in a tagged reply) is not ported yet; it needs the
+streaming tagged-output parser.
+
 ## Development
 
 ```
