@@ -36,8 +36,9 @@ $ gem install cosmos-llm-context
 
 ## Requirements
 
-- Ruby >= 2.6.0
+- Ruby >= 3.2.0
 - Zeitwerk ~> 2.6
+- cosmos-llm ~> 0.1 (for `Message`)
 
 ## Quick Start
 
@@ -217,6 +218,44 @@ Cosmos::Llm::Context::Renderers.register(:markdown, MarkdownRenderer)
 # Use it
 context.render(:markdown)
 ```
+
+### Prompt Plans and Messages
+
+`to_plan` lowers a context to a `PromptPlan`: an ordered list of typed
+sections, the same IR (and JSON shape) as the Rust `cosmos-llm-context`
+crate. `to_messages` lowers the plan to `Cosmos::Llm::Message` values for a
+`Chat`:
+
+```ruby
+context = Cosmos::Llm::Context.build do
+  block :system, 'You are a coding agent.', cache: true
+  filesystem(cache: true) do
+    file 'main.rb', content: 'puts "hi"'
+  end
+  block :memory, 'The user prefers two-space indents.', kind: :memory
+  block :user, 'Fix the failing test.'
+end
+
+plan = context.to_plan
+plan.ordered.render          # the system prompt, in cache order
+plan.token_estimate          # chars / 4
+context.to_messages          # [system message, user message]
+```
+
+Each system section becomes its own text block in the system message, so a
+`cache:` marker becomes Anthropic `cache_control` on exactly that block.
+Block metadata sets section fields (`role:`, `kind:`, `cache:`,
+`stability:`, `position:`, `precedence:`, `requires:`, `label:`,
+`source:`). Files larger than `inline_limit` bytes (32 KiB by default) are
+listed by path with a hint to read them with the read tool.
+
+`plan.digest` hashes each section and the whole prompt;
+`digest.diff(previous)` reports a cache hit or names the sections that
+changed, and `digest.attribute(TokenCounts.new(input: n))` splits a token
+count across sections. The hashes match the Rust crate's for the same plan.
+
+The string renderers above (`context.render(:anthropic)` and friends) are
+unchanged.
 
 ## Advanced Usage
 

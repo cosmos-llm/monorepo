@@ -84,8 +84,8 @@ module Cosmos
         #       end
         #     end
         #   end
-        def build(&block)
-          Builder.new(&block)
+        def build(&)
+          Builder.new(&)
         end
       end
     end
@@ -96,5 +96,8 @@ require 'cosmos/llm/context/builder'
 require 'cosmos/llm/context/filesystem'
 require 'cosmos/llm/context/block'
 require 'cosmos/llm/context/renderers'
+require 'cosmos/llm/context/plan'
+require 'cosmos/llm/context/digest'
+require 'cosmos/llm/context/plan_lowering'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.
