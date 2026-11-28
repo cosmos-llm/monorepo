@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+- Added: `Tagged`, a streaming parser for XML-ish tagged replies and the Ruby half of the Rust
+  `cosmos_llm_adapter::tagged` module. `Tagged::Grammar` (`TagSpec`, `AttrSpec`, `AttrType`,
+  `AttrRef`) declares the tags as data and round-trips the Rust `critique_grammar.json` golden.
+  `Tagged::StreamParser#feed` / `#finish` emit `Open`, `Body`, `Close` and `Warning` events with
+  the same byte offsets as Rust (the `critique_events.json` golden), whatever the chunking. Block
+  and tag caps count UTF-8 bytes, also while a block is still arriving; CDATA is never scanned for
+  tags; numbers are clamped to their range or an enclosing attribute (`max_attr`, e.g. the run's
+  `scale`). Recoverable problems are `ParserWarning`s; `strict: true` raises `StrictError` instead.
+  Structural problems raise `Tagged::ParseError` subclasses (`MalformedError`, `OversizeError`,
+  `MissingError`, `EmptyBodyError`, `GrammarError`).
+- Added: `Adapters::TaggedAdapter`, which lays each output field inside its own tag, wraps a value
+  holding its own close tag in CDATA, and reads replies with `Tagged::StreamParser`
+  (`max_field_bytes:` caps each field).
+
 - Added: `Critique`, which runs an author, then every seated judge (concurrently, `threads:`),
   lowers their results into `Evaluate::Judgment`s and lets an `Evaluate::Panel` decide, feeding the
   revision message back as `feedback` until it ships or the rounds run out. A judge that raises

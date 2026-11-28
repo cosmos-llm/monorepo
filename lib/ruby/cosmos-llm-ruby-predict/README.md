@@ -36,7 +36,7 @@ pass a double instead of hitting the network.
 
 ## Adapters
 
-Two prompting strategies, same signature.
+Three prompting strategies, same signature.
 
 `ChatAdapter` (default) delimits fields with section headers:
 
@@ -72,6 +72,46 @@ retries still run. `strict` is set only when every output field is required.
 
 Extraction tolerates fenced code blocks and surrounding prose, since models add
 both regardless of instructions.
+
+`TaggedAdapter` puts each field inside its own tag, for long free text and
+code that models escape badly inside JSON strings:
+
+```
+<summary>
+The document argues that ...
+</summary>
+```
+
+A value holding its own close tag goes in `<![CDATA[ … ]]>`, which
+`TaggedAdapter.render_field` adds when needed. `max_field_bytes:` caps each
+field in UTF-8 bytes. Replies are read with the streaming tagged parser below.
+
+## Tagged replies
+
+`Tagged::StreamParser` reads an XML-ish reply as it streams, driven by a
+`Tagged::Grammar`: the tags, their typed attributes and children, which bodies
+are raw payloads, and how many UTF-8 bytes each block may take. It is the Ruby
+half of the Rust `cosmos_llm_adapter::tagged` module, and a grammar reads the
+same from either.
+
+```ruby
+T = Cosmos::Llm::Predict::Tagged
+grammar = T::Grammar.new(top: ['answer'], tags: [T::TagSpec.text('answer', max_bytes: 4096)])
+parser = T::StreamParser.new(grammar)
+events = parser.feed('Sure: <answer>4 <') + parser.feed(' 5</answer>') + parser.finish
+events.last.text  # => "4 < 5"
+```
+
+- **Chunking does not matter.** Any split, down to one byte at a time, gives
+  the same events and the same error at the same byte offsets.
+- **Caps are bytes**, for complete blocks and for blocks still arriving, so
+  CJK text and emoji cannot slip past a character count.
+- **CDATA is opaque.** A payload holding `</ARTIFACT>` cannot close its own
+  artifact.
+- **Soft by default.** An unknown tag, a clamped number, a duplicate block or
+  stray text is a `Tagged::Warning` event; `strict: true` (or `#strict!`)
+  raises `Tagged::StrictError` instead. Structural problems raise a
+  `Tagged::ParseError` subclass.
 
 ## Parse retries
 
@@ -196,9 +236,7 @@ result.report.status.type   # => "converged", "fallback" or "failed"
 critique.call(brief: 'a build tool').critique  # the chosen draft, with the report
 ```
 
-An `Evaluate::Judge` can be seated directly. The one-call path (one model
-playing the whole panel in a tagged reply) is not ported yet; it needs the
-streaming tagged-output parser.
+An `Evaluate::Judge` can be seated directly.
 
 ## Development
 
