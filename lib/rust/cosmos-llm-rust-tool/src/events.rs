@@ -451,6 +451,14 @@ pub enum ToolOrigin {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool: Option<String>,
     },
+    /// A foreign agent asked for one of our tools through the MCP tool
+    /// server we gave it (`cosmos-llm-backend`'s `mcp` module). We run it,
+    /// after our own approval, as for [`ToolOrigin::Native`]; the backend's
+    /// own stream also shows the call, under its MCP name.
+    Served {
+        /// The backend's id (`claude`, `codex`, ...).
+        id: String,
+    },
 }
 
 impl ToolOrigin {
@@ -460,6 +468,11 @@ impl ToolOrigin {
             id: id.into(),
             tool: Some(tool.into()),
         }
+    }
+
+    /// A call backend `id` asked us to run through our MCP tool server.
+    pub fn served(id: impl Into<String>) -> Self {
+        Self::Served { id: id.into() }
     }
 
     /// Whether our own loop runs it.

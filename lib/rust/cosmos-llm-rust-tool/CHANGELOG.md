@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Served tool calls
+
+- `ToolOrigin::Served { id }` (and `ToolOrigin::served`): a call a foreign
+  agent asked us to run through our MCP tool server. We run it after our own
+  approval; the backend's own stream shows the same call under its MCP name.
+
 ### Human input requests
 
 - `human_input`: typed questions for a person. `HumanInputRequest` (`id`,
