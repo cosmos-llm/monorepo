@@ -181,9 +181,26 @@ module Cosmos
           out
         end
 
-        def render_embed(input:, **) = { content: { parts: [{ text: input }] } }
+        # Embedding options and the +embedContent+ fields they become.
+        EMBED_OPTIONS = { dimensions: :outputDimensionality, task_type: :taskType, title: :title }.freeze
 
-        def embed_path(model) = "/v1beta/models/#{model}:embedContent"
+        # One input goes to +embedContent+; an Array goes to
+        # +batchEmbedContents+, one request per input. +dimensions:+,
+        # +task_type:+ and +title:+ are lowered; any other option raises
+        # {UnsupportedParameterError}.
+        #
+        # @return [Hash]
+        def render_embed(model:, input:, **options)
+          fields = embed_fields(options)
+          return { content: embed_content(input), **fields } unless input.is_a?(Array)
+
+          name = "models/#{embed_model(model)}"
+          { requests: input.map { |text| { model: name, content: embed_content(text), **fields } } }
+        end
+
+        def embed_path(model, batch: false, **)
+          "/v1beta/models/#{embed_model(model)}:#{batch ? 'batchEmbedContents' : 'embedContent'}"
+        end
 
         # @return [EmbeddingResponse]
         def wrap_embed(body) = EmbeddingResponse.new(body)
@@ -502,17 +519,21 @@ module Cosmos
           end
         end
 
-        # An +embedContent+ response: one vector.
+        # An +embedContent+ response (one vector) or a +batchEmbedContents+
+        # one (a vector per input, in input order).
         class EmbeddingResponse
-          attr_reader :embedding, :embeddings
+          include EmbeddingResult
+
+          attr_reader :embedding, :embeddings, :raw_response
 
           def initialize(data)
-            @embedding = data.dig('embedding', 'values')
-            @embeddings = [@embedding].compact
-          end
-
-          def to_a
-            @embedding
+            @raw_response = data
+            @embeddings = if data.key?('embeddings')
+                            Array(data['embeddings']).map { |e| e['values'] }
+                          else
+                            [data.dig('embedding', 'values')].compact
+                          end
+            @embedding = @embeddings.first
           end
         end
 
@@ -524,6 +545,19 @@ module Cosmos
         end
 
         private
+
+        def embed_content(text) = { parts: [{ text: text.to_s }] }
+
+        def embed_model(model) = model.to_s.delete_prefix('models/')
+
+        def embed_fields(options)
+          options.each_with_object({}) do |(key, value), out|
+            field = EMBED_OPTIONS[key.to_sym]
+            raise UnsupportedParameterError.new(key, provider: PROVIDER, operation: :embed) unless field
+
+            out[field] = value unless value.nil?
+          end
+        end
 
         def symbolic(hash, key)
           return nil unless hash.is_a?(Hash)

@@ -7,6 +7,7 @@ require 'cosmos/llm/completion_request'
 require 'cosmos/llm/response_schema'
 require 'cosmos/llm/stream_chunk'
 require 'cosmos/llm/stream_accumulator'
+require 'cosmos/llm/embedding'
 
 module Cosmos
   module Llm
@@ -188,20 +189,30 @@ module Cosmos
 
       # --- embeddings -----------------------------------------------------
 
+      # @param model [String]
+      # @param input [String, Array<String>]
+      # @param options [Hash] +dimensions:+ and provider options
       # @return [Hash] the request body
       def render_embed(**)
         unsupported!(:embed)
       end
 
+      # @param model [String]
+      # @param batch [Boolean] whether the input is an Array
       # @return [String]
-      def embed_path(_model)
-        unsupported!(:embed)
-      end
+      def embed_path(_model, **) = unsupported!(:embed)
+
+      # Wraps a parsed body in the response object +embed+ has always
+      # returned (+embedding+, +embeddings+, +usage+, +to_embedding+).
+      #
+      # @param body [Hash]
+      def wrap_embed(_body) = unsupported!(:embed)
 
       # @param body [Hash]
-      def wrap_embed(_body)
-        unsupported!(:embed)
-      end
+      # @param model [String, nil] the model asked for
+      # @param provider [String, nil]
+      # @return [Embedding]
+      def parse_embed(body, model: nil, provider: nil) = wrap_embed(body).to_embedding(model: model, provider: provider)
 
       # --- models ---------------------------------------------------------
 

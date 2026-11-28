@@ -33,7 +33,10 @@ class TestProviderSmoke < Minitest::Test
     google: [{}, 'm', 'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key=k', {},
              PR::Gemini],
     cohere: [{}, 'm', 'https://api.cohere.ai/v2/chat', BEARER, PR::CohereChat],
-    huggingface: [{}, 'm', 'https://api-inference.huggingface.co/models/m', BEARER, PR::HuggingfaceInference]
+    huggingface: [{}, 'm', 'https://api-inference.huggingface.co/models/m', BEARER, PR::HuggingfaceInference],
+    openai_compatible: [{ base_url: 'http://gw.test:8000/v1' }, 'm', 'http://gw.test:8000/v1/chat/completions',
+                        BEARER, PR::ChatCompletions],
+    ollama: [{}, 'm', 'http://localhost:11434/v1/chat/completions', BEARER, PR::ChatCompletions]
   }.freeze
 
   def setup
@@ -74,9 +77,11 @@ class TestProviderSmoke < Minitest::Test
   end
 
   def test_a_missing_operation_names_the_provider
-    error = assert_raises(NotImplementedError) { P::Isoquant.new(api_key: 'k').embedding(model: 'm', input: 'x') }
+    error = assert_raises(Cosmos::Llm::UnsupportedOperationError) do
+      P::Isoquant.new(api_key: 'k').embedding(model: 'm', input: 'x')
+    end
 
-    assert_match(/Isoquant does not support embed/, error.message)
+    assert_match(/isoquant does not support embed/, error.message)
   end
 
   def test_completion_takes_a_completion_request

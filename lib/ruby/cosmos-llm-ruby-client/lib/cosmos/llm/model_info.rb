@@ -108,7 +108,7 @@ module Cosmos
       # too: +:function_calling+, +:vision+, +:thinking+, +:caching+.
       #
       # @param capability [Symbol, String] +:tools+, +:images+, +:reasoning+,
-      #   +:prompt_cache+, +:structured_output+, +:pdf+, +:audio+
+      #   +:prompt_cache+, +:structured_output+, +:embedding+, +:pdf+, +:audio+
       # @return [Boolean]
       # @raise [ArgumentError] for a capability it does not know
       def supports?(capability)
@@ -125,6 +125,9 @@ module Cosmos
       # @param usage [Usage, Hash]
       # @return [Cost, nil] nil when the model has no price
       def estimate_cost(usage) = Cost.for(usage, pricing)
+
+      # @return [Boolean] whether this is an embedding model (+kind: "embedding"+)
+      def embedding? = kind == 'embedding'
 
       # @return [Boolean] whether anything beyond the id is known
       def known? = !context_window.nil? || !pricing.nil?
@@ -151,13 +154,14 @@ module Cosmos
     ModelInfo::CAPABILITIES = {
       tools: :supports_tools, images: :supports_images, reasoning: :supports_reasoning,
       prompt_cache: :supports_prompt_cache, structured_output: :supports_structured_output,
-      pdf: 'pdf', audio: 'audio'
+      embedding: :embedding?, pdf: 'pdf', audio: 'audio'
     }.freeze
 
     # Other names for {ModelInfo::CAPABILITIES}.
     ModelInfo::CAPABILITY_ALIASES = {
       function_calling: :tools, tool_call: :tools, vision: :images, image: :images, thinking: :reasoning,
-      caching: :prompt_cache, cache: :prompt_cache, json_schema: :structured_output, schema: :structured_output
+      caching: :prompt_cache, cache: :prompt_cache, json_schema: :structured_output, schema: :structured_output,
+      embeddings: :embedding, embed: :embedding
     }.freeze
   end
 end

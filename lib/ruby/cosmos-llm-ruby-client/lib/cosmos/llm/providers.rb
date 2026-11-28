@@ -18,6 +18,7 @@ require 'cosmos/llm/providers/google'
 require 'cosmos/llm/providers/isoquant'
 require 'cosmos/llm/providers/mistral'
 require 'cosmos/llm/providers/opencode'
+require 'cosmos/llm/providers/openai_compatible'
 require 'cosmos/llm/providers/openrouter'
 require 'cosmos/llm/providers/perplexity'
 require 'cosmos/llm/providers/scripted'
@@ -97,7 +98,7 @@ module Cosmos
           end
 
           provider_classes.map do |const_name|
-            const_get(const_name).name.split('::').last.downcase.to_sym
+            const_get(const_name).slug.to_sym
           end.concat(registry.keys).uniq
         end
       end
@@ -161,6 +162,8 @@ module Cosmos
         xai: Xai
       }.each { |slug, klass| register(slug, klass) }
       registry_aliases[:azure_openai] = AzureOpenai
+      register(:openai_compatible, OpenAICompatible, aliases: %i[openaicompatible])
+      register(:ollama, Ollama)
       register(:scripted, Scripted)
     end
   end

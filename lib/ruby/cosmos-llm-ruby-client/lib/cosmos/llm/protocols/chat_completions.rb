@@ -3,6 +3,7 @@
 require 'json'
 require 'cosmos/llm/protocol'
 require 'cosmos/llm/usage'
+require 'cosmos/llm/embedding'
 require 'cosmos/llm/providers/chat_completions_response'
 require 'cosmos/llm/protocols/anthropic_messages'
 require 'cosmos/llm/providers/embedding_vectors'
@@ -158,9 +159,10 @@ module Cosmos
           [main, *details.map { |d| StreamChunk.new(thinking: d) }]
         end
 
+        # +dimensions:+ and any other option go into the body as they are.
         def render_embed(model:, input:, **options) = { model: model, input: input, **options }
 
-        def embed_path(_model) = 'embeddings'
+        def embed_path(_model, **) = 'embeddings'
 
         # @return [EmbeddingResponse]
         def wrap_embed(body) = EmbeddingResponse.new(body)
@@ -581,18 +583,22 @@ module Cosmos
           end
         end
 
-        # An embeddings response: one vector per input.
+        # An embeddings response: one vector per input, sorted by +index+.
         class EmbeddingResponse
-          attr_reader :embedding, :embeddings
+          include EmbeddingResult
+
+          attr_reader :embedding, :embeddings, :raw_response
 
           def initialize(data)
+            @raw_response = data
             @embeddings = Providers::EmbeddingVectors.from_data(data)
             @embedding = @embeddings.first
           end
 
-          def to_a
-            @embedding
-          end
+          # @return [Usage, nil] input tokens (+usage.prompt_tokens+)
+          def usage = ChatCompletions.usage(@raw_response['usage'])
+
+          def response_model = @raw_response['model']
         end
 
         # @return [Hash{String => Class}]

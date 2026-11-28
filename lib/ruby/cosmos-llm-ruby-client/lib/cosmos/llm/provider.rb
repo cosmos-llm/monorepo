@@ -179,13 +179,31 @@ module Cosmos
         configured_api_key || (self.class.api_key_env && ENV.fetch(self.class.api_key_env, nil))
       end
 
-      # +ENV[base_url_env]+ when set, else +BASE_URL+.
+      # The configured base URL (+base_url+ in this provider's
+      # {Cosmos::Llm.configuration} entry, which +CLLM__<PROVIDER>__BASE_URL+
+      # sets), else +ENV[base_url_env]+, else +BASE_URL+.
+      #
+      # Request paths are joined to it, so a gateway or proxy with a path
+      # prefix (+https://gw.example/anthropic+) keeps the prefix.
       #
       # @return [String, nil]
       def default_base_url
         env = self.class.base_url_env
-        (env && ENV.fetch(env, nil)) || (self.class.const_defined?(:BASE_URL) ? self.class::BASE_URL : nil)
+        configured_base_url || (env && ENV.fetch(env, nil)) ||
+          (self.class.const_defined?(:BASE_URL) ? self.class::BASE_URL : nil)
       end
+
+      # When true, the model registry is not consulted for capability
+      # checks: a model it lists as lacking structured output, or as a chat
+      # model when embedding, is sent the request anyway. For private,
+      # local or renamed models the registry would misjudge. Costs are
+      # still priced from the registry where it has an entry.
+      #
+      # @return [Boolean]
+      def assume_model_exists? = @assume_model_exists == true
+
+      # @param value [Boolean] see {#assume_model_exists?}
+      attr_writer :assume_model_exists
 
       # The protocol to use for +model+ and +operation+. Every provider has
       # one protocol today; this is where one that speaks several (OpenAI
@@ -198,7 +216,7 @@ module Cosmos
         name = self.class.default_protocol
         return protocol_instance(name) if self.class.supports?(operation)
 
-        raise NotImplementedError, "#{self.class.name.split('::').last} does not support #{operation}"
+        raise UnsupportedOperationError.new(provider: slug, operation: operation)
       end
 
       # Whether a schema request for +model+ can be sent: the protocol can
@@ -212,7 +230,7 @@ module Cosmos
       def structured_output?(model = nil)
         return false unless protocol_for(model, operation: :chat).structured_output?
 
-        model.nil? || Cosmos::Llm.model_info(model, provider: slug)&.supports_structured_output != false
+        registry_info(model)&.supports_structured_output != false
       rescue NotImplementedError
         false
       end
@@ -271,16 +289,44 @@ module Cosmos
         more.empty? ? options : (options || {}).to_h.merge(more)
       end
 
+      # Sends an embedding request and returns the protocol's response
+      # object, which answers +embedding+ (the first vector), +embeddings+
+      # (one per input, in input order), +usage+ and +to_embedding+ (an
+      # {Embedding}).
+      #
+      # Before anything is sent it raises {UnsupportedOperationError} when
+      # this provider has no embeddings endpoint, or when the model registry
+      # lists +model+ for this provider as a chat model ({#embedding_model?}),
+      # and {UnsupportedParameterError} for an option the protocol cannot
+      # carry (+dimensions:+ on Hugging Face).
+      #
+      # @param model [String]
+      # @param input [String, Array<String>]
+      # @param options [Hash] +dimensions:+ and provider options
       # @return [Object] the protocol's embedding response
       def embedding(model:, input:, **options)
-        protocol = protocol_for(model, operation: :embed)
+        protocol = embed_protocol(model, options)
         body = finalize_body(:embed, protocol.render_embed(model: model, input: input, **options), nil)
-        response = connection_for(model).post(endpoint(:embed, protocol.embed_path(model), {})) do |req|
+        path = endpoint(:embed, protocol.embed_path(model, batch: input.is_a?(Array)), {})
+        response = connection_for(model).post(path) do |req|
           req.headers.merge!(headers(:embed))
           req.body = body
         end
 
         handle_response(response, protocol) { |b| protocol.wrap_embed(b) }
+      end
+
+      # Whether +model+ may be sent an embedding request: false only when
+      # the model registry has an entry for it on this provider that
+      # describes a chat model (+kind: "chat"+ with a context window or a
+      # price, so a bare user entry does not count). Unknown models get the
+      # benefit of the doubt, and {#assume_model_exists?} skips the registry.
+      #
+      # @param model [String, nil]
+      # @return [Boolean]
+      def embedding_model?(model)
+        info = registry_info(model)
+        info.nil? || info.kind == 'embedding' || !info.known?
       end
 
       # @return [Array<String>] model ids from the provider's model list
@@ -298,10 +344,45 @@ module Cosmos
       # @return [String] the slug requests are tagged with
       def slug = self.class.slug
 
-      def configured_api_key
-        Cosmos::Llm.configuration.public_send(self.class.config_key)&.api_key
+      def configured_api_key = configured(:api_key)
+
+      def configured_base_url = configured(:base_url)
+
+      # A setting from this provider's {Cosmos::Llm.configuration} entry.
+      def configured(setting)
+        value = Cosmos::Llm.configuration.public_send(self.class.config_key)&.public_send(setting)
+        value.nil? || value.to_s.strip.empty? ? nil : value
       rescue NoMethodError
         nil
+      end
+
+      # What the model registry says about +model+ on this provider, for
+      # capability checks; nil when it says nothing.
+      #
+      # @param model [String, nil]
+      # @return [ModelInfo, nil]
+      def registry_info(model)
+        return nil if model.nil? || model.to_s.empty? || assume_model_exists?
+
+        Cosmos::Llm.model_info(model, provider: slug)
+      end
+
+      # The protocol for an embedding request to +model+ with +options+.
+      #
+      # @raise [UnsupportedOperationError] when the provider has no
+      #   embeddings endpoint or the registry lists +model+ as a chat model
+      # @raise [UnsupportedParameterError] for an option the protocol rejects
+      def embed_protocol(model, options)
+        protocol = protocol_for(model, operation: :embed)
+        bad = (protocol.rejected_options(:embed) & options.keys.map(&:to_s)).first
+        raise UnsupportedParameterError.new(bad, provider: slug, operation: :embed) if bad
+        return protocol if embedding_model?(model)
+
+        raise UnsupportedOperationError.new(
+          provider: slug, operation: :embed, model: model,
+          reason: 'the model registry lists it as a chat model; use an embedding model, ' \
+                  "or register it with kind: 'embedding'"
+        )
       end
 
       def protocol_instance(name)
@@ -440,7 +521,10 @@ module Cosmos
 
       # --- plumbing -------------------------------------------------------
 
+      # The path relative to the base URL. A protocol's absolute path
+      # (+/v1/messages+) is made relative, so a base URL's own path is kept.
       def endpoint(operation, path, protocol_query)
+        path = path.delete_prefix('/')
         query = query_params(operation).merge(protocol_query)
         query.empty? ? path : "#{path}?#{URI.encode_www_form(query)}"
       end

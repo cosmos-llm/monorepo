@@ -13,6 +13,7 @@ require 'cosmos/llm/providers'
 require 'cosmos/llm/egress'
 require 'cosmos/llm/response_schema'
 require 'cosmos/llm/instrumentation'
+require 'cosmos/llm/embedding'
 require 'cosmos/llm/reasoning'
 require 'cosmos/llm/think_tags'
 
@@ -45,6 +46,9 @@ module Cosmos
       # @option options [String] :api_key API key for authentication (provider-specific)
       # @option options [Cosmos::Llm::Egress::Policy, Hash] :egress_policy checked before
       #   every request (see {#with_egress_policy}); not passed to the provider
+      # @option options [Boolean] :assume_model_exists skip the model
+      #   registry's capability checks for this client's models (see
+      #   {Provider#assume_model_exists?}); not passed to the provider
       # @option options [Numeric] :timeout, :open_timeout, :stream_idle_timeout,
       #   :max_retries, :retry_base, :retry_max, :retry_policy transport
       #   overrides (see {#with_transport}); not passed to the provider
@@ -63,8 +67,9 @@ module Cosmos
                 "Example: Cosmos::Llm.new(:openai, model: 'gpt-4', api_key: 'sk-...')"
         end
 
-        @model = options.delete('model') || options.delete(:model) if options.key?('model') || options.key?(:model)
+        @model = take_option(options, :model)
         @egress_policy = take_egress_policy(options)
+        @assume_model_exists = take_option(options, :assume_model_exists)
         @transport_options = take_transport_options(options)
         @provider_options = options
 
@@ -229,14 +234,53 @@ module Cosmos
         params = process_params(params)
         check_egress!(:embedding, params)
         instrumented(:embedding, params) { @provider.embedding(**params) }
+      rescue UnsupportedOperationError
+        raise
       rescue NotImplementedError
-        provider_name = @provider.class.name.split('::').last
-        raise NotImplementedError,
-              "#{provider_name} does not support embeddings.\n\n" \
-              "Providers with embedding support:\n" \
-              "  - OpenAI (text-embedding-ada-002, text-embedding-3-small, text-embedding-3-large)\n" \
-              "  - Cohere (embed-english-v3.0, embed-multilingual-v3.0)\n\n" \
-              "Example: Cosmos::Llm.new(:openai).embed(model: 'text-embedding-ada-002', input: 'text')"
+        raise UnsupportedOperationError.new(
+          provider: provider_slug, operation: :embed,
+          reason: 'this provider does not support embeddings. Providers that do include openai, google, ' \
+                  'cohere, mistral and most other OpenAI-style hosts; for example ' \
+                  "Cosmos::Llm.new(:openai).embedding('text', model: 'text-embedding-3-small')"
+        )
+      end
+
+      # Embeds +input+ and returns an {Embedding}: one vector per input, in
+      # input order, with the model and the usage the provider reported.
+      # This is the {Embedding}-returning counterpart of {#embed}, and goes
+      # through it, so the egress policy, the capability checks and the
+      # +request+ / +usage+ events apply.
+      #
+      # @param input [String, Array<String>]
+      # @param model [String, nil] defaults to the client's model
+      # @param dimensions [Integer, nil] ask for shorter vectors, where the
+      #   provider can ({UnsupportedParameterError} where it cannot)
+      # @param options [Hash] provider options (+task_type:+ on Google, ...)
+      # @return [Embedding]
+      # @raise [UnsupportedOperationError] when the provider has no
+      #   embeddings, or the model registry lists +model+ as a chat model
+      # @example
+      #   e = Cosmos::Llm.new(:openai).embedding(%w[cat dog], model: 'text-embedding-3-small')
+      #   e.vectors.size # => 2
+      def embedding(input, model: nil, dimensions: nil, **options)
+        params = { input: input, **options }
+        params[:model] = model if model
+        params[:dimensions] = dimensions if dimensions
+        response = embed(params)
+        Client.embedding_from(response, model: model || @model, provider: provider_slug&.to_s)
+      end
+
+      # The {Embedding} of a response object. One without +to_embedding+
+      # (a provider outside the gem) is read through +embeddings+ or
+      # +embedding+.
+      #
+      # @api private
+      def self.embedding_from(response, model:, provider:)
+        return response.to_embedding(model: model, provider: provider) if response.respond_to?(:to_embedding)
+
+        vectors = response.respond_to?(:embeddings) ? response.embeddings : [response.embedding]
+        usage = response.respond_to?(:usage) ? response.usage : nil
+        Embedding.new(vectors: vectors, model: model, provider: provider, usage: usage)
       end
 
       # Performs a streaming completion request
@@ -518,9 +562,18 @@ module Cosmos
         target = options.delete(:provider) || provider_slug
         same = @provider && target.to_s == provider_slug.to_s
         base = { model: @model, egress_policy: @egress_policy, **@transport_options }
+        base[:assume_model_exists] = @assume_model_exists unless @assume_model_exists.nil?
         base = (same ? @provider_options : {}).merge(base)
         self.class.new(target, base.merge(options))
       end
+
+      # Whether this client skips the model registry's capability checks
+      # (+assume_model_exists: true+): a model the registry lists as lacking
+      # structured output, or as a chat model when embedding, is sent the
+      # request anyway. It survives {#with_provider} and {#clone_with}.
+      #
+      # @return [Boolean]
+      def assume_model_exists? = @assume_model_exists == true
 
       # What {Cosmos::Llm.model_registry} knows about a model on this
       # client's provider.
@@ -699,6 +752,13 @@ module Cosmos
 
       def apply_transport
         @provider.transport = @transport_options if @provider.respond_to?(:transport=)
+        @provider.assume_model_exists = @assume_model_exists if @provider.respond_to?(:assume_model_exists=)
+      end
+
+      # Removes +key+ (string and symbol), so it is not passed to the
+      # provider, and returns its value (the string key's when both are set).
+      def take_option(options, key)
+        [key.to_s, key].select { |k| options.key?(k) }.map { |k| options.delete(k) }.first
       end
 
       # Raises {Cosmos::Llm::Egress::DeniedError} unless the egress policy

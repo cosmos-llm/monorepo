@@ -32,8 +32,13 @@ module Cosmos
         # @param api_key [String, nil]
         # @param resource_name [String, nil] defaults to +ENV['AZURE_OPENAI_RESOURCE_NAME']+
         # @param api_version [String]
-        def initialize(api_key: nil, resource_name: nil, api_version: '2024-02-01')
-          super(api_key: api_key)
+        # @param base_url [String, nil] the deployments root, for a gateway
+        #   in front of Azure (+https://gw.example/openai/deployments+); the
+        #   deployment (the model) is appended. Defaults to the
+        #   +azure_openai+ configuration entry's +base_url+
+        #   (+CLLM__AZURE_OPENAI__BASE_URL+), else the resource's own URL.
+        def initialize(api_key: nil, resource_name: nil, api_version: '2024-02-01', base_url: nil)
+          super(api_key: api_key, base_url: base_url)
           @resource_name = resource_name || ENV.fetch('AZURE_OPENAI_RESOURCE_NAME', nil)
           @api_version = api_version
         end
@@ -108,7 +113,9 @@ module Cosmos
 
         private
 
-        def base_url_for(model) = format(BASE_URL_TEMPLATE, @resource_name, model)
+        def base_url_for(model)
+          @base_url ? "#{@base_url.to_s.chomp('/')}/#{model}" : format(BASE_URL_TEMPLATE, @resource_name, model)
+        end
 
         def headers(_operation) = { 'api-key' => @api_key }
 

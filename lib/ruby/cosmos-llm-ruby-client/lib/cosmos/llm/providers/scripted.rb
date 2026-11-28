@@ -119,7 +119,7 @@ module Cosmos
         def models = [Llm::Scripted::MODEL]
 
         def embedding(**)
-          raise NotImplementedError, 'Scripted does not support embed'
+          raise UnsupportedOperationError.new(provider: self.class.slug, operation: :embed)
         end
 
         private

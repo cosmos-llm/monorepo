@@ -67,13 +67,13 @@ module Cosmos
       #   # => true
       def supports_capability?(provider_name, capability)
         provider_class = Providers.provider_class_for(provider_name)
+        return embeddings?(provider_class) if capability == :embeddings
+
         instance = provider_class.new
 
         case capability
         when :streaming
           instance.respond_to?(:stream?) && instance.stream?
-        when :embeddings
-          instance.respond_to?(:embedding)
         when :chat, :completion
           instance.respond_to?(:completion)
         else
@@ -81,6 +81,17 @@ module Cosmos
         end
       rescue StandardError
         false
+      end
+
+      # A Provider declares the operations it serves, so ask it rather than
+      # whether an instance happens to respond to +embedding+ (which every
+      # provider does, if only to raise).
+      #
+      # @api private
+      def embeddings?(provider_class)
+        return provider_class.supports?(:embed) if provider_class.respond_to?(:supports?)
+
+        provider_class.new.respond_to?(:embedding)
       end
 
       # Finds all providers that support a specific capability

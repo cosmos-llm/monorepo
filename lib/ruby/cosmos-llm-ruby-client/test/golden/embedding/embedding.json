@@ -1,0 +1,12 @@
+{
+  "vectors": [[0.1, 0.2], [0.3, 0.4]],
+  "model": "text-embedding-3-small",
+  "provider": "openai",
+  "usage": {
+    "prompt_tokens": 4,
+    "total_tokens": 4,
+    "accounting": "inclusive",
+    "source": "provider",
+    "cost_status": {"type": "unpriced", "reason": "not_reported"}
+  }
+}

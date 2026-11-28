@@ -1,5 +1,47 @@
 ## [Unreleased]
 
+- Added `Providers::OpenAICompatible` (`:openai_compatible`): chat, streaming, embeddings and
+  the model list against any chat-completions server at `base_url:` (required), with an
+  optional `api_key:` (no `Authorization` header without one), extra `headers:` and
+  `stream_usage: false` for servers that reject `stream_options`. Added `Providers::Ollama`
+  (`:ollama`), the same with `http://localhost:11434/v1` as its default base URL. Their
+  class-level `models` is empty (the list depends on the base URL); ask an instance or
+  `Cosmos::Llm.models(:ollama)`.
+- Every provider reads `base_url` from its configuration entry, so
+  `CLLM__<PROVIDER>__BASE_URL` works for all of them; it wins over the older
+  `ANTHROPIC_BASE_URL` / `ISOQUANT_BASE_URL`, and an explicit `base_url:` wins over both.
+  Azure OpenAI takes `base_url:` (the deployments root; the deployment is appended).
+- Request paths are now joined to the base URL even when a protocol names an absolute one
+  (Anthropic's `/v1/messages`, Gemini's `/v1beta/...`), so a base URL's own path prefix is
+  kept. Before, `https://gw.example/anthropic` sent to `https://gw.example/v1/messages`.
+- Added `assume_model_exists:` on `Client` (and so on `Chat`), kept by `clone_with` and
+  `with_provider`, and `Provider#assume_model_exists=`. It skips the model registry's
+  capability checks (`structured_output?`, the embedding-model check); costs are still
+  priced from the registry.
+- `Providers.providers` lists each class by its `slug`.
+
+- Added `Cosmos::Llm::Embedding`, a data-only IR (`vectors`, `model`, `provider`, `usage`,
+  with `to_h`/`from_h`): one vector per input, in input order. `Client#embedding(input,
+  model:, dimensions:)` and `Cosmos::Llm.embed(input, provider:, model:)` return one; every
+  embedding response object also answers `to_embedding` and `usage` (OpenAI-style
+  `usage.prompt_tokens`, Cohere's billed input tokens), so embedding calls now send a
+  `usage` event after their `request` event.
+- `dimensions:` is sent as `dimensions` (chat-completions providers), `outputDimensionality`
+  (Google) and `output_dimension` (Cohere); Hugging Face raises `UnsupportedParameterError`.
+  Google also lowers `task_type:` and `title:` and raises for any other embedding option.
+- Google embeds an Array input through `batchEmbedContents`; it used to send the Array as
+  one text to `embedContent`.
+- Added `UnsupportedOperationError` (a `NotImplementedError`, with `provider`, `operation`
+  and `model`). It is raised for an operation a provider lacks (`embed` on Anthropic or
+  Isoquant), and, before anything is sent, for `embed` with a model the model registry
+  lists on that provider as a chat model. Unknown models and bare user entries are sent as
+  before. `ModelInfo#supports?(:embedding)` / `#embedding?` read the entry's `kind`, and
+  `ProviderUtilities.supports_capability?(p, :embeddings)` asks the provider's declared
+  operations instead of `respond_to?(:embedding)`, so it is false for Anthropic now.
+- Cohere embed requests ask for `embedding_types: ['float']`. Hugging Face
+  `EmbeddingResponse#embedding` is the first vector for a batch (it was the whole body;
+  `to_a` still is).
+
 - Added approvals, questions and long-running calls to `Chat` (`Cosmos::Llm::ChatInput`). A
   call whose handler answers `approval_required?(input, call)` true, or that the chat's
   `with_approval_policy { |request| ... }` says to ask about, is not run: `complete` stops,

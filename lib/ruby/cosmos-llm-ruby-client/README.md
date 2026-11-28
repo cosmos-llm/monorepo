@@ -171,14 +171,24 @@ puts # New line after streaming
 ```ruby
 client = Cosmos::Llm.new(:openai)
 
-response = client.embed(
-  model: 'text-embedding-ada-002',
-  input: 'Ruby is a dynamic programming language'
-)
+embedding = client.embedding(['Ruby is dynamic', 'Rust is not'],
+                             model: 'text-embedding-3-small', dimensions: 256)
+embedding.vectors.size # => 2, in input order
+embedding.dimensions   # => 256
+embedding.tokens       # => input tokens, when the provider reports them
 
-embedding = response.data.first.embedding
-puts "Vector dimensions: #{embedding.length}"
+# Or in one line
+Cosmos::Llm.embed('Ruby', provider: :google, model: 'gemini-embedding-001').vector
 ```
+
+`embedding` returns a `Cosmos::Llm::Embedding` (`vectors`, `model`, `provider`,
+`usage`; `to_h`/`from_h`). `embed(model:, input:)` still returns the provider's
+response object, which answers `embedding` (the first vector), `embeddings`,
+`usage` and `to_embedding`. An Array input sends one batch request (Google's
+`batchEmbedContents` included). `dimensions:` raises `UnsupportedParameterError`
+where the API has no field for it, and `embed` on a provider without embeddings
+(Anthropic), or with a model the model registry lists as a chat model, raises
+`UnsupportedOperationError` before anything is sent.
 
 ## Features
 
@@ -210,6 +220,31 @@ Cosmos-LLM supports the following LLM providers:
 - **Azure OpenAI** - Microsoft Azure-hosted OpenAI models
 - **HuggingFace** - Open-source models via Hugging Face
 - **OpenCode** - Code-specialized models
+- **OpenAI-compatible** (`:openai_compatible`) - any chat-completions server at a
+  base URL you give: vLLM, llama.cpp, LM Studio, LiteLLM, a company gateway
+- **Ollama** (`:ollama`) - a local Ollama server, `http://localhost:11434/v1` by default
+
+### Custom endpoints and local models
+
+Every provider takes `base_url:`, or reads it from `CLLM__<PROVIDER>__BASE_URL`
+(`CLLM__OPENAI__BASE_URL`, `CLLM__AZURE_OPENAI__BASE_URL`, ...). An explicit
+argument wins, then the configuration, then a provider's own variable
+(`ANTHROPIC_BASE_URL`, `ISOQUANT_BASE_URL`), then the default. Request paths are
+joined to it, so a gateway prefix such as `https://gw.example/anthropic` is kept.
+
+```ruby
+local = Cosmos::Llm.new(:openai_compatible, base_url: 'http://localhost:8000/v1',
+                                            model: 'Qwen/Qwen3-8B',
+                                            headers: { 'X-Team' => 'search' }) # api_key: optional
+Cosmos::Llm.chat(provider: :ollama, model: 'llama3.2').ask('Why is the sky blue?')
+Cosmos::Llm.embed('hello', provider: :ollama, model: 'nomic-embed-text')
+```
+
+The model registry is used for capability checks: a model it lists as having no
+structured output, or a chat model asked to embed, is refused before sending.
+Pass `assume_model_exists: true` (to `Cosmos::Llm.new` or `Cosmos::Llm.chat`) for
+private, local or renamed models the registry would misjudge. Models the registry
+does not know are always given the benefit of the doubt.
 
 ### Providers and protocols
 

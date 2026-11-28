@@ -217,6 +217,23 @@ module Cosmos
       client.chat(messages: messages, **request_params)
     end
 
+    # Embeds text with a new client and returns an {Embedding}.
+    #
+    # @param input [String, Array<String>]
+    # @param provider [Symbol, String]
+    # @param model [String] the embedding model (required)
+    # @param dimensions [Integer, nil] see {Client#embedding}
+    # @param options [Hash] client options (+api_key:+, +base_url:+,
+    #   +egress_policy:+, ...)
+    # @return [Embedding] one vector per input, in input order
+    # @example
+    #   Cosmos::Llm.embed(%w[cat dog], provider: :openai, model: 'text-embedding-3-small').vectors.size # => 2
+    def self.embed(input, provider: :openai, model: nil, dimensions: nil, **options)
+      raise ArgumentError, 'model is required' if model.nil? || model.to_s.strip.empty?
+
+      new(provider, options).embedding(input, model: model, dimensions: dimensions)
+    end
+
     # Lists available models for a provider.
     #
     # @param provider [Symbol] The provider name (default: :openai)
@@ -236,6 +253,7 @@ Cosmos::Llm.configure do
 end
 
 require 'cosmos/llm/usage'
+require 'cosmos/llm/embedding'
 require 'cosmos/llm/model_registry'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
