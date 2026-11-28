@@ -4,6 +4,7 @@ $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 $LOAD_PATH.unshift File.expand_path('../../cosmos-llm-ruby-signature/lib', __dir__)
 # cosmos-llm-evaluate, which Refine and Critique load on first use.
 $LOAD_PATH.push File.expand_path('../../cosmos-llm-ruby-evaluate/lib', __dir__)
+$LOAD_PATH.push File.expand_path('../../cosmos-llm-ruby-observe/lib', __dir__)
 
 require 'cosmos/llm/predict'
 

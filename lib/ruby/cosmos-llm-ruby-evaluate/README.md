@@ -215,6 +215,32 @@ metric = Cosmos::Llm::Evaluate::Metrics.rubric_adherence(:reply, rubric: rubric)
 unclosed card stays in the prose. `rubric_adherence` measures what the model
 *reported*, not whether it complied: pair it with a judge or a lint metric.
 
+## Protocol conformance and the rollout ratchet
+
+Task metrics ask whether an answer is right; conformance asks whether the
+reply followed the output protocol well enough to use at all. A runner
+(`Predict::Conformance` in cosmos-llm-predict) records what it saw as a
+`Conformance::Observation`, and `Conformance.classify` applies open-design's
+ordered rules: a parser error is `degraded`, any other error `failed`, any
+warning `degraded` (even one after the result), a result missing a part
+`degraded`, a complete result `shipped`, and no result `failed`.
+
+```ruby
+c = Cosmos::Llm::Evaluate::Conformance
+c.classify(c::Observation.complete.with_warning('duplicate <SHIP> skipped')).reason  # => :warning
+
+report.summary  # => "mock-model on critique: 40.0% shipped, 80.0% clean (2/5 shipped, ...)"
+stat = Cosmos::Llm::Evaluate::Ratchet::DailyStat.from_report('2026-11-27', report)
+decision = Cosmos::Llm::Evaluate::Ratchet.evaluate(stats, Cosmos::Llm::Evaluate::Ratchet::Policy.new, '2026-11-27')
+decision.to_h  # => { "decision" => "hold", "reason" => { "kind" => "missing_days", "dates" => [...] }, ... }
+```
+
+`Ratchet.evaluate` is pure. It promotes only when every day of the window
+(14 by default) clears both the shipped (0.90) and clean-parse (0.95)
+thresholds, demotes when one day's shipped rate falls under half the shipped
+threshold, and otherwise holds with a reason that names the missing or failing
+days. The report, stats, policy and decisions share the Rust serde shapes.
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no
@@ -233,6 +259,49 @@ cases:
 that are not a hash (a list of turns, say) arrive as `input:`, and a scalar
 expected output as the label `expected_output`. Flat rows, as the Rust devset
 reads them, take `inputs: [:question]`. A `Dataset` can be passed as a devset.
+
+`Dataset.from_records` builds a devset from cosmos-llm-observe `EvalRecord`s,
+which are already redacted: inputs become inputs and outputs become labels.
+
+```ruby
+built = Cosmos::Llm::Evaluate::Dataset.from_records(records).filter(&:success?).build
+Cosmos::Llm::Evaluate.run(program, built, metric: metric)
+built.excluded.map(&:to_h)  # => [{ "run_id" => "b", "reason" => { "type" => "incomplete", ... } }]
+```
+
+A record the filter rejects is `filtered`. By default a record with any
+completeness reason is `incomplete` (`require_complete(false)` turns this
+off), and records that share a run id but differ are all
+`cross_ledger_collision`. A record at `:private` sensitivity or above needs
+`promote(record)`; it is never included automatically.
+
+## Proposals
+
+A `Proposal` is a suggested change, as data: a target (a memory entry, a
+skill, or a signature's instructions or demos), a patch (`replace`, `append`
+or `demos`), a rationale, provenance (`SourceRef`s such as a crystallized
+run's packet id), a confidence, and a state. Its id is a hash of the target
+and patch, the same one Rust computes, so one suggestion made twice is one
+proposal.
+
+```ruby
+P = Cosmos::Llm::Evaluate::Proposals
+proposal = P::Proposal.new(P::Target.memory('deploys'), P::Patch.append('Deploys need a green CI run.'),
+                           'the run waited on CI twice')
+                      .with_source(P::SourceRef.new(kind: :packet, id: packet.id))
+
+policy = P::ReviewPolicy.auto_if_eval_delta(0.02)
+review = P.gate(policy, devset, baseline: program, candidate: patched_program, metric: metric)
+proposal.decide(review)            # :apply, or :reject with both scores recorded
+body = proposal.apply_text(entry.body)
+proposal.apply_text(body) == body  # => true: provenance is written once
+```
+
+`ReviewPolicy.manual` always needs a person (`approve` / `reject`), and
+`auto_if_trusted(ids)` applies when a source is trusted. A rejected or
+unreviewed proposal raises on apply. `ProposalBook` keeps proposals by id, and
+a resubmission never resets a decided one; its `to_h` is what a store
+persists.
 
 ## Trials and cost
 

@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Added: `Protocol` and `Conformance`, the Ruby half of the Rust `conformance` runner.
+  `Protocol.critique(panel, render:)` is the one-call critique protocol (complete when every panel
+  role reported in the shipped round; host panel warnings count). `Conformance#run` drains each
+  reply through a lenient `Tagged::StreamParser`, so a warning after the result still counts, and
+  returns an `Evaluate::Conformance::Report` in devset order; a failed call is a `failed` row.
+  `Conformance.record_health` marks the model in a `Cosmos::Llm::ModelHealth` on a protocol problem,
+  never on a failed call. cosmos-llm-evaluate is still loaded lazily.
 - Added: the one-call critique path, where a model plays the whole panel in one tagged reply.
   `Critique.critique_grammar(panel)` is the format (the panel's roles, scores capped by the run's
   `scale`); `Critique.parse_transcript(panel, reply)` reads it with `Tagged::StreamParser`, and

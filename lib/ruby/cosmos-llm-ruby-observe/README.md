@@ -212,6 +212,53 @@ hub.record_feedback(Observe::Feedback.thumbs('run-1', false, 'edited the wrong f
 The IRs round-trip the Rust crate's `tests/golden/*.json`. There is no OTLP
 exporter yet, in either language.
 
+## Eval records
+
+An `EvalRecord` is a finished run as a devset candidate: inputs by field,
+outputs, the prompt digest, the model, usage, the outcome, feedback labels,
+and `completeness`, which lists what is missing (`prompt_identity_missing`,
+`snapshot_incomplete`, `trace_not_materialized`, `outcome_missing`,
+`model_missing`). Records are built only by `RecordBuilder` and
+`EvalRecorder`, and both mask every string they are given.
+
+```ruby
+store = Observe::ObjectStore.disk('tmp/objects')
+record = Observe::EvalRecord.builder('run-1')
+                            .input('question', 'Summarize the notes for bob@example.com')
+                            .freeze_file('notes', store, 'notes.md', 'text/markdown')
+                            .prompt_digest(digest).model('claude-sonnet-4-5').outcome(:success).traced
+                            .build
+record.inputs['notes'].object  # => #<data ObjectRef sha256="7831…", redacted=true, ...>
+
+recorder = Observe::EvalRecorder.new('run-2')
+recorder.builder { |b| b.input('question', msg).model(model).prompt_digest(digest) }
+Cosmos::Llm::Tool::Loop.run(client: client, tools: tools, user: msg, events: recorder)
+recorder.finish  # the answer, usage and outcome, from the events
+```
+
+Attachments are `ObjectRef`s into a content-addressed `ObjectStore`, never
+bytes in the record. A body is read once when frozen, so overwriting the file
+later changes nothing. Text bodies are masked before they are hashed; binary
+bodies are kept as given and raised to `:private`, so cosmos-llm-evaluate's
+`Dataset.from_records` leaves them out unless promoted.
+
+## Run crystallization
+
+A `SourcePacket` is a finished run compressed for a proposal pipeline: the
+prompt, a summary, and the last 8 messages at 2000 characters each
+(`CrystallizeCaps`), every string masked. `compression` records the token
+estimate before and after, how many messages were dropped, and the run that
+still holds the originals.
+
+```ruby
+packet = Observe::Crystallize.from_run('run-1', prompt, events)  # nil unless the run succeeded
+packet = Observe::SourcePacket.from_messages('run-1', [[:user, 'Rename the flag'], [:assistant, 'Done.']])
+packet.id  # stable over the run and the kept content
+```
+
+`from_run` reads the run's `Transcript`, so tool payloads follow the payload
+policy. cosmos-llm-evaluate's `Proposals` cite a packet as a `SourceRef`.
+
 ## Development
 
 ```
