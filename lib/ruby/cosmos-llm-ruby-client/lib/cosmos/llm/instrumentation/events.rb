@@ -135,6 +135,47 @@ module Cosmos
       ToolCallEvent = payload(:call_id, :name, :status, :error, :input_bytes, :output_bytes, :duration_ms,
                               symbols: %i[status])
 
+      # A reply asked for more tool calls than the call cap allows
+      # ({Chat#with_tool_options} +calls:+). The calls over it were not
+      # run; each got an error result telling the model so.
+      #
+      # @!attribute [r] requested
+      #   @return [Integer] calls the reply made
+      # @!attribute [r] allowed
+      #   @return [Integer] the cap
+      # @!attribute [r] capped
+      #   @return [Integer] calls answered without running
+      ToolCallsCappedEvent = payload(:provider, :model, :requested, :allowed, :capped) do
+        # Sends the event: a reply made +requested+ calls and only
+        # +allowed+ ran.
+        #
+        # @api private
+        # @param requested [Integer]
+        # @param allowed [Integer]
+        # @param provider [String, Symbol, nil]
+        # @param model [String, nil]
+        # @return [Event, nil]
+        def self.emit(requested:, allowed:, provider: nil, model: nil)
+          Instrumentation.emit('tool_calls_capped') do
+            new(provider: provider&.to_s, model: model, requested: requested, allowed: allowed,
+                capped: requested - allowed)
+          end
+        end
+      end
+
+      # A {Chat} request whose history its {ContextBudget} cut: results
+      # truncated, and earlier results left out. Counts only.
+      #
+      # @!attribute [r] tokens_before
+      #   @return [Integer] the estimated request size before
+      # @!attribute [r] tokens_after
+      #   @return [Integer] the estimated request size sent
+      # @!attribute [r] truncated
+      #   @return [Integer] tool results cut to their head and tail
+      # @!attribute [r] left_out
+      #   @return [Integer] earlier tool results replaced by a note
+      ContextTrimmedEvent = payload(:tokens_before, :tokens_after, :truncated, :left_out)
+
       # One {Chat#complete} (and so one {Chat#ask}): every request and tool
       # round it made.
       #
@@ -213,6 +254,8 @@ module Cosmos
         'usage' => UsageEvent,
         'retry_decided' => RetryEvent,
         'tool_call' => ToolCallEvent,
+        'tool_calls_capped' => ToolCallsCappedEvent,
+        'context_trimmed' => ContextTrimmedEvent,
         'chat' => ChatEvent,
         'fallback' => FallbackEvent,
         'cancelled' => CancelledEvent,

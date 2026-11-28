@@ -117,7 +117,7 @@ module Cosmos
       def close_cancelled_calls
         calls = ChatInput::OpenTurn.of(messages)&.calls || []
         calls.each do |call|
-          text = call.id == @running_call ? CANCELLED_RUNNING : CANCELLED_NOT_RUN
+          text = Array(@running_call).include?(call.id) ? CANCELLED_RUNNING : CANCELLED_NOT_RUN
           add_result(call, text, :cancelled, turn_end: TURN_CANCELLED)
         end
         calls.size

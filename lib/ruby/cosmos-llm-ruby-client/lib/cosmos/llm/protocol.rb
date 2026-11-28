@@ -6,6 +6,7 @@ require 'cosmos/llm/protocol_errors'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
 require 'cosmos/llm/response_schema'
+require 'cosmos/llm/tool_choice'
 require 'cosmos/llm/stream_chunk'
 require 'cosmos/llm/stream_accumulator'
 require 'cosmos/llm/embedding'
@@ -43,6 +44,7 @@ module Cosmos
     class Protocol
       include ResponseSchema::ProtocolSupport
       include ProtocolErrors
+      include ToolChoiceLowering
 
       # @return [Array<Symbol>] the operations this protocol serves
       def self.operations = []
@@ -98,18 +100,28 @@ module Cosmos
       # @return [Boolean]
       def lowers_reasoning? = false
 
-      # Raises for the first option in +request+ this protocol cannot send.
+      # Raises for the first option in +request+ this protocol cannot send,
+      # and for a {ToolChoice} the request's tools cannot satisfy.
       #
       # @param operation [Symbol]
       # @param request [CompletionRequest]
       # @param provider [String, nil] slug, for the message
       # @raise [UnsupportedParameterError]
+      # @raise [InvalidToolChoiceError]
       # @return [void]
       def check_options!(operation, request, provider: nil)
-        bad = unsendable_option(operation, request.to_options.keys)
-        bad ||= rejected_response_format(request)
-        bad ||= 'reasoning' if request.reasoning&.on? && !lowers_reasoning?
+        bad = unsendable_option(operation, checked_option_keys(request)) || unsendable_feature(request, provider)
         raise UnsupportedParameterError.new(bad, provider: provider, operation: operation) if bad
+      end
+
+      # The first of the request's response format, reasoning and tool
+      # choice this protocol cannot send.
+      #
+      # @api private
+      def unsendable_feature(request, provider)
+        bad = rejected_response_format(request)
+        bad ||= 'reasoning' if request.reasoning&.on? && !lowers_reasoning?
+        bad || unsendable_tool_choice(request, provider: provider)
       end
 
       # The first of +keys+ that {#rejected_options} lists, or that

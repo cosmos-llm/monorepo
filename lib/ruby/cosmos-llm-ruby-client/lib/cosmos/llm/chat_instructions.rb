@@ -41,9 +41,11 @@ module Cosmos
       #
       # @param chat_settings [ChatSettings] the settings to build for; a
       #   fallback passes its own copy
-      def request_history(chat_settings = settings)
+      # @param history [Array<Message>] the messages to send (the context
+      #   budget's fitted copy, else {#messages})
+      def request_history(chat_settings = settings, history = messages)
         prompt = system_prompt(chat_settings)
-        prompt ? [Message.system(prompt), *messages] : messages
+        prompt ? [Message.system(prompt), *history] : history
       end
     end
   end

@@ -1,5 +1,31 @@
 ## [Unreleased]
 
+- `Loop.run(cancel:, tool_options: { concurrency: :threads })`: no call starts after the
+  token is cancelled, so those calls answer `INTERRUPTED`. A tool that stops with
+  `CancelToken.check!` interrupts the run, and finished calls keep their results. Subagent
+  usage reported from worker threads reaches `result[:chat].inherited_usage`, and
+  `SubagentTool` registers its depth key with `ToolPool.carry`, so nesting limits hold on
+  worker threads.
+
+- Added: `Loop.run(context_budget: { per_result:, per_request:, ... })` and the same on
+  `Loop.start` (1065): each turn's request carries the tool results fitted to a
+  `Cosmos::Llm::ContextBudget` (big results cut to head and tail, the oldest left out in
+  steps), while `result[:messages]` keeps them whole.
+
+- Added: `Loop.run(tool_options: { choice:, calls:, concurrency:, workers: })` and the same on
+  `Loop.start` (1068). `concurrency: :threads` runs a turn's calls on a
+  `Cosmos::Llm::ToolPool` (`workers:`, default 4) with results in call order; the approver is
+  still asked one call at a time, before any call of the turn runs, and progress reaches
+  `on_event` / `events:` one report at a time. `calls:` caps the calls per turn: the rest get
+  an error result (and `on_event(:tool_calls_capped, ...)` plus the `tool_calls_capped`
+  instrumentation event) and are left out of the loop guard. `choice:` is the portable
+  `Cosmos::Llm::ToolChoice`, forced for the first turn only.
+- Added: `exclusive` on `Definition` and as a `Base` class macro, and `Spec#exclusive`
+  (written to `to_h` only when set; a Ruby-only field the Rust reader ignores): an exclusive
+  tool never runs alongside another call in a `Chat` or a `Loop` with `concurrency:`.
+- Changed: `Loop::Run#run_tools` asks the approver about every call of a turn before running
+  any of them (it used to run each call right after asking about it). The results, events
+  and abort handling are otherwise the same.
 - Added: subagents. `Agent.to_tool(**bound_inputs)` is a tool named after the agent that
   takes `task` plus the inputs not bound; each call runs a fresh agent on the task and
   returns its last answer. An agent class also goes wherever a tool goes

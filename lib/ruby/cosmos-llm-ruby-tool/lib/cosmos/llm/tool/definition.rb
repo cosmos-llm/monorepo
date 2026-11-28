@@ -71,6 +71,7 @@ module Cosmos
             timeout spec.timeout if spec.timeout_ms
             idempotent spec.idempotent
             billable spec.billable
+            exclusive spec.exclusive
             execute(&handler) if handler
           end
         end
@@ -94,6 +95,7 @@ module Cosmos
           @timeout = nil
           @idempotent = false
           @billable = false
+          @exclusive = false
           @approval = nil
           @single_use = nil
           instance_eval(&) if block_given?
@@ -272,6 +274,21 @@ module Cosmos
         # @return [Boolean]
         def billable? = @billable
 
+        # Marks the tool to run on its own: when a reply's calls run
+        # concurrently (+concurrency: :threads+ on a +Chat+ or {Loop}), the
+        # calls before this one finish first and the ones after it wait
+        # for it. For tools that change shared state (a file, a repo, a
+        # database) and must not overlap another call. Off by default.
+        #
+        # @param yes [Boolean]
+        # @return [Boolean]
+        def exclusive(yes = true) # rubocop:disable Style/OptionalBooleanParameter
+          @exclusive = yes ? true : false
+        end
+
+        # @return [Boolean]
+        def exclusive? = @exclusive
+
         # Sets what calls to this tool can change, for the {LoopGuard}: a
         # static effect, or a block that derives it per call from the input.
         #
@@ -311,7 +328,7 @@ module Cosmos
           Spec.new(name: @name, description: @description, parameters: @input_schema ? [] : parameters,
                    input_schema: @input_schema, effect: @effect,
                    timeout_ms: @timeout && (@timeout * 1000).round,
-                   idempotent: @idempotent, billable: @billable)
+                   idempotent: @idempotent, billable: @billable, exclusive: @exclusive)
         end
 
         # Calls the tool with the given parameters.

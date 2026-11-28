@@ -43,6 +43,9 @@ module Cosmos
 
         # Fiber-local nesting depth of running subagents.
         DEPTH_KEY = :cosmos_llm_subagent_depth
+        # A subagent run as one of several concurrent tool calls keeps its
+        # parent's depth on the worker thread.
+        ToolPool.carry(DEPTH_KEY)
 
         # How many subagents deep a call may run by default.
         MAX_DEPTH = 3

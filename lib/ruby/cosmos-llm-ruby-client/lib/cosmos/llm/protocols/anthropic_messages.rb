@@ -83,6 +83,27 @@ module Cosmos
 
         def lowers_reasoning? = true
 
+        def lowers_tool_choice? = true
+
+        # Anthropic's +tool_choice.type+ for each {ToolChoice#mode}.
+        TOOL_CHOICE_TYPES = { auto: 'auto', none: 'none', required: 'any', tool: 'tool' }.freeze
+
+        # Writes a {ToolChoice} as +tool_choice: {type:, name:}+, and
+        # +parallel: false+ as +disable_parallel_tool_use: true+.
+        #
+        # @param options [Hash]
+        # @param request [CompletionRequest]
+        # @return [Hash] +options+
+        def lower_tool_choice(options, request)
+          choice = take_tool_choice(options, request)
+          return options unless choice
+
+          wire = { 'type' => TOOL_CHOICE_TYPES.fetch(choice.mode), 'name' => choice.name }.compact
+          wire['disable_parallel_tool_use'] = !choice.parallel unless choice.parallel.nil? || choice.mode == :none
+          options['tool_choice'] = wire
+          options
+        end
+
         # @return [Hash]
         def render_chat(request, stream: false, **)
           options = request.to_options.except('response_format')
@@ -90,6 +111,7 @@ module Cosmos
           options['stop_sequences'] ||= Array(stop) unless stop.nil?
           options['max_tokens'] ||= DEFAULT_MAX_TOKENS
           options['stream'] = true if stream
+          lower_tool_choice(options, request)
           body = request.ir_messages? ? ir_body(options) : legacy_body(options, options['messages'])
           AnthropicRequest.apply(self.class.with_output_format(body, request.schema), request)
         end

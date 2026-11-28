@@ -12,13 +12,13 @@ module ErrorHierarchy
     L::UnsupportedParameterError, L::UnsupportedOperationError, L::ServerError, L::ServiceUnavailableError,
     L::OverloadedError, L::TimeoutError, L::NetworkError, L::ConnectionError, L::StreamingError,
     L::InvalidResponseError, L::ParseError, L::ToolCallParseError, L::ToolCallTruncatedError,
-    L::UnsupportedAttachmentError
+    L::InvalidToolChoiceError, L::UnsupportedAttachmentError
   ].freeze
 
   LOCAL = [
     L::ConfigurationError, L::UnsupportedProviderError, L::HistoryError, L::InputRequiredError,
     L::Egress::DeniedError, L::Scripted::ExhaustedError, L::Scripted::UnusedRepliesError, L::AttachmentError,
-    L::CancelledError
+    L::CancelledError, L::ToolRoundLimitError
   ].freeze
 
   # Every error class and the failure category it must classify to.
@@ -38,7 +38,8 @@ module ErrorHierarchy
     L::InputRequiredError => :unknown, L::Egress::DeniedError => :configuration,
     L::Scripted::ExhaustedError => :configuration, L::Scripted::UnusedRepliesError => :configuration,
     L::UnsupportedAttachmentError => :invalid_request, L::AttachmentError => :invalid_request,
-    L::CancelledError => :cancelled
+    L::CancelledError => :cancelled, L::InvalidToolChoiceError => :invalid_request,
+    L::ToolRoundLimitError => :limit_reached
   }.freeze
 
   RETRYABLE = [L::RateLimitError, L::ServerError, L::ServiceUnavailableError, L::OverloadedError, L::TimeoutError,

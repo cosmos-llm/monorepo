@@ -74,6 +74,8 @@ module Cosmos
         'Cosmos::Llm::StreamingError' => 'streaming',
         'Cosmos::Llm::Egress::DeniedError' => 'egress_denied',
         'Cosmos::Llm::HistoryError' => 'invalid_request',
+        'Cosmos::Llm::ToolRoundLimitError' => 'limit_reached',
+        'Cosmos::Llm::InvalidToolChoiceError' => 'invalid_request',
         'Cosmos::Llm::AttachmentError' => 'attachment',
         'Cosmos::Llm::CancelledError' => 'cancelled',
         'Cosmos::Llm::Error' => 'api',

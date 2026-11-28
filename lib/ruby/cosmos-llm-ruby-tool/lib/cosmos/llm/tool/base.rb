@@ -151,6 +151,14 @@ module Cosmos
             changed!(tool_config[:billable] = yes ? true : false)
           end
 
+          # @see Definition#exclusive
+          def exclusive(yes = true) # rubocop:disable Style/OptionalBooleanParameter
+            changed!(tool_config[:exclusive] = yes ? true : false)
+          end
+
+          # @see Definition#exclusive?
+          def exclusive? = tool.exclusive?
+
           # @see Approvals#approval
           def approval(policy = nil, &block)
             policy = block if block
@@ -261,6 +269,7 @@ module Cosmos
           @timeout = config[:timeout]
           @idempotent = config[:idempotent]
           @billable = config[:billable]
+          @exclusive = config[:exclusive] ? true : false
           @approval = config[:approval]
           @single_use = config[:single_use]
           @preview_fn = config[:preview_fn]

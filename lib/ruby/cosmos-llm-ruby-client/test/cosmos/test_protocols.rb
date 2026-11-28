@@ -162,7 +162,7 @@ class TestProtocols < Minitest::Test
   end
 
   def test_rejected_options_raise_with_the_option_name
-    req = R.from_options(model: 'g', messages: [{ role: 'user', content: 'hi' }], tool_choice: 'auto')
+    req = R.from_options(model: 'g', messages: [{ role: 'user', content: 'hi' }], tool_choice: 'x')
     error = assert_raises(Cosmos::Llm::UnsupportedParameterError) do
       P::Gemini.new.check_options!(:chat, req, provider: 'google')
     end

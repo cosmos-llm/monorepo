@@ -1,5 +1,61 @@
 ## [Unreleased]
 
+- With fallbacks, cancellation, toolsets and subagents (1062, 1063, 1074, 1076): every
+  request a chat sends, a fallback's included, is built in one place (`ChatRequest`), so it
+  gets the context budget (fitted to that route's model window), the relaxed forced tool
+  choice, the extra instructions and the toolsets' tools. The tool pool covers toolset tools
+  and call caps count them. It checks the run's `CancelToken` before starting each call,
+  on whichever thread runs it. After a cancel, finished calls keep their results, and the
+  calls that were running or never started are closed as 1063 describes. Each worker gets
+  the cancel token, the instrumentation context and the fiber-locals registered with
+  `ToolPool.carry` (the subagent depth). Usage that subagents report from worker threads is
+  charged to the chat on the caller's thread. `failure.rb` maps `InvalidToolChoiceError`
+  explicitly.
+
+- Added `Chat#with_context_budget(per_result:, per_request:, window:, step:,
+  chars_per_token:)` and the `Cosmos::Llm::ContextBudget` IR (1065), saved with the chat
+  (`ChatSettings#context_budget`). Just before each request the history goes through
+  `ContextBudget#fit`, an IR to IR pass; `chat.messages` is never changed. A tool result over
+  `per_result` is cut to its head and tail on line boundaries, with a marker line saying how
+  much was left out (`ContextBudget.truncate`). Over `per_request`, the oldest results the
+  model has already seen are replaced by a one-line note, `step` results at a time (default
+  4) so the cut point, and the prompt-cache prefix, move only every few rounds; if that is not
+  enough the latest round's results are cut to share the room left. Limits are a share of the
+  window (from the model registry, or `window:`) or a token count; sizes are estimated at four
+  characters a token. A result a tool already spilled to a file (`"spilled": true`) is never
+  cut again. `Chat#context_fit` shows what the next request would cut, and a request that cut
+  something sends a `context_trimmed` event (`ContextTrimmedEvent`: token estimates before
+  and after, results truncated and left out).
+
+- Added `Chat#with_tool_options(choice:, calls:, concurrency:, workers:, rounds:, around:)`
+  (1068). `choice:` (`:auto`, `:none`, `:required`, a tool name or a tool) is a portable
+  `Cosmos::Llm::ToolChoice` that every protocol lowers: chat completions `tool_choice`,
+  Anthropic `{type: auto|any|none|tool}`, Gemini `toolConfig.functionCallingConfig`, Cohere
+  `NONE` / `REQUIRED` (a named tool raises `UnsupportedParameterError` there). A forced
+  choice holds for the first request of a turn; requests after tool results go out with
+  `:auto`. `calls:` (`:one` or an Integer) caps the calls of one reply: calls past it get an
+  error result without running or asking, and a `tool_calls_capped` event is sent; `:one`
+  also sends `parallel_tool_calls: false` / `disable_parallel_tool_use: true`.
+  `concurrency: :threads` runs a reply's calls on a thread pool (`workers:`, default 4) with
+  results recorded in call order; approvals, questions and tasks are still decided per call
+  first, a handler with `exclusive?` true runs alone, and each worker gets the chat's
+  instrumentation context (`around:` sets up anything else, such as `Thread.current` state).
+  `rounds:` makes `complete` raise the new `ToolRoundLimitError` (a `LocalError`, category
+  `:limit_reached`) after that many tool rounds; `max_steps` still caps requests quietly.
+  `choice:` and `calls:` are saved with the chat (`ChatSettings#tool_calls` is new).
+- Added `InvalidToolChoiceError < InvalidRequestError`, raised before sending when a choice
+  forces a call and no tool is offered, or names a tool that is not offered.
+- Added `Cosmos::Llm::ToolPool`, the ordered thread pool `Chat` and `Tool::Loop` share, and
+  `Instrumentation.carrying(context)`.
+- **Behaviour changes.** A provider-shaped `tool_choice` the client can read (`'auto'`,
+  `'none'`, `'required'`, `'any'`, OpenAI's `{type: 'function', ...}`, Anthropic's
+  `{type: 'tool', ...}`) is now lowered for the provider it goes to, so `'auto'` reaches
+  Anthropic as `{type: 'auto'}` and Cohere without the field, where both APIs used to reject
+  it, and Gemini accepts it instead of raising `UnsupportedParameterError`. Without tools a
+  readable `auto` / `none` choice is left out, and a forced one raises
+  `InvalidToolChoiceError`. A forced `Chat` tool choice set with `with_tool_choice` no longer
+  applies to the requests that answer tool results. A shape it cannot read is sent as
+  before.
 - Added `Chat#with_toolset(key, source = nil, &block)`: tools worked out again for every
   request from an object that responds to `tools` (or `call`), such as a
   `cosmos-llm-mcp` server whose tools come and go. Like `with_extra_instructions` it is

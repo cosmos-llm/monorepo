@@ -32,7 +32,10 @@ module Cosmos
       # @return [self]
       def with_stop(sequences) = update_settings(stop: sequences)
 
-      # @param choice [String, Hash] provider-shaped, sent as it is
+      # @param choice [ToolChoice, String, Hash] a {ToolChoice}, or a
+      #   provider-shaped value: one {ToolChoice.recognize} reads is lowered
+      #   for each provider, any other is sent as it is. See
+      #   {ChatToolOptions#with_tool_options} (+choice:+) for the portable form.
       # @return [self]
       def with_tool_choice(choice) = update_settings(tool_choice: choice)
 

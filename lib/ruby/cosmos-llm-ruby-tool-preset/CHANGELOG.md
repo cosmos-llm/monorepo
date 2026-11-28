@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- Tests: an integration test checks that a spilled `grep` result passes a chat's context
+  budget (`Chat#with_context_budget`, client 1065) unchanged, and that an unspilled one is
+  cut. No library change.
 - Added: `Preset::SandboxPolicy`, the IR of what a sandboxed command may touch (1072):
   `name`, `description`, `readable` and `writable` paths (relative to the run directory,
   or absolute host paths), `network` (`SandboxNetwork`: `none`, `all`, or `allow` with

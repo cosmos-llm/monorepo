@@ -10,6 +10,9 @@ require 'cosmos/llm/chat_instructions'
 require 'cosmos/llm/chat_inherited_usage'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
+require 'cosmos/llm/chat_tool_options'
+require 'cosmos/llm/chat_context_budget'
+require 'cosmos/llm/chat_request'
 require 'cosmos/llm/chat_fallbacks'
 require 'cosmos/llm/chat_cancel'
 require 'cosmos/llm/tool_halt'
@@ -63,6 +66,9 @@ module Cosmos
       include ChatInheritedUsage
       include ChatInput
       include ChatLoop
+      include ChatToolOptions
+      include ChatContextBudget
+      include ChatRequest
       include ChatFallbacks
       include ChatCancel
       include ChatInstructions
@@ -92,6 +98,7 @@ module Cosmos
         @state = initial_state(state || ChatState.new(provider: provider), model)
         @handlers = {}
         @before_request = nil
+        @tool_concurrency = @tool_workers = @tool_rounds = @around_tool_call = nil
         @extra_instructions = {}
         @cancel_lock = Mutex.new
         @toolsets = {}
@@ -203,10 +210,15 @@ module Cosmos
 
       # The request this chat would send next, as a {CompletionRequest}:
       # instructions first, then the history, the settings and the tools
-      # (lowered for the current provider's protocol).
+      # (lowered for the current provider's protocol). The tool choice
+      # ({ChatSettings#tool_choice_for}) goes only with tools, unless it
+      # forces a call, which raises. With a context budget
+      # ({ChatContextBudget#with_context_budget}) the history is the fitted
+      # one; {#messages} stays whole.
       #
       # @return [CompletionRequest]
-      def completion_request = build_request(model, @client, settings)
+      # @raise [InvalidToolChoiceError] for a choice the tools cannot satisfy
+      def completion_request = build_request(model, @client, settings).first
 
       private
 
@@ -242,21 +254,13 @@ module Cosmos
       end
 
       def send_request(route, chat_settings, &)
-        params = build_request(route.model, route.client, chat_settings).to_params.merge(chat_settings.reply_options)
-        route.client.reply(params, before_send: @before_request, &)
+        request, fit = build_request(route.model, route.client, chat_settings)
+        report_fit(fit)
+        route.client.reply(request.to_params.merge(chat_settings.reply_options), before_send: @before_request, &)
       end
 
       def spend(spent)
         @state = @state.with(usage: usage + spent) if spent
-      end
-
-      def build_request(model, client, chat_settings)
-        protocol = protocol_class(client)
-        fields = chat_settings.request_fields
-        offered = tools + toolset_schemas
-        fields[:tools] = ToolSchema.lower(offered, protocol) unless offered.empty?
-        request = CompletionRequest.from_options(model: model, messages: request_history(chat_settings), **fields)
-        chat_settings.with_cache(request, protocol)
       end
 
       def protocol_class(client = @client)

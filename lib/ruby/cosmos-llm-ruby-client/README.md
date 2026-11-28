@@ -104,6 +104,31 @@ saved = chat.to_json                          # ...another job:
 chat = Cosmos::Llm::Chat.from_h(JSON.parse(saved)).with_tools(OrderLookup)
 chat.run_tools.complete
 ```
+
+`with_tool_options` sets how the tools are offered and run. `choice:` is
+portable across providers; `calls:` caps the calls of one reply (the rest
+get an error result); `concurrency: :threads` runs a reply's calls together,
+in call order, with approvals still decided per call and `exclusive` tools
+alone; `rounds:` raises `ToolRoundLimitError` after that many tool rounds.
+
+```ruby
+chat.with_tool_options(choice: :required, calls: 4, concurrency: :threads, workers: 4)
+```
+
+`with_context_budget` keeps big tool results from filling the window. It
+works on each request, never on `chat.messages`: a result over
+`per_result:` is sent as its head and tail with a marker line, and a request
+over `per_request:` leaves out the oldest results the model has already
+seen, a few at a time (`step:`), so the prompt-cache prefix holds between
+requests. Limits are a share of the window (from the model registry, or
+`window:`) or a token count. A result a preset tool already spilled to a
+file is sent as it is.
+
+```ruby
+chat.with_context_budget(per_result: 0.1, per_request: 0.6)
+chat.context_fit # => what the next request would cut (Cosmos::Llm::ContextBudget::Fit)
+```
+
 `client.reply(messages: [...])` is the one-shot call that returns a `Message`.
 
 ### Messages and Content Blocks
@@ -335,13 +360,15 @@ it lowers in `#accepted_options`):
 |---|---|
 | Chat completions | a top-level `system` (use a system message, or `with_system`) |
 | Anthropic Messages | `frequency_penalty`, `presence_penalty`, `logit_bias`, `logprobs`, `top_logprobs`, `n`, `seed`, `user`, `parallel_tool_calls`, `stream_options`, `reasoning_effort` |
-| Gemini | anything but `model`, `messages`, `temperature`, `max_tokens`, `top_p`, `top_k`, `stop`, `tools`, `response_format` (so `tool_choice`, `system`, ...) |
-| Cohere chat | a top-level `system` |
+| Gemini | anything but `model`, `messages`, `temperature`, `max_tokens`, `top_p`, `top_k`, `stop`, `tools`, `response_format` and a readable `tool_choice` (so `system`, a provider-shaped `tool_choice`, ...) |
+| Cohere chat | a top-level `system`; a `tool_choice` forcing one named tool |
 | Hugging Face Inference | `tools`, `tool_choice`, `system` |
 
 `stop` is lowered where the API has a field for it: `stop_sequences` on
 Anthropic and Cohere, `generationConfig.stopSequences` on Gemini. Cohere also
-gets `top_p` and `top_k` as `p` and `k`.
+gets `top_p` and `top_k` as `p` and `k`. A `Cosmos::Llm::ToolChoice` (or a
+`tool_choice` such as `'auto'`, `'required'` or OpenAI's and Anthropic's
+hashes, which it reads) is lowered to each protocol's own field.
 
 ## Errors
 

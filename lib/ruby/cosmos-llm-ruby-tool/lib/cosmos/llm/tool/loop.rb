@@ -160,6 +160,20 @@ module Cosmos
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
+        # @param tool_options [Hash] as for +Cosmos::Llm::Chat#with_tool_options+:
+        #   +choice:+ (a portable +Cosmos::Llm::ToolChoice+; a forced
+        #   choice holds for the first turn only), +calls:+ (+:one+ or an
+        #   Integer cap per turn; calls past it get an error result and a
+        #   +tool_calls_capped+ event), +concurrency:+ (+:threads+ runs a
+        #   turn's calls on a pool, results in call order; an +exclusive+
+        #   tool runs alone) and +workers:+. Approvals are still asked one
+        #   call at a time, before any call of the turn runs. +rounds:+ and
+        #   +around:+ are not taken (+max_steps+ is the cap here).
+        # @param context_budget [Cosmos::Llm::ContextBudget, Hash, nil] as for
+        #   +Cosmos::Llm::Chat#with_context_budget+: each turn's request
+        #   carries tool results cut to +per_result:+ and, over
+        #   +per_request:+, the oldest results left out (a few at a time);
+        #   +result[:messages]+ keeps them whole.
         # @param cancel [Cosmos::Llm::CancelToken, nil] cancelling it (from
         #   any thread) ends the run with +:interrupted+ and a valid
         #   history: the text a cancelled stream showed is kept, calls that
@@ -194,13 +208,20 @@ module Cosmos
         #            budget: ->(usage) { usage.total_tokens.to_i < 100_000 })
         # @example Stop after two turns
         #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
+        # @example Run a turn's calls on threads, at most three per turn
+        #   Loop.run(client: client, tools: registry, user: msg,
+        #            tool_options: { concurrency: :threads, calls: 3 })
+        # @example Keep big results out of the window
+        #   Loop.run(client: client, tools: registry, user: msg,
+        #            context_budget: { per_result: 0.1, per_request: 0.6 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, approver: nil, cancel: nil, &dispatch)
+                     stream: false, approver: nil, cancel: nil, tool_options: {}, context_budget: nil, &dispatch)
           deprecated_options(schema: schema, format: format)
           start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
                 budget: budget, on_event: on_event, loop_guard: loop_guard, events: events, stream: stream,
-                approver: approver, cancel: cancel, &dispatch).complete
+                approver: approver, cancel: cancel, tool_options: tool_options, context_budget: context_budget,
+                &dispatch).complete
         end
 
         # Starts a run without running it, for a caller that drives it one
@@ -216,9 +237,10 @@ module Cosmos
         #   run.result[:reason]
         def self.start(client:, tools:, user:, system: nil, max_steps: 10, session: nil, budget: nil,
                        on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, cancel: nil,
-                       &dispatch)
+                       tool_options: {}, context_budget: nil, &dispatch)
           options = { session: session, budget: budget, on_event: on_event, loop_guard: loop_guard, events: events,
-                      stream: stream, approver: approver, cancel: cancel }
+                      stream: stream, approver: approver, cancel: cancel, tool_options: tool_options,
+                      context_budget: context_budget }
           Run.new(client: client, tools: tools, user: user, system: system, max_steps: max_steps, options: options,
                   &dispatch)
         end

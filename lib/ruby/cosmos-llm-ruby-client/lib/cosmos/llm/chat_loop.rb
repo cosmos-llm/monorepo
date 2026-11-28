@@ -110,7 +110,10 @@ module Cosmos
       # valid history.
       #
       # Steps until the chat is complete, waits on a person or a task
-      # ({#waiting?}), halts, or has made +max_steps+ requests. Each call
+      # ({#waiting?}), halts, or has made +max_steps+ requests. With a
+      # +rounds:+ limit ({ChatToolOptions#with_tool_options}) it raises
+      # {ToolRoundLimitError} rather than ask the model again after that
+      # many replies with tool calls; the transcript stays valid. Each call
       # resumes pending tasks once. A history that ends in runnable calls
       # (a resumed chat) has them run first. Calls without a handler stop
       # it ({#phase} +:tool_calls+).
@@ -124,7 +127,7 @@ module Cosmos
       #   halted, else the last assistant message (the one whose calls wait,
       #   when the chat waits)
       def complete(&)
-        Instrumentation.chat(self) { cancellable { fallback_run { complete_steps(&) } } }
+        Instrumentation.chat(self) { cancellable { fallback_run { complete_steps(messages.size, &) } } }
       end
 
       # What the chat would do next, read from the transcript:
@@ -170,10 +173,10 @@ module Cosmos
       private
 
       # The moves of {#complete}, until {#next_move} says to stop.
-      def complete_steps(&)
+      def complete_steps(start, &)
         requests = 0
         last = nil
-        while (move = next_move(requests, last))
+        while (move = next_move(requests, last, start))
           requests += 1 if move == :generate
           Instrumentation.with_context(turn: requests.positive? ? requests : nil) { make(move, &) }
           last = move
@@ -183,12 +186,13 @@ module Cosmos
 
       # The move {#complete} makes next, or nil to stop. Tools never run
       # twice in a row: a second pass would change nothing, so a call that
-      # is still waiting ends the loop.
-      def next_move(requests, last)
+      # is still waiting ends the loop. +start+ is where this {#complete}
+      # began in the history, for the +rounds:+ limit.
+      def next_move(requests, last, start)
         return nil if requests >= max_steps
 
         case (now = phase)
-        when :needs_generate then :generate
+        when :needs_generate then generate_move(start)
         when :needs_tools, :waiting then :tools if last != :tools && (now == :needs_tools || !pending_tasks.empty?)
         end
       end
@@ -221,6 +225,8 @@ module Cosmos
       end
 
       def runnable_now?
+        return true unless capped_open_calls.empty?
+
         gate = input_gate
         each_open_call.any? do |call, state|
           gate.decision(call, state) && !ChatInput::CallState.unanswered(state) && !ChatInput::CallState.task(state)

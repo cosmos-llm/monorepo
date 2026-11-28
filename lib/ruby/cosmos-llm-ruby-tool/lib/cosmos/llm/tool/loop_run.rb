@@ -51,6 +51,9 @@ module Cosmos
             @guard = LoopGuard.new(options[:loop_guard])
             @log = EventLog.new(options[:events])
             @approvals = LoopApprovals.new(options[:approver], @registry)
+            apply_tool_options(options[:tool_options] || {})
+            @chat.with_context_budget(options[:context_budget]) if options[:context_budget]
+            @lock = Mutex.new
             @steps_taken = 0
             @last_text = ''
             @detections = []
@@ -100,7 +103,8 @@ module Cosmos
             outcomes, aborted = Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
             @log.tool_results(calls, outcomes)
             add_results(calls, outcomes, aborted)
-            @interrupted ? interrupted : after_tools(calls, outcomes, aborted)
+            ran = calls.size - capped_count(calls)
+            @interrupted ? interrupted : after_tools(calls.first(ran), outcomes.first(ran), aborted)
             outcomes
           end
 
@@ -134,6 +138,9 @@ module Cosmos
               messages: history, loop_detections: @detections, chat: @chat, halted: @halted }
           end
 
+          # Options {Loop.start} takes in +tool_options:+.
+          TOOL_OPTIONS = %i[choice calls concurrency workers].freeze
+
           # @api private
           def self.registry_of(tools)
             return tools if tools.is_a?(Registry)
@@ -142,6 +149,20 @@ module Cosmos
           end
 
           private
+
+          # +choice:+ and +calls:+ go to the chat (the request lowers them);
+          # +concurrency:+ and +workers:+ are how {#run_tools} runs a turn.
+          def apply_tool_options(options)
+            unknown = options.keys - TOOL_OPTIONS
+            if unknown.any?
+              raise ArgumentError,
+                    "unknown tool option #{unknown.first.inspect} (#{TOOL_OPTIONS.join(', ')})"
+            end
+
+            @chat.with_tool_options(**options.slice(:choice, :calls))
+            @concurrency = Cosmos::Llm::ToolPool.mode(options[:concurrency])
+            @workers = Cosmos::Llm::ToolPool.workers(options[:workers])
+          end
 
           def read_text(reply)
             text = reply.text.to_s
@@ -288,47 +309,110 @@ module Cosmos
             @budget.lambda? && @budget.arity == 1 ? @budget.call(@chat.usage) : @budget.call(@chat.usage, @steps_taken)
           end
 
-          # Runs each call the approvals allow under {Tool.with_call}, so
-          # the tool can report progress, and returns an {Outcome} per call,
-          # in order, and whether a call was aborted. Once the run's token
-          # is cancelled, the calls left answer {INTERRUPTED} unrun.
+          # Asks the approvals about each call, one at a time and in order
+          # (an abort answers the rest), then runs the calls they allow
+          # under {Tool.with_call}, so the tool can report progress: one
+          # after another, or on a +Cosmos::Llm::ToolPool+ with
+          # +concurrency:+. Calls past the call cap are not run or asked
+          # about. Once the run's token is cancelled, the calls that have not
+          # started answer {INTERRUPTED} unrun. Returns an {Outcome} per
+          # call, in order, and whether a call was aborted.
           def run_calls(calls)
-            aborted = false
-            outcomes = calls.map do |call|
-              @interrupted ||= @cancel&.cancelled?
-              next Outcome.error('error' => INTERRUPTED) if @interrupted
-
-              decision = aborted ? Decision.abort : @approvals.decide(call)
-              aborted ||= decision.type == :abort
-              outcome = decision.allowed? ? run_call(call) : refusal(decision)
+            allowed = calls.first(calls.size - capped_count(calls))
+            decisions, aborted = decide(allowed)
+            outcomes = run_allowed(allowed, decisions) + capped_outcomes(calls, allowed.size)
+            calls.zip(outcomes) do |call, outcome|
               @on_event&.call(:tool, { name: call.name, input: call.input, result: outcome.text,
                                        is_error: outcome.is_error, content: outcome.content })
-              outcome
             end
             [outcomes, aborted]
           end
 
+          # A decision per call; nil for a call the cancel reached first.
+          def decide(calls)
+            aborted = false
+            decisions = calls.map do |call|
+              next nil if @interrupted ||= @cancel&.cancelled?
+
+              decision = aborted ? Decision.abort : @approvals.decide(call)
+              aborted ||= decision.type == :abort
+              decision
+            end
+            [decisions, aborted]
+          end
+
+          def run_allowed(calls, decisions)
+            runnable = calls.zip(decisions).select { |_, decision| decision&.allowed? }.map(&:first)
+            usage = Cosmos::Llm::ChatInput::UsageBuffer.new
+            ran = Cosmos::Llm::ToolPool.map(runnable, concurrency: @concurrency, workers: @workers,
+                                                      exclusive: ->(call) { exclusive?(call) }) do |call|
+              guarded_call(call, usage)
+            end
+            usage.charge(@chat)
+            results = runnable.zip(ran).to_h
+            calls.zip(decisions).map { |call, decision| settle(call, decision, results[call]) }
+          end
+
+          # Runs one call unless the run's token was cancelled first.
+          def guarded_call(call, usage)
+            return [Outcome.error('error' => INTERRUPTED), :interrupted] if @cancel&.cancelled?
+
+            Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
+          end
+
+          def exclusive?(call)
+            tool = @registry.get(call.name)
+            tool.respond_to?(:exclusive?) && tool.exclusive?
+          end
+
+          # Calls past the chat's call cap (+calls:+), counted from the end.
+          def capped_count(calls)
+            cap = @chat.settings.tool_calls
+            cap ? [calls.size - cap, 0].max : 0
+          end
+
+          def capped_outcomes(calls, allowed)
+            return [] if calls.size == allowed
+
+            Cosmos::Llm::Instrumentation::ToolCallsCappedEvent.emit(requested: calls.size, allowed: allowed,
+                                                                    provider: @chat.provider, model: @chat.model)
+            @on_event&.call(:tool_calls_capped, { requested: calls.size, allowed: allowed })
+            text = format(Cosmos::Llm::ChatInput::CAPPED, cap: allowed)
+            Array.new(calls.size - allowed) { Outcome.error('error' => text) }
+          end
+
           # Whatever the dispatch returns goes through {Outcome.from}; an
           # exception it raises becomes a structured error outcome the model
-          # can read. A {Halt} is unwrapped and remembered. Usage a
-          # subagent reports is charged to the chat.
+          # can read. A {Halt} is unwrapped. Runs on a worker thread under
+          # +concurrency:+, so it changes nothing on the run.
+          #
+          # @return [Array(Outcome, Symbol, nil)] the outcome, and +:halted+
+          #   or +:interrupted+ when the tool halted or stopped for a cancel
           def run_call(call)
-            value = Cosmos::Llm::InheritedUsage.charging(@chat) do
-              Tool.with_call(call, on_progress: method(:progress)) { @dispatch.call(call) }
-            end
-            return Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}") if value.is_a?(Task)
-            return halted(call, Outcome.from(value.content)) if value.is_a?(Halt)
+            value = Tool.with_call(call, on_progress: method(:progress)) { @dispatch.call(call) }
+            return [Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}"), nil] if value.is_a?(Task)
+            return [Outcome.from(value.content), :halted] if value.is_a?(Halt)
 
-            Outcome.from(value)
+            [Outcome.from(value), nil]
           rescue ToolNotFoundError
             raise
           rescue InputRequiredError => e
-            Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}")
+            [Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}"), nil]
           rescue Cosmos::Llm::CancelledError
-            @interrupted = true
-            Outcome.error('error' => INTERRUPTED)
+            [Outcome.error('error' => INTERRUPTED), :interrupted]
           rescue StandardError => e
-            Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
+            [Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e), nil]
+          end
+
+          # The outcome of one call, on the run's thread: its result, its
+          # refusal, or {INTERRUPTED}.
+          def settle(call, decision, result)
+            return Outcome.error('error' => INTERRUPTED) if decision.nil?
+            return refusal(decision) unless decision.allowed?
+
+            outcome, mark = result
+            @interrupted = true if mark == :interrupted
+            mark == :halted ? halted(call, outcome) : outcome
           end
 
           def refusal(decision)
@@ -345,9 +429,13 @@ module Cosmos
             outcome
           end
 
+          # Tools report progress from worker threads under +concurrency:+,
+          # so the sinks are called one at a time.
           def progress(progress)
-            @on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
-            @log.tool_progress(progress)
+            @lock.synchronize do
+              @on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
+              @log.tool_progress(progress)
+            end
           end
         end
       end
