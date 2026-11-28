@@ -1,0 +1,56 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Serves a Ruby agent to an editor (ACP) or to open-design (its JSONL
+# profile) on stdin and stdout:
+#
+#   cosmos-llm-host --protocol acp --agent agent.rb
+#   cosmos-llm-host --protocol dsh-profile --agent agent.rb
+#   cosmos-llm-host --protocol dsh-profile --probe
+#
+# agent.rb is Ruby whose last expression is the agent: anything that answers
+# call(HostRequest) with a session (see Cosmos::Llm::Backend::Host), such as
+# a Cosmos::Llm::Backend::Host::LoopAgent.
+
+require 'optparse'
+require_relative '../lib/cosmos/llm/backend'
+
+options = { protocol: nil, agent: nil, probe: false, cwd: nil }
+parser = OptionParser.new do |o|
+  o.banner = 'Usage: cosmos-llm-host --protocol acp|dsh-profile (--agent FILE | --probe)'
+  o.on('--protocol NAME', 'acp or dsh-profile') { |v| options[:protocol] = v }
+  o.on('--agent FILE', 'Ruby file that evaluates to the agent') { |v| options[:agent] = v }
+  o.on('--probe', 'print the dsh-profile probe frame and exit') { options[:probe] = true }
+  o.on('--cwd DIR', 'ACP: the working directory when session/new names none') { |v| options[:cwd] = v }
+end
+begin
+  parser.parse!(ARGV)
+rescue OptionParser::ParseError => e
+  warn "cosmos-llm-host: #{e.message}\n#{parser.banner}"
+  exit 2
+end
+
+host = Cosmos::Llm::Backend::Host
+$stdout.sync = true
+if options[:probe]
+  puts host::ProfileHost.new(nil, input: $stdin, output: $stdout).probe_frame.to_line
+  exit 0
+end
+unless options[:protocol] && options[:agent]
+  warn parser.banner
+  exit 2
+end
+
+path = File.expand_path(options[:agent])
+agent = TOPLEVEL_BINDING.eval(File.read(path), path)
+unless agent.respond_to?(:call)
+  warn "cosmos-llm-host: #{options[:agent]} must evaluate to an agent (an object with call(request))"
+  exit 2
+end
+extra = options[:protocol] == 'acp' && options[:cwd] ? { default_cwd: options[:cwd] } : {}
+begin
+  host.serve(options[:protocol], agent, **extra)
+rescue ArgumentError => e
+  warn "cosmos-llm-host: #{e.message}"
+  exit 2
+end

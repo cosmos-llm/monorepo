@@ -215,6 +215,25 @@ module Cosmos
           freeze
         end
 
+        # A copy that also redacts one known secret, before every other
+        # rule: a value that has no shape a pattern could find, such as the
+        # per-run bearer token of the backend gem's MCP tool server. An
+        # empty secret adds nothing. As the Rust +Redactor::with_secret+.
+        #
+        # @param kind [String] the placeholder label
+        # @param secret [String]
+        # @return [Redactor]
+        # @example
+        #   r = Cosmos::Llm::Observe::Redactor.builtin.with_secret('mcp_token', 'tok.3f9a+')
+        #   r.redact('auth tok.3f9a+ ok').first # => "auth [REDACTED:mcp_token] ok"
+        def with_secret(kind, secret)
+          return self if secret.to_s.empty?
+
+          spec = RuleSpec.new(kind: kind, pattern: Regexp.escape(secret.to_s))
+          self.class.new(RuleSet.new(version: version, rules: [spec] + rules.map(&:spec),
+                                     path_rules: path_rules.map(&:spec)))
+        end
+
         # Redacts +text+ with the lexical rules.
         #
         # @param text [String]

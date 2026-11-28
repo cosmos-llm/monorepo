@@ -2,6 +2,100 @@
 
 ## Unreleased
 
+### Host protocols: ACP and the JSONL profile (1133)
+
+- `Acp::Server` holds the pure agent side of ACP, as the Rust
+  `acp::server`: `UpdateEncoder` (AgentEvents to `session/update`s, with the
+  prompt's usage), `tool_kind`, `stop_reason`, `usage_wire`,
+  `approval_params` / `approval_decision`, and `input_question` for
+  confirmations and choices. `PermissionOption#to_wire` and
+  `PermissionOutcome.from_wire` are added for it.
+- `Host::AcpHost` serves ACP on a pair of IOs, driving a `Host` agent (a
+  factory taking a `HostRequest`): sessions, `session/load` with history
+  replay, prompts on their own thread answered with `stopReason` and usage,
+  cancel, and model changes. Approvals and questions become
+  `session/request_permission`s answered by the editor.
+- `Host::ProfileHost` serves open-design's JSONL profile (`ready`,
+  `probe`, `execute`, `cancel`, and the `session` … `result` frames), with
+  early cancels, `DSH_PROFILE_BUSY`, resume rejection and
+  non-interactive approvals.
+- `Host::LoopAgent` (`cosmos/llm/backend/host/loop_agent`) is an agent over
+  `Tool::Loop`: the host's approver and cancel token go to the loop, a
+  tool's `HumanInput.ask` goes to the host and the tool runs again with the
+  answer, and sessions are kept in memory for `session/load`.
+- `Host.serve` and `exe/cosmos-llm-host --protocol acp|dsh-profile --agent
+  FILE` (`--probe` prints the probe frame) wire either server to stdio.
+- `HostRequest`, `ProfileCommand` and `ProfileFrame` round-trip
+  agent-core's `host_requests`, `profile_commands` and `profile_frames`
+  goldens. Tests port agent-core's host tests with a scripted model and
+  scripted editor and host peers.
+
+### Tool bundles and MCP injection (1132)
+
+- `Mcp::ToolBundle` (MCP servers as `McpServerSpec`s with a stdio or http
+  `McpTransport`, plus the host server's `local_tools` specs) rides on
+  `Turn#tools`. `ToolBundle#checked` sanitizes names, merges identical
+  duplicates and checks the host rules (`McpError`).
+- `Mcp.lower(bundle, injection)` is pure, one case per `mcp_injection`:
+  `.mcp.json` for Claude Code, `mcpServers` on ACP `session/new` and
+  `session/load`, `OPENCODE_CONFIG_CONTENT` for OpenCode, and
+  `-c mcp_servers.…` through the spec's `{mcp_arg}` rule for Codex (stdio
+  only). `Planner.plan` applies it (`Invocation#files`, `#env`, `#args`,
+  `ProtocolTurn#mcp_servers`) and refuses a bundle for a backend with no
+  injection (`McpRefused`).
+- Claude Code defaults to `claude_mcp: :strict_config`: the `.mcp.json`
+  contents go to a private temporary file (mode 0600,
+  `Invocation#mcp_config`) passed as `--mcp-config <file>
+  --strict-mcp-config` and removed after the run, so `-p` mode reads it
+  without project approval, concurrent runs do not share a file, and a crash
+  leaves nothing in the project. `claude_mcp: :mcp_json` keeps the Rust
+  behavior: `Mcp.write_files` merges into the directory's `.mcp.json` and
+  `BackendProcess` puts it back byte for byte.
+- `Mcp::ToolServer` (`require 'cosmos/llm/backend/tool_server'`, needs
+  `cosmos-llm-tool`) serves `Tool::Definition`s over MCP (`initialize`,
+  `ping`, `tools/list` with schema and annotations, `tools/call`). Every call
+  asks the approver with an `ApprovalRequest` whose origin is
+  `{"type": "served", "id": backend}`, one question at a time, with
+  `allow_always` grants and `abort` refusing later calls, and sends the
+  loop's events. `ToolServer#listen` binds a loopback socket with a per-run
+  bearer token; `exe/cosmos-llm-mcp-relay` (`Mcp.relay_stdio`) is the stdio
+  server the agent spawns. `ServerHandle#bundle` builds the bundle entry and
+  `ServerHandle#redactor` adds the token to an observe `Redactor`.
+- Tests round-trip the `tool_bundle` and `mcp_lowering_claude` goldens, port
+  the Rust lowering, merge-and-restore and server tests, call the served
+  tools with the `cosmos-llm-mcp` client, and run fake ACP and Claude Code
+  agents (`test/fake_mcp_agent.rb`) that call our tools through the relay.
+
+### Codex app-server and pi RPC drivers (1129)
+
+- `codex_app_server` specs run through `CodexApp::Session`: `initialize` /
+  `initialized`, `thread/resume` or `thread/start` (an archived thread is
+  unarchived once within `unarchive_timeout_ms`, then given up and reseeded
+  with the fallback prompt), `turn/start` with `localImage` inputs, and
+  `turn/interrupt` on cancel. Patch previews are requested from server
+  0.123.0 on (`CodexApp.server_version`). Supervised threads route command
+  and file-change approvals to `approver:` (`CodexApp.decision_wire`); every
+  other server request gets `-32601`.
+- `pi_rpc` specs run through `PiRpc::Session`: `switch_session` when
+  resuming, `prompt` with base64 images, `get_state` for the session file,
+  `clear_queue` + `abort` on cancel, and `steer` for rpc steering. The run
+  ends at `agent_end` / `agent_settled`, never at the prompt's
+  `success: true`. Extension dialogs become `HumanInputRequest`s
+  (`PiRpc.ui_request`) answered by the new `input:` option, with
+  `input_requested` / `input_resolved` / `input_failed` events, and fall
+  back to their defaults.
+- `CodexAppStream` and `PiStream` normalize live runs and recorded stdout
+  (`Normalize.for_format` now covers every stream format).
+- `DriverSettings` (`driver:`) holds both drivers' watchdog, timeouts and
+  grace periods. `BackendProcess#shutdown` ends a protocol process by
+  closing stdin, waiting, `SIGTERM`, waiting, then killing it, and
+  `ExitInfo#signal` says which step ended it.
+- The JSON-RPC helpers move to `JsonRpc` (`Acp::Rpc` remains an alias).
+- Protocol resumes in `Resume.run` treat every protocol driver like the ACP
+  client: the driver reseeds the new session itself.
+- Tests port the Rust fake-server scenarios (`test/fake_codex_server.rb`,
+  `test/fake_pi.rb`) and the normalizer unit tests.
+
 ### Mid-turn steering (1131)
 
 - `SteerHandle` injects a message into a running turn (`inject`, returning

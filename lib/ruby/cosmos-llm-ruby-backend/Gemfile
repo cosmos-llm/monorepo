@@ -12,3 +12,9 @@ gem 'rake', '~> 13.0'
 gem 'rubocop', '~> 1.21'
 
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
+
+# The MCP tool server serves cosmos-llm-tool definitions; the tests also
+# call it with the cosmos-llm-mcp client and redact with cosmos-llm-observe.
+gem 'cosmos-llm-mcp', path: '../cosmos-llm-ruby-mcp'
+gem 'cosmos-llm-observe', path: '../cosmos-llm-ruby-observe'
+gem 'cosmos-llm-tool', path: '../cosmos-llm-ruby-tool'

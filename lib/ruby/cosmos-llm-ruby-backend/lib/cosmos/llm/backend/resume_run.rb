@@ -36,14 +36,17 @@ module Cosmos
         # @yieldparam event [Hash]
         # @return [ResumeRun]
         # @raise as {Runner.run}
-        def run(spec, detected, turn, conversation, record, prompt_dir: nil, events: nil, **options, &block)
+        def run(spec, detected, turn, conversation, record, prompt_dir: nil, events: nil, claude_mcp: :strict_config,
+                **options, &block)
           sink = block || (events ? ->(e) { events << e } : ->(_) {})
           state = conversation.state(spec.id, turn)
           verdict = spec.resume.none? ? ResumeVerdict.fresh(:unsupported) : ResumeGuard.evaluate(record, state)
           report = { verdict: verdict, handle: record&.handle_digest, attempted: false, rejection: nil,
                      auto_reseeded: false, runs: 1 }
           fresh = reseed_prompt(conversation, turn.prompt, stable: true, transcript: true)
-          plan = ->(t) { Planner.plan(spec, detected, Runner.steered(t, options), prompt_dir: prompt_dir) }
+          plan = lambda do |t|
+            Planner.plan(spec, detected, Runner.steered(t, options), prompt_dir: prompt_dir, claude_mcp: claude_mcp)
+          end
 
           outcome, tap =
             if verdict.resume? && record
@@ -70,7 +73,7 @@ module Cosmos
           report[:attempted] = true
           prompt = reseed_prompt(conversation, turn.prompt, stable: include_stable, transcript: false)
           inv = plan.call(turn.with(prompt: prompt.text, resume_session_id: record.session_id))
-          acp = spec.stream_format == :acp_json_rpc
+          acp = spec.protocol?
           inv = inv.with(protocol: inv.protocol.with(fallback_prompt: fresh.text)) if inv.protocol
           held = []
           outcome, tap = tapped(inv, spec, sink, !acp, options, held: held)
@@ -84,8 +87,8 @@ module Cosmos
 
           report[:auto_reseeded] = true
           sent(report, fresh)
-          # The ACP client already sent the fallback prompt to a new
-          # session, and said so on the stream.
+          # The protocol driver (ACP, Codex app-server, pi) already sent
+          # the fallback prompt to a new session, and said so on the stream.
           return [outcome, tap] if acp
 
           sink.call(reseeded(spec, [:resume_rejected]))

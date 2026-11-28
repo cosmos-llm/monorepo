@@ -134,6 +134,12 @@ module Cosmos
             new(option_id: hash.fetch('option_id'), name: hash['name'] || '', kind: hash.fetch('kind'))
           end
 
+          # ACP's +{optionId, name, kind}+, for an agent that offers options
+          # ({Server}).
+          #
+          # @return [Hash]
+          def to_wire = { 'optionId' => option_id, 'name' => name, 'kind' => kind.to_s }
+
           # @return [Hash]
           def to_h
             hash = { 'option_id' => option_id }
@@ -158,6 +164,16 @@ module Cosmos
 
           # @return [PermissionOutcome]
           def self.cancelled = new(type: :cancelled)
+
+          # Reads ACP's +RequestPermissionResponse+ (+{"outcome": {...}}+), as
+          # an agent gets it back ({Server}). Anything else is +:cancelled+.
+          #
+          # @return [PermissionOutcome]
+          def self.from_wire(v)
+            o = v.is_a?(Hash) ? v['outcome'] : nil
+            id = Normalize.str(o, 'optionId')
+            Normalize.str(o, 'outcome') == 'selected' && id ? selected(id) : cancelled
+          end
 
           # @return [PermissionOutcome]
           def self.from_h(hash)
@@ -265,55 +281,9 @@ module Cosmos
           rule ? TRANSIENT.include?(rule.category) : false
         end
 
-        # JSON-RPC 2.0 messages, one per line, as ACP sends them over stdio.
+        # The JSON-RPC helpers, now shared as {JsonRpc}.
         # @api private
-        module Rpc
-          # The method does not exist (or the client does not offer it).
-          METHOD_NOT_FOUND = -32_601
-
-          # A JSON-RPC error object.
-          Error = Data.define(:code, :message) do
-            def to_s = "#{message} (code #{code})"
-          end
-
-          module_function
-
-          # Classifies one message.
-          #
-          # @return [Array] +[:response, id, result, error]+,
-          #   +[:request, id, method, params]+, +[:notification, method, params]+
-          #   or +[:other, value]+
-          def parse(v)
-            return [:other, v] unless v.is_a?(Hash)
-
-            method = v['method'].is_a?(String) ? v['method'] : nil
-            id = v['id']
-            if method && !id.nil? then [:request, id, method, v['params']]
-            elsif method then [:notification, method, v['params']]
-            elsif !id.nil? then [:response, id, v['result'], error(v)]
-            else [:other, v]
-            end
-          end
-
-          # @api private
-          def error(v)
-            e = v['error']
-            return nil unless v.key?('error')
-
-            message = Normalize.str(e, 'message') || JSON.generate(e)
-            Error.new(code: Normalize.int(e, 'code') || 0, message: message)
-          end
-
-          def request(id, method, params) = { 'jsonrpc' => '2.0', 'id' => id, 'method' => method, 'params' => params }
-
-          def notification(method, params) = { 'jsonrpc' => '2.0', 'method' => method, 'params' => params }
-
-          def response(id, result) = { 'jsonrpc' => '2.0', 'id' => id, 'result' => result }
-
-          def error_response(id, code, message)
-            { 'jsonrpc' => '2.0', 'id' => id, 'error' => { 'code' => code, 'message' => message } }
-          end
-        end
+        Rpc = JsonRpc
       end
     end
   end

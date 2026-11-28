@@ -2,6 +2,7 @@
 
 require 'json'
 require 'securerandom'
+require 'tmpdir'
 
 module Cosmos
   module Llm
@@ -21,18 +22,22 @@ module Cosmos
       # its serde shape (+tests/golden/turn.json+). A new turn is supervised
       # and uses tools. +steer+ keeps an input channel open for mid-turn
       # messages when the spec has one ({BackendSpec#steering}, -1131);
-      # {Runner.run} sets it when given a {SteerHandle}.
+      # {Runner.run} sets it when given a {SteerHandle}. +tools+ is the
+      # {Mcp::ToolBundle} of MCP servers the backend gets for this turn
+      # (-1132), lowered by its spec's +mcp_injection+.
       #
       # @example
       #   Cosmos::Llm::Backend::Turn.new(prompt: 'fix the failing test', cwd: '/tmp/repo', model: 'sonnet')
       Turn = Data.define(:prompt, :cwd, :model, :images, :extra_dirs, :resume_session_id, :new_session_id,
-                         :uses_tools, :posture, :steer) do
+                         :uses_tools, :posture, :steer, :tools) do
         def initialize(prompt:, cwd:, model: nil, images: [], extra_dirs: [], resume_session_id: nil,
-                       new_session_id: nil, uses_tools: true, posture: :supervised, steer: false)
+                       new_session_id: nil, uses_tools: true, posture: :supervised, steer: false,
+                       tools: Mcp::ToolBundle.new)
           super(prompt: prompt.to_s, cwd: cwd.to_s, model: model&.to_s, images: images.map(&:to_s).freeze,
                 extra_dirs: extra_dirs.map(&:to_s).freeze, resume_session_id: resume_session_id&.to_s,
                 new_session_id: new_session_id&.to_s, uses_tools: uses_tools ? true : false,
-                posture: Wire.enum(posture, POSTURES, 'posture'), steer: steer ? true : false)
+                posture: Wire.enum(posture, POSTURES, 'posture'), steer: steer ? true : false,
+                tools: tools.is_a?(Mcp::ToolBundle) ? tools : Mcp::ToolBundle.from_h(tools))
         end
 
         # @return [Turn]
@@ -41,7 +46,7 @@ module Cosmos
           new(prompt: h.fetch('prompt'), cwd: h.fetch('cwd'), model: h['model'], images: h['images'] || [],
               extra_dirs: h['extra_dirs'] || [], resume_session_id: h['resume_session_id'],
               new_session_id: h['new_session_id'], uses_tools: h.fetch('uses_tools', true),
-              posture: h['posture'] || :supervised, steer: h['steer'])
+              posture: h['posture'] || :supervised, steer: h['steer'], tools: h['tools'] || {})
         end
 
         # Whether the turn continues a stored session.
@@ -58,6 +63,7 @@ module Cosmos
           hash['uses_tools'] = uses_tools
           hash['posture'] = posture.to_s
           hash['steer'] = true if steer
+          hash['tools'] = tools.to_h unless tools.empty?
           hash
         end
       end
@@ -75,16 +81,20 @@ module Cosmos
       end
 
       # The parts of a {Turn} a protocol backend receives over its protocol
-      # rather than on the command line: for the ACP client ({Acp}) here,
-      # and the drivers of -1129, which this gem does not have yet.
+      # rather than on the command line: for the ACP client ({Acp}) and the
+      # Codex app-server and pi drivers ({CodexApp}, {PiRpc}).
       #
       # +fallback_prompt+ is sent instead of +prompt+ when the session to
       # resume cannot be loaded and a new one is made: the prompt with the
-      # full transcript ({Resume.run}, -1130).
-      ProtocolTurn = Data.define(:prompt, :model, :images, :resume_session_id, :posture, :fallback_prompt) do
+      # full transcript ({Resume.run}, -1130). +mcp_servers+ is the ACP
+      # +mcpServers+ for +session/new+ and +session/load+, already in wire
+      # form ({Mcp.lower}).
+      ProtocolTurn = Data.define(:prompt, :model, :images, :resume_session_id, :posture, :fallback_prompt,
+                                 :mcp_servers) do
         def initialize(prompt:, model: nil, images: [], resume_session_id: nil, posture: :supervised,
-                       fallback_prompt: nil)
-          super
+                       fallback_prompt: nil, mcp_servers: [])
+          super(prompt: prompt, model: model, images: images, resume_session_id: resume_session_id, posture: posture,
+                fallback_prompt: fallback_prompt, mcp_servers: JSON.parse(JSON.generate(mcp_servers)).freeze)
         end
 
         # @return [ProtocolTurn]
@@ -92,7 +102,7 @@ module Cosmos
           h = Wire.hash(hash, 'protocol')
           new(prompt: h.fetch('prompt'), model: h['model'], images: h['images'] || [],
               resume_session_id: h['resume_session_id'], posture: (h['posture'] || :supervised).to_sym,
-              fallback_prompt: h['fallback_prompt'])
+              fallback_prompt: h['fallback_prompt'], mcp_servers: h['mcp_servers'] || [])
         end
 
         # @return [Hash]
@@ -103,6 +113,7 @@ module Cosmos
           hash['resume_session_id'] = resume_session_id if resume_session_id
           hash['posture'] = posture.to_s
           hash['fallback_prompt'] = fallback_prompt if fallback_prompt
+          hash['mcp_servers'] = mcp_servers unless mcp_servers.empty?
           hash
         end
       end
@@ -111,16 +122,22 @@ module Cosmos
       # its serde shape (+tests/golden/invocation.json+). With no +stdin+
       # payload, stdin is closed at once. +steering+ is the input channel
       # kept open for steering: with +stdin_jsonl+ stdin stays open after
-      # the prompt line.
+      # the prompt line. +files+ are written into the working directory
+      # before spawning and put back afterwards (the MCP lowering's
+      # +.mcp.json+, {Mcp.write_files}). +mcp_config+, a Ruby addition, is
+      # a private file outside it that a Claude Code run reads with
+      # +--mcp-config+, removed afterwards ({Planner::CLAUDE_MCP_MODES}).
       Invocation = Data.define(:backend, :program, :args, :cwd, :env, :prompt_method, :stdin, :prompt_file,
-                               :protocol, :resuming, :steering) do
+                               :protocol, :resuming, :steering, :files, :mcp_config) do
         def initialize(backend:, program:, args:, cwd:, prompt_method:, env: {}, stdin: nil, prompt_file: nil,
-                       protocol: nil, resuming: false, steering: Steering.new)
+                       protocol: nil, resuming: false, steering: Steering.new, files: [], mcp_config: nil)
           super(backend: backend.to_s, program: program.to_s, args: args.map(&:to_s).freeze, cwd: cwd.to_s,
                 env: env.to_h { |k, v| [k.to_s, v.to_s] }.freeze,
                 prompt_method: Wire.enum(prompt_method, PROMPT_METHODS, 'prompt method'), stdin: stdin,
                 prompt_file: prompt_file, protocol: protocol, resuming: resuming ? true : false,
-                steering: steering.is_a?(Steering) ? steering : Steering.from_h(steering))
+                steering: steering.is_a?(Steering) ? steering : Steering.from_h(steering),
+                files: files.map { |f| f.is_a?(Mcp::InjectedFile) ? f : Mcp::InjectedFile.from_h(f) }.freeze,
+                mcp_config: mcp_config)
         end
 
         # @return [Invocation]
@@ -130,7 +147,8 @@ module Cosmos
               env: h['env'] || {}, prompt_method: h.fetch('prompt_method'), stdin: h['stdin'],
               prompt_file: h['prompt_file'] && PromptFile.from_h(h['prompt_file']),
               protocol: h['protocol'] && ProtocolTurn.from_h(h['protocol']), resuming: h['resuming'],
-              steering: h['steering'])
+              steering: h['steering'], files: h['files'] || [],
+              mcp_config: h['mcp_config'] && PromptFile.from_h(h['mcp_config']))
         end
 
         # @return [Hash] the serde shape
@@ -143,6 +161,8 @@ module Cosmos
           hash['protocol'] = protocol.to_h if protocol
           hash['resuming'] = true if resuming
           hash['steering'] = steering.to_h unless steering.none?
+          hash['files'] = files.map(&:to_h) unless files.empty?
+          hash['mcp_config'] = mcp_config.to_h if mcp_config
           hash
         end
       end
@@ -190,6 +210,18 @@ module Cosmos
         def initialize(backend) = super(backend, "backend #{backend.inspect} cannot take images")
       end
 
+      # The turn's tool bundle cannot be handed to this backend
+      # ({Mcp::McpError} in +error+).
+      class McpRefused < LaunchError
+        # @return [Mcp::McpError]
+        attr_reader :error
+
+        def initialize(backend, error)
+          @error = error
+          super(backend, "backend #{backend.inspect} cannot take this turn's MCP servers: #{error.message}")
+        end
+      end
+
       # +:file+ delivery was chosen but no directory was given for it.
       class NoPromptDir < LaunchError
         def initialize(backend) = super(backend, "backend #{backend.inspect} needs a prompt file directory")
@@ -207,6 +239,19 @@ module Cosmos
         # Linux's +ARG_MAX+ is usually 2 MiB with the environment; keep the
         # arguments to half of it.
         MAX_TOTAL_ARGS = 1024 * 1024
+
+        # How a Claude Code run gets its MCP servers (+claude_mcp:+), for a
+        # spec whose +mcp_injection+ is +claude_mcp_json+:
+        #
+        # - +:strict_config+ (the default): the lowering's +.mcp.json+
+        #   contents go to a private file outside the working directory
+        #   ({Invocation#mcp_config}), passed as
+        #   +--mcp-config <file> --strict-mcp-config+ after the other
+        #   arguments. Concurrent runs do not share it, nothing in the
+        #   project changes, and the run sees only the bundle's servers.
+        # - +:mcp_json+: as in Rust, merged into the working directory's
+        #   +.mcp.json+ and put back after the run ({Invocation#files}).
+        CLAUDE_MCP_MODES = %i[strict_config mcp_json].freeze
 
         module_function
 
@@ -237,7 +282,10 @@ module Cosmos
         # @param spec [BackendSpec]
         # @param detected [Detected]
         # @param turn [Turn]
-        # @param prompt_dir [String, nil] where prompt files go; required for +:file+
+        # @param prompt_dir [String, nil] where prompt files go; required for
+        #   +:file+. A Claude MCP config file goes there too, or to
+        #   +Dir.tmpdir+.
+        # @param claude_mcp [Symbol] one of {CLAUDE_MCP_MODES}
         # @return [Invocation]
         # @raise [LaunchError]
         # @example
@@ -245,10 +293,11 @@ module Cosmos
         #   found = Cosmos::Llm::Backend::Detected.assume('claude', '/usr/bin/claude')
         #   turn = Cosmos::Llm::Backend::Turn.new(prompt: 'hello', cwd: '/tmp', posture: :unattended)
         #   Cosmos::Llm::Backend::Planner.plan(reg['claude'], found, turn).stdin # => "hello"
-        def plan(spec, detected, turn, prompt_dir: nil)
+        def plan(spec, detected, turn, prompt_dir: nil, claude_mcp: :strict_config)
           raise BackendUnavailable, spec.id unless detected.available && detected.path
 
           check_posture(spec, turn)
+          mcp = lower_tools(spec, turn)
           protocol = spec.prompt_delivery.prompt_methods.include?(:protocol)
           if !turn.images.empty? && !protocol && spec.args.none? { |r| r.placeholders.include?('image') }
             raise ImagesUnsupported, spec.id
@@ -259,8 +308,8 @@ module Cosmos
           # Steering by stdin sends the prompt the same way, as the first line.
           methods = steering.type == :stdin_jsonl ? [:stdin] : spec.prompt_delivery.prompt_methods
           methods.each do |method|
-            inv = attempt(spec, detected, turn, method, max_arg, prompt_dir)
-            return inv.with(steering: steering) if inv
+            inv = attempt(spec, detected, turn, method, max_arg, prompt_dir, mcp)
+            return apply_mcp(inv.with(steering: steering), spec, mcp, claude_mcp, prompt_dir) if inv
           end
           raise PromptTooLarge.new(spec.id, turn.prompt.bytesize)
         end
@@ -268,27 +317,58 @@ module Cosmos
         # The invocation for one delivery method, or nil when the prompt does
         # not fit it.
         # @api private
-        def attempt(spec, detected, turn, method, max_arg, prompt_dir)
+        def attempt(spec, detected, turn, method, max_arg, prompt_dir, mcp = Mcp::McpLowering.new)
+          build = ->(**kw) { build(spec, detected, turn, method, mcp_args: mcp.args, **kw) }
           case method
           when :protocol
-            build(spec, detected, turn, method).with(protocol: protocol_turn(turn))
+            servers = mcp.protocol_fields['mcpServers']
+            build.call.with(protocol: protocol_turn(turn).with(mcp_servers: servers.is_a?(Array) ? servers : []))
           when :stdin
             stream_json = spec.prompt_delivery.stdin_format == :stream_json ||
                           steering_of(spec, turn).type == :stdin_jsonl
             payload = stream_json ? stream_json_user_message(turn.prompt) : turn.prompt
-            build(spec, detected, turn, method, stdin: payload)
+            build.call(stdin: payload)
           when :arg
             return nil if turn.prompt.bytesize > max_arg
 
-            inv = build(spec, detected, turn, method, prompt_arg: turn.prompt)
+            inv = build.call(prompt_arg: turn.prompt)
             fits_command_line?(inv.program, inv.args) ? inv : nil
           when :file
             raise NoPromptDir, spec.id unless prompt_dir
 
             file = PromptFile.new(path: File.join(prompt_dir, prompt_file_name(spec.id)), contents: turn.prompt)
-            build(spec, detected, turn, method, prompt_file: file)
+            build.call(prompt_file: file)
           end
         end
+
+        # The turn's bundle lowered for this backend.
+        # @api private
+        def lower_tools(spec, turn)
+          Mcp.lower(turn.tools, spec.mcp_injection)
+        rescue Mcp::McpError => e
+          raise McpRefused.new(spec.id, e)
+        end
+
+        # Folds the lowering's environment and files into +inv+. Its
+        # arguments went through the +mcp_arg+ placeholder in {.build}, and
+        # its protocol fields onto the {ProtocolTurn}. A Claude +.mcp.json+
+        # becomes a private +--mcp-config+ file under +:strict_config+.
+        # @api private
+        def apply_mcp(inv, spec, mcp, claude_mcp, prompt_dir)
+          claude_mcp = Wire.enum(claude_mcp, CLAUDE_MCP_MODES, 'claude_mcp')
+          inv = inv.with(env: inv.env.merge(mcp.env)) unless mcp.env.empty?
+          return inv if mcp.files.empty?
+          return inv.with(files: inv.files + mcp.files) unless spec.mcp_injection == :claude_mcp_json &&
+                                                               claude_mcp == :strict_config
+
+          dir = prompt_dir || Dir.tmpdir
+          contents = JSON.pretty_generate(mcp.files.first.contents)
+          file = PromptFile.new(path: File.join(dir, mcp_config_name(spec.id)), contents: "#{contents}\n")
+          inv.with(args: inv.args + ['--mcp-config', file.path, '--strict-mcp-config'], mcp_config: file)
+        end
+
+        # @api private
+        def mcp_config_name(id) = "cosmos-mcp-#{id}-#{Process.pid}-#{SecureRandom.hex(4)}.json"
 
         # @api private
         def protocol_turn(turn)
@@ -297,11 +377,11 @@ module Cosmos
         end
 
         # @api private
-        def build(spec, detected, turn, method, prompt_arg: nil, stdin: nil, prompt_file: nil)
+        def build(spec, detected, turn, method, prompt_arg: nil, stdin: nil, prompt_file: nil, mcp_args: [])
           scalars = { 'model' => model_of(turn), 'prompt' => prompt_arg, 'prompt_file' => prompt_file&.path,
                       'resume_id' => turn.resume_session_id, 'session_id' => turn.new_session_id,
                       'cwd' => turn.cwd }
-          repeats = { 'dir' => turn.extra_dirs, 'image' => turn.images, 'mcp_arg' => [] }
+          repeats = { 'dir' => turn.extra_dirs, 'image' => turn.images, 'mcp_arg' => mcp_args }
           args = spec.args.select { |rule| holds?(spec, rule, detected, turn) }.flat_map do |rule|
             render(rule, scalars, repeats)
           end

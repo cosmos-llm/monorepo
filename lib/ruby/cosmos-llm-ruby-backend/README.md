@@ -1,7 +1,7 @@
 # cosmos-llm-backend
 
 Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
-Gemini CLI, any ACP agent) instead of running our own loop.
+Gemini CLI, pi, any ACP agent) instead of running our own loop.
 
 This is the Ruby half of the Rust crate
 [cosmos-llm-backend](../../rust/cosmos-llm-backend). Both read the same
@@ -92,9 +92,8 @@ process = B.spawn(inv)
 Approvals from a routed backend go through the client gem's approval layer.
 `Approvals.request` builds a `Cosmos::Llm::ApprovalRequest`, and
 `Approvals.decide` reads the approver's answer as a `Cosmos::Llm::Decision`
-the same way the tool loop does. The ACP client below is the driver that
-asks. The Codex app-server and pi drivers are not in this gem yet, so those
-specs can be planned but not run (`UnsupportedFormat`).
+the same way the tool loop does. The ACP client and the Codex app-server
+driver below are the drivers that ask.
 
 ## ACP agents
 
@@ -130,6 +129,48 @@ it) and request timeouts fail the run as retryable. An agent error is marked
 retryable when the client gem's provider-error pattern table calls it
 transient. The client offers no file-system or terminal methods.
 
+## Codex app-server and pi
+
+Two more backends speak their own protocol over stdio, and each has its own
+driver. Both share `DriverSettings` (silence watchdog, request timeout,
+cancel grace, and the process-lifetime grace periods).
+
+`codex-app-server` (`stream_format: codex_app_server`, `CodexApp::Session`)
+sends `initialize`, then `thread/resume` or `thread/start`, then
+`turn/start`, and reads notifications until `turn/completed`. A thread the
+server calls archived is unarchived once (within `unarchive_timeout_ms`,
+1.5 s by default) and resumed again; if that fails too, a new thread is
+started and gets the turn's `fallback_prompt` after a `session_reseeded`
+event. Servers from 0.123.0 on are asked for patch previews. A supervised
+thread runs under `approvalPolicy: untrusted`: its command and file-change
+approval requests go to `approver:` exactly as ACP permissions do, and the
+decision goes back as Codex's own (`accept`, `acceptForSession`, `decline`,
+`cancel`). Any other server request gets JSON-RPC `-32601`. An unattended
+thread runs with `approvalPolicy: never`. Cancelling sends `turn/interrupt`.
+
+`pi` (`stream_format: pi_rpc`, `PiRpc::Session`) sends `switch_session` when
+resuming, then `prompt` with images inline as base64, then `get_state` for
+the session file to resume next time. `success: true` only means the prompt
+was accepted: the run ends at `agent_end` (unless it says `willRetry`) or
+`agent_settled`. Cancelling sends `clear_queue` and `abort`. Steering sends
+`{"type": "steer"}`. pi's extension dialogs (`confirm`, `select`, `input`,
+`editor`) become `Cosmos::Llm::HumanInputRequest`s answered by `input:`:
+
+```ruby
+input = ->(request) { request.kind == :confirmation ? Cosmos::Llm::UserAnswer.answered(false) : nil }
+B.run(reg['pi'], found_pi, turn.with(posture: :unattended), input: input) { |e| ui << e }
+```
+
+Each question is sent as `input_requested`, then `input_resolved` or
+`input_failed`. An answer is checked against the question's schema. Without
+`input:`, or when it returns nil, a question gets its default (confirm: yes,
+select: the first option, input: the prefill) or is answered `cancelled`.
+
+Both servers outlive a turn, so the run always ends the process the same
+way (`BackendProcess#shutdown`): close stdin, wait `exit_grace_ms`, send
+`SIGTERM`, wait `term_grace_ms`, then kill. `outcome.exit.signal` says which
+step ended it.
+
 ## Running a turn and reading its events
 
 `Backend.run` plans, spawns and reads one turn. Each CLI's stream becomes
@@ -150,7 +191,8 @@ outcome.failed?    # => false
   is replayed on its own, so a valid frame is never lost.
 - There is one normalizer each for Claude Code stream-json, Codex
   `exec --json`, OpenCode `run --format json`, Gemini CLI stream-json and
-  plain text. They share an emitter that keeps the loop's event order. A turn
+  plain text, and one for each protocol (ACP, the Codex app-server, pi) to
+  replay a recorded server's stdout. They share an emitter that keeps the loop's event order. A turn
   runs from `turn_started` to `turn_finished`. A tool call runs from
   `tool_call_started` through `tool_call_ready` and `tool_started` to
   `tool_finished`. `usage` comes before the last `turn_finished`.
@@ -201,8 +243,8 @@ store(ran.record.with(last_message_id: 43)) if ran.record
   time, or an ACP agent that cannot load the session. The spec's
   `rejected_patterns` are only a fallback. A CLI's resumed attempt is held back
   until it shows output. A rejected one is dropped, a `session_reseeded` event
-  is sent, and the turn runs fresh, once. The ACP client sends the transcript to
-  the new session itself.
+  is sent, and the turn runs fresh, once. The protocol drivers (ACP, the Codex
+  app-server, pi) send the transcript to the new session themselves.
 - The report carries only a digest of the session handle.
 
 ## Steering a running turn
@@ -216,7 +258,8 @@ while it runs, for a backend whose spec has an input channel:
   closed once the CLI reports the end of its turn, never on a `tool_use` stop,
   so a message sent while the model is paused on a tool reaches it.
 - `steering: {"type": "rpc", "method": "..."}`: an ACP request with the
-  session id and a text block, sent while `session/prompt` runs.
+  session id and a text block, sent while `session/prompt` runs, or pi's
+  `{"type": "steer", "message"}` command.
 
 ```ruby
 handle = B::SteerHandle.new
@@ -229,6 +272,112 @@ handle.inject('also update the README') # => :ok
 `inject!` raises `SteerRefused` instead. Each delivered message is followed by
 an `input_delivered` event.
 
+## Giving the agent tools over MCP
+
+A `Mcp::ToolBundle` on the turn (`tools:`) lists the MCP servers the backend
+gets for that turn. `Mcp.lower` turns it into what each backend reads, from
+its spec's `mcp_injection`:
+
+| `mcp_injection` | Backend sees |
+|---|---|
+| `claude_mcp_json` | a `--mcp-config` file (see below) |
+| `acp_merge` | `mcpServers` on ACP `session/new` and `session/load` |
+| `opencode_env_content` | `OPENCODE_CONFIG_CONTENT` (`{"mcp": {...}}`) |
+| `codex_config_args` | `-c mcp_servers.<name>.…` through the `{mcp_arg}` rule (stdio servers only) |
+
+A bundle for a backend with no injection is refused (`McpRefused`).
+
+For Claude Code the lowering is a `.mcp.json`, as in Rust, but by default
+the planner writes it to a private temporary file instead of the working
+directory and passes `--mcp-config <file> --strict-mcp-config`. Claude Code
+does not use a project's `.mcp.json` in `-p` mode until it is approved, two
+runs in one directory would overwrite each other's file, and a crash would
+leave it behind. A file per run avoids all three. `--strict-mcp-config`
+also hides the user's own MCP servers from the run. Pass
+`claude_mcp: :mcp_json` to `Backend.run` for the Rust behavior: the
+servers are merged into the directory's `.mcp.json`, and the file is put
+back byte for byte after the run.
+
+`Mcp::ToolServer` serves our own `Cosmos::Llm::Tool::Definition`s to the
+agent. It needs the `cosmos-llm-tool` gem:
+
+```ruby
+require 'cosmos/llm/backend/tool_server'
+
+server = B::Mcp::ToolServer.new([read_file, write_file], approver: approver, backend: 'claude',
+                                events: ->(e) { ui << e })
+handle = server.listen
+turn = B::Turn.new(prompt: 'tidy the docs', cwd: '/src/app', posture: :unattended,
+                   tools: handle.bundle(B::Mcp::ServerHandle.relay_path))
+redactor = handle.redactor(Cosmos::Llm::Observe::Redactor.builtin)
+B.run(reg['claude'], found_claude, turn) { |e| ui << e }
+handle.close
+```
+
+The agent starts MCP servers as subprocesses, but the tools and the approver
+live in the host. So `listen` binds a loopback port with a per-run bearer
+token, and the bundle entry is `exe/cosmos-llm-mcp-relay`, which connects
+back, presents the token and relays stdio. Every `tools/call` goes to the
+approver as an `ApprovalRequest` with origin `{"type": "served", "id":
+"claude"}`, one at a time, exactly as one of our own calls would.
+`allow_always` grants last for the server, `abort` refuses every later call
+(and cancels `abort:`), and `events:` gets the loop's tool and approval
+events. The token is in the agent's config, so add it to the trace redactor
+with `handle.redactor` (`Observe::Redactor#with_secret`).
+
+## Being driven: ACP and the JSONL host profile
+
+The reverse of everything above: an editor (over the Agent Client Protocol)
+or open-design (over its versioned JSONL agent-host profile) drives a Ruby
+agent as one of its backends. There is no Ruby agent-core, so the servers
+drive an *agent*: anything with `call(HostRequest)` returning a session that
+answers `id`, `model`, `history` and
+`prompt(blocks, events:, approver:, ask:, cancel:)` (see `Host`).
+`Host::LoopAgent` is one over `Cosmos::Llm::Tool::Loop`:
+
+```ruby
+require 'cosmos/llm/backend/host/loop_agent'
+
+agent = B::Host::LoopAgent.new(client: Cosmos::Llm.new(:anthropic, model: 'claude-sonnet-4-5'),
+                               tools: [read_file, write_file, Cosmos::Llm::Tool.ask_user_tool],
+                               system: 'You are a careful coding agent.')
+B::Host.serve(:acp, agent)          # or :dsh_profile; stdin and stdout by default
+```
+
+or from the command line, with a Ruby file whose last expression is the
+agent:
+
+```sh
+cosmos-llm-host --protocol acp --agent agent.rb
+cosmos-llm-host --protocol dsh-profile --agent agent.rb
+cosmos-llm-host --probe
+```
+
+`Host::AcpHost` answers `initialize`, `session/new`, `session/load` (the
+session's history is replayed as message chunks; an unknown id is an error,
+so the editor falls back to `session/new`), `session/prompt` (the response
+carries the `stopReason` and usage), `session/cancel`, and
+`session/set_model` / `session/set_config_option` for a session with
+`model=`. Our events go out as `session/update`s through
+`Acp::Server::UpdateEncoder`, one tool row per call. The loop's approvals
+become `session/request_permission`s (`allow_once`, `allow_always`,
+`reject_once`), and so do questions a tool asks with
+`Cosmos::Llm::HumanInput.ask` when they are choices or confirmations (one
+option per answer, plus `decline`). The tool is then run again with the
+answer. A form question has no ACP shape and gets its default.
+
+`Host::ProfileHost` sends `ready`, answers `probe`, runs one `execute`
+(`session`, `text`, `thinking`, `tool_call`, `tool_result`, `usage`, then
+one `result` that is `completed`, `cancelled` or `failed`), honors a
+`cancel` that arrives before its `execute`, and refuses a second `execute`
+(`DSH_PROFILE_BUSY`) or an invalid line (`protocol_error`). The profile has
+no way to ask, so approvals are denied and questions get their defaults.
+
+What is not covered: approval modes (`session/set_mode`), a core's own
+session store (a `LoopAgent` keeps sessions in memory, and seeds each later
+prompt with the transcript), and conformance runs against open-design's own
+fixtures.
+
 ## Development
 
 ```sh
@@ -237,8 +386,9 @@ bundle exec rake test
 bundle exec rubocop
 ```
 
-The tests use fake CLIs (shell scripts, and a scripted ACP agent in
-`test/fake_acp_agent.rb`) and the Rust crate's golden files. They never run a
+The tests use fake CLIs (shell scripts, and scripted servers and agents in
+`test/fake_acp_agent.rb`, `test/fake_codex_server.rb`, `test/fake_pi.rb` and
+`test/fake_mcp_agent.rb`) and the Rust crate's golden files. They never run a
 real agent.
 
 `rake build` runs `rake data:sync` first. It copies the crate's data files

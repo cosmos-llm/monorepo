@@ -9,6 +9,14 @@ class TestRedactor < Minitest::Test
     Observe::Redactor.builtin
   end
 
+  def test_a_known_secret_is_redacted_first
+    s = r.with_secret('mcp_token', 'tok.3f9a+')
+    assert_equal ['auth [REDACTED:mcp_token] ok', { 'mcp_token' => 1 }], s.redact('auth tok.3f9a+ ok')
+    assert_equal 'tok-3f9a', s.redact('tok-3f9a').first
+    assert_same r, r.with_secret('mcp_token', '')
+    assert_equal r.rules.length + 1, s.rules.length
+  end
+
   def test_langfuse_is_not_reported_as_openai
     text, counts = r.redact('sk-lf-1234567890abcdef1234')
     assert_equal '[REDACTED:langfuse]', text

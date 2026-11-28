@@ -9,9 +9,14 @@ module Cosmos
       # Why a process could not be started.
       class SpawnError < StandardError; end
 
-      # How a process ended: its exit code (nil when killed by a signal) and
-      # the last {STDERR_TAIL_BYTES} of stderr.
-      ExitInfo = Data.define(:code, :stderr_tail) do
+      # How a process ended: its exit code (nil when killed by a signal), the
+      # signal that ended it (15 for +SIGTERM+, 9 for +SIGKILL+; nil when it
+      # exited) and the last {STDERR_TAIL_BYTES} of stderr.
+      ExitInfo = Data.define(:code, :stderr_tail, :signal) do
+        def initialize(code:, stderr_tail:, signal: nil)
+          super
+        end
+
         # Whether it exited 0.
         def success? = code == 0 # rubocop:disable Style/NumericPredicate
       end
@@ -22,7 +27,9 @@ module Cosmos
       # The process runs in its own process group, so {#kill} also stops
       # anything it started. Mirrors the Rust +BackendProcess+.
       class BackendProcess
-        # Starts an invocation: writes the prompt file if there is one,
+        # Starts an invocation: writes the prompt file if there is one, the
+        # MCP files ({Invocation#files}, merged into what is there) and the
+        # Claude MCP config ({Invocation#mcp_config}, readable only by us),
         # spawns the process with piped stdout and stderr, and writes the
         # stdin payload from a thread (so a large prompt cannot deadlock
         # against a full stdout pipe) before closing stdin.
@@ -37,24 +44,38 @@ module Cosmos
         # @raise [SpawnError]
         def self.spawn(inv)
           write_prompt_file(inv.prompt_file)
-          new(inv)
+          written = write_mcp(inv)
+          new(inv, written)
         end
 
         # @api private
-        def self.write_prompt_file(file)
-          File.write(file.path, file.contents) if file
+        def self.write_prompt_file(file, perm: 0o644)
+          File.write(file.path, file.contents, perm: perm) if file
         rescue SystemCallError => e
           raise SpawnError, "could not write prompt file #{file.path}: #{e.message}"
+        end
+
+        # @api private
+        def self.write_mcp(inv)
+          write_prompt_file(inv.mcp_config, perm: 0o600)
+          begin
+            Mcp.write_files(inv.cwd, inv.files)
+          rescue Mcp::InjectError => e
+            File.delete(inv.mcp_config.path) if inv.mcp_config && File.exist?(inv.mcp_config.path)
+            raise SpawnError, e.message
+          end
         end
 
         # @return [Integer] the process id
         attr_reader :pid
 
-        def initialize(inv)
+        def initialize(inv, written = nil)
           @prompt_file = inv.prompt_file&.path
+          @mcp_config = inv.mcp_config&.path
+          @written = written
           start(inv)
         rescue SystemCallError => e
-          remove_prompt_file
+          remove_files
           raise SpawnError, "could not start #{inv.program}: #{e.message}"
         end
 
@@ -82,8 +103,11 @@ module Cosmos
           out
         end
 
-        # Kills the process group.
-        def kill = Probe.kill_group(@pid)
+        # Kills the process group, and puts back the files written for it.
+        def kill
+          Probe.kill_group(@pid)
+          remove_files
+        end
 
         # Writes to the open stdin of a +:protocol+ process.
         #
@@ -144,9 +168,31 @@ module Cosmos
           # wait on it for long.
           tail = @stderr_thread.join(2) ? @stderr_thread.value : ''
           Probe.kill_group(@pid)
-          ExitInfo.new(code: status.exitstatus, stderr_tail: tail)
+          ExitInfo.new(code: status.exitstatus, stderr_tail: tail, signal: status.termsig)
         ensure
-          remove_prompt_file
+          remove_files
+        end
+
+        # Ends a process whose stdin is the protocol channel, by the rules
+        # the protocol drivers follow ({Driver}): close stdin, wait +grace+
+        # seconds for it to exit, then send +SIGTERM+ and wait +term_grace+,
+        # then kill it. {ExitInfo#signal} says which step ended it.
+        #
+        # @param grace [Numeric] seconds after closing stdin
+        # @param term_grace [Numeric] seconds after +SIGTERM+
+        # @return [ExitInfo]
+        def shutdown(grace:, term_grace:)
+          close_stdin
+          unless @waiter.join(grace)
+            terminated = begin
+              Process.kill('TERM', @pid)
+              true
+            rescue Errno::ESRCH, Errno::EPERM
+              false
+            end
+            kill unless terminated && @waiter.join(term_grace)
+          end
+          wait
         end
 
         private
@@ -208,10 +254,13 @@ module Cosmos
           Probe.lossy(tail)
         end
 
-        def remove_prompt_file
-          File.delete(@prompt_file) if @prompt_file && File.exist?(@prompt_file)
-        rescue SystemCallError
-          nil
+        def remove_files
+          @written&.restore
+          [@prompt_file, @mcp_config].each do |path|
+            File.delete(path) if path && File.exist?(path)
+          rescue SystemCallError
+            nil
+          end
         end
       end
     end

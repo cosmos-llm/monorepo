@@ -48,16 +48,23 @@ module Cosmos
         # @param detected [Detected]
         # @param turn [Turn]
         # @param prompt_dir [String, nil] where prompt files go, for specs that deliver by file
+        # @param claude_mcp [Symbol] how a Claude Code turn gets its MCP servers
+        #   ({Planner::CLAUDE_MCP_MODES})
         # @param tool_names [ToolNameMap, nil] the built-in map when nil
         # @param emit_raw [Boolean] send frames no other event carries as +raw+
         # @param cancel [#cancelled?, nil] a +Cosmos::Llm::CancelToken+: the
         #   process is killed and the open turn ends as +interrupted+ (an ACP
         #   agent is sent +session/cancel+ first)
         # @param approver [#call, nil] answers an ACP agent's permission
-        #   requests ({Approvals.decide} reads its answer). Without one,
+        #   requests, and a Codex app-server's +requestApproval+s
+        #   ({Approvals.decide} reads its answer). Without one,
         #   +:unattended+ allows ({Acp::UNATTENDED_APPROVER}) and
         #   +:supervised+ denies.
         # @param acp [Acp::AcpSettings] the watchdog and timeouts of an ACP run
+        # @param driver [DriverSettings] the watchdog, timeouts and process
+        #   lifetime of a Codex app-server or pi run
+        # @param input [#call, nil] answers a protocol backend's questions for
+        #   a person (pi's dialogs, {PiRpc}); without one each gets its default
         # @param steer [SteerHandle, nil] takes more user messages while the
         #   turn runs (-1131): the turn keeps the backend's input channel
         #   open, when its spec has one, and the handle refuses with
@@ -68,8 +75,8 @@ module Cosmos
         # @return [RunOutcome]
         # @raise [LaunchError, SpawnError, UnsupportedFormat, ProtocolError] when the turn
         #   cannot start. Once the process runs, failures are events.
-        def run(spec, detected, turn, prompt_dir: nil, **options, &)
-          inv = Planner.plan(spec, detected, steered(turn, options), prompt_dir: prompt_dir)
+        def run(spec, detected, turn, prompt_dir: nil, claude_mcp: :strict_config, **options, &)
+          inv = Planner.plan(spec, detected, steered(turn, options), prompt_dir: prompt_dir, claude_mcp: claude_mcp)
           run_invocation(inv, spec.stream_format, **options, &)
         end
 
@@ -85,12 +92,14 @@ module Cosmos
         #
         # @return [RunOutcome]
         def run_invocation(inv, format, tool_names: nil, emit_raw: false, cancel: nil, events: nil, approver: nil,
-                           acp: Acp::AcpSettings.new, steer: nil, &block)
+                           acp: Acp::AcpSettings.new, steer: nil, driver: DriverSettings.new, input: nil, &block)
           sink = block || (events ? ->(e) { events << e } : ->(_) {})
-          if format.to_sym == :acp_json_rpc
-            return Acp::Session.run(inv, sink: sink, tool_names: tool_names || ToolNameMap.builtin,
-                                         emit_raw: emit_raw, cancel: cancel, approver: approver, acp: acp,
-                                         steer: steer)
+          names = tool_names || ToolNameMap.builtin
+          common = { sink: sink, tool_names: names, emit_raw: emit_raw, cancel: cancel, steer: steer }
+          case format.to_sym
+          when :acp_json_rpc then return Acp::Session.run(inv, **common, approver: approver, acp: acp)
+          when :codex_app_server then return CodexApp::Session.run(inv, **common, approver: approver, driver: driver)
+          when :pi_rpc then return PiRpc::Session.run(inv, **common, input: input, driver: driver)
           end
           raise UnsupportedFormat, format.to_sym unless Normalize::FORMATS.include?(format.to_sym)
 
