@@ -186,11 +186,13 @@ module Cosmos
         end
 
         # Puts a subagent's question to the parent's person, with the
-        # subagent's chat in the detail.
+        # subagent's chat in the detail. The key is the subagent's own
+        # (its call id for an approval), so the parent's answer cache
+        # answers only what the subagent would take as the same question.
         def ask_parent(agent, question)
           detail = { 'subagent' => @name, 'question' => question.to_h, 'chat' => agent.to_h }
           prompt = "#{@name}: #{question.prompt}"
-          key = "subagent:#{@name}:#{question.key || question.kind}"
+          key = "subagent:#{@name}:#{question.approval? ? question.id : question.cache_key}"
           return HumanInput.ask(prompt, choices: APPROVAL_WORDS, key: key, detail: detail) if question.approval?
 
           ask_like(question.kind, prompt, question.schema, key: key, detail: detail)

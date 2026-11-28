@@ -5,6 +5,7 @@ require 'cosmos/llm/approval'
 require 'cosmos/llm/human_input'
 require 'cosmos/llm/chat_input/open_turn'
 require 'cosmos/llm/chat_input/running'
+require 'cosmos/llm/chat_input/answers'
 
 module Cosmos
   module Llm
@@ -22,6 +23,15 @@ module Cosmos
     # - for a **task**, when the tool returned a {ToolTask}. Each
     #   {Chat#complete} hands it to the tool's +resume+ once, until that
     #   returns a result.
+    #
+    # A question is settled without the person when it can be
+    # ({#with_human_input}): from an earlier answer to the same question
+    # (its +key+ and schema digest) in its +scope+, found in the transcript
+    # or a shared answer cache; with its default when nobody can be asked;
+    # or by its +on_timeout+ once +timeout_ms+ has passed since it was
+    # asked. Timeouts are checked by the chat's clock whenever it looks at
+    # the open calls, so a host calls {Chat#complete} again after
+    # {#input_deadline_ms}.
     #
     # Calls that need nothing run; the chat then stops, {#waiting?} is true
     # and {#pending_questions} lists what it waits on. {#approve},
@@ -52,6 +62,7 @@ module Cosmos
     #   chat.complete                        # runs the call, then asks the model
     module ChatInput
       include Running
+      include Answers
 
       # A tool result answering +call+, with +turn_end+ in its +meta+ when
       # given.
@@ -119,14 +130,17 @@ module Cosmos
       # The questions the chat waits on, in call order: an approval
       # ({HumanInputRequest.from_approval}, kind +:approval+, id = the call
       # id) for each call that needs one, and the unanswered question of
-      # each call that asked.
+      # each call that asked, unless something settles it now (the answer
+      # cache, its timeout).
       #
       # @return [Array<HumanInputRequest>]
       def pending_questions
         gate = input_gate
+        resolver = input_resolver
         each_open_call.filter_map do |call, state|
-          CallState.unanswered(state) ||
-            (HumanInputRequest.from_approval(gate.request(call)) unless gate.decision(call, state))
+          next waiting_question(state, resolver) if CallState.unanswered(state)
+
+          HumanInputRequest.from_approval(gate.request(call)) unless gate.decision(call, state)
         end
       end
 
@@ -141,7 +155,7 @@ module Cosmos
       def pending_tasks
         each_open_call.each_with_object({}) do |(call, state), tasks|
           task = CallState.task(state)
-          tasks[call.id] = task if task && !CallState.unanswered(state)
+          tasks[call.id] = task if task && !waiting_question(state)
         end
       end
 
@@ -170,7 +184,8 @@ module Cosmos
       end
 
       # Answers a pending question. The value is checked against the
-      # question's schema. An approval question takes +"allow"+,
+      # question's schema, and kept in the shared answer cache when there is
+      # one ({#with_human_input}). An approval question takes +"allow"+,
       # +"allow_always"+, +"deny"+ or +"abort"+.
       #
       # @param id [String, HumanInputRequest]
@@ -251,19 +266,6 @@ module Cosmos
         when 'deny', 'abort' then decide(call_id, Decision.new(type: word))
         else raise ArgumentError, "an approval takes allow, allow_always, deny or abort, not #{word.inspect}"
         end
-      end
-
-      # Records an answer (a value, checked) or a {UserAnswer} for a question.
-      def record_answer(id, answer)
-        question = pending_questions.find { |q| q.id == id && !q.approval? }
-        raise ArgumentError, "the chat is not waiting on question #{id.inspect}" unless question
-
-        answer = answered(question, answer)
-        update_call_state(question.call_id) { |state| (state['answers'] ||= {})[id] ||= answer.to_h }
-      end
-
-      def answered(question, value)
-        value.is_a?(UserAnswer) ? value : UserAnswer.answered(HumanInput.check_answer(question, value))
       end
 
       def update_call_state(call_id, &)

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- Changed: `MCP::Untrusted` is now the tool gem's `Tool::Untrusted`, the one renderer for
+  all external text (`lib/TODO/-1138`); MCP results render exactly as before.
+
 - Added the gem (1074, stages 1 and part of 2): an MCP client whose server tools are
   `Cosmos::Llm::Tool::Definition`s.
   - `MCP.connect(command:|url:, ...)` connects at once. `Server.new(...)` and server

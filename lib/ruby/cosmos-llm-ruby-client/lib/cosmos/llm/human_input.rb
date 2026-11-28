@@ -6,6 +6,9 @@ require 'cosmos/llm/errors'
 require 'cosmos/llm/approval'
 require 'cosmos/llm/tool_task'
 require 'cosmos/llm/human_input/answer_check'
+require 'cosmos/llm/human_input/response'
+require 'cosmos/llm/human_input/answer_cache'
+require 'cosmos/llm/human_input/questionnaire'
 
 module Cosmos
   module Llm
@@ -24,9 +27,8 @@ module Cosmos
     # {ApprovalRequest}).
     #
     # +call_id+ is a Ruby addition: the tool call that waits on the answer.
-    # It is written only when set. A {Chat} does not act on +scope+ or the
-    # timeout yet; they are carried for the frontend and for the Rust
-    # answer cache.
+    # It is written only when set. A {Chat} acts on +scope+ (its answer
+    # cache) and on the timeout ({ChatInput#with_human_input}).
     #
     # @example
     #   q = Cosmos::Llm::HumanInputRequest.choice('c1/1', 'Window or aisle?', %w[window aisle])
@@ -111,7 +113,28 @@ module Cosmos
       # changed schema is a different question.
       #
       # @return [String] 64 hex characters
-      def schema_digest = Digest::SHA256.hexdigest(HumanInput.canonical_json(schema))
+      def schema_digest = HumanInput.digest(schema)
+
+      # When nobody answers within +timeout_ms+ of +asked_at_ms+: the time
+      # +on_timeout+ applies, or nil without a timeout.
+      #
+      # @param asked_at_ms [Integer] Unix milliseconds
+      # @return [Integer, nil]
+      def deadline_ms(asked_at_ms) = timeout_ms && asked_at_ms && (asked_at_ms + timeout_ms)
+
+      # What +on_timeout+ makes of this request once its time is up: a
+      # {HumanInputResponse} (+:timeout+) with the default, or with nothing
+      # for +:skip+; an {InputError} (+:timed_out+) for +:abort+, or for
+      # +:default+ with no default. As the Rust gate settles a timeout.
+      #
+      # @return [HumanInputResponse, InputError]
+      def timed_out
+        use_default = on_timeout == :default && !default.nil?
+        return HumanInputResponse.new(values: default, responded_by: :timeout) if use_default
+        return HumanInputResponse.skipped if on_timeout == :skip
+
+        InputError.new(type: :timed_out, after_ms: timeout_ms.to_i)
+      end
 
       # Whether +other+ asks the same thing: kind, key, prompt and schema.
       #
@@ -199,9 +222,16 @@ module Cosmos
       #   asked so far, the unanswered one last
       attr_reader :requests
 
+      # @return [Hash{String=>HumanInputResponse, InputError}] questions of
+      #   this run settled without the person (from the answer cache, say),
+      #   by id, for the chat to record
+      attr_reader :resolved
+
       # @param requests [Array<HumanInputRequest>]
-      def initialize(requests)
+      # @param resolved [Hash{String=>HumanInputResponse, InputError}]
+      def initialize(requests, resolved: {})
         @requests = requests.freeze
+        @resolved = resolved.dup.freeze
         super("tool needs input from the user: #{requests.last&.prompt}")
       end
 
@@ -217,63 +247,32 @@ module Cosmos
     # (+<call id>/1+, +<call id>/2+, ...); on the next run each +ask+ gets
     # the answer recorded for its number, as long as it asks the same
     # question. One that asks something else pauses the call again.
+    #
+    # A new question may be settled without pausing (in a {Chat}, see
+    # {ChatInput#with_human_input}): from the answer cache when the same
+    # question (+key+ and schema) was answered before in its +scope+, or with
+    # its +default+ when nobody can be asked.
     module HumanInput
-      # The questions and answers of the call a tool is running for, and
-      # how many questions this run has asked so far.
-      #
-      # @api private
-      class Asking
-        # @return [String, nil]
-        attr_reader :call_id
-
-        # @return [Array<HumanInputRequest>] what earlier runs of the call asked
-        attr_reader :questions
-
-        def initialize(call_id, questions, answers)
-          @call_id = call_id
-          @questions = questions
-          @answers = answers
-          @asked = 0
-        end
-
-        # The next question: a choice, a confirmation, or a form (free
-        # text unless +schema+ says otherwise).
-        def request(prompt, choices:, schema:, confirm:, **options)
-          id = "#{call_id || 'ask'}/#{@asked + 1}"
-          options = { call_id: call_id, **options }
-          return HumanInputRequest.choice(id, prompt, choices, **options) if choices
-          return HumanInputRequest.confirmation(id, prompt, **options) if confirm
-
-          HumanInputRequest.form(id, prompt, schema || { 'type' => 'string' }, **options)
-        end
-
-        # The answer recorded for +request+, asked as the next question,
-        # or raises {InputRequiredError} with every question so far.
-        def answer_for(request)
-          index = @asked
-          @asked += 1
-          recorded = @questions[index]
-          answer = recorded&.same_question?(request) ? @answers[recorded.id] : nil
-          return answer if answer
-
-          raise InputRequiredError, [*@questions.first(index), request]
-        end
-      end
-
       KEY = :cosmos_llm_human_input
       private_constant :KEY
 
       class << self
         # Runs the block as call +call_id+, with the questions it asked
-        # before and the answers recorded for them.
+        # before and what settled them.
         #
         # @param call_id [String]
         # @param questions [Array<HumanInputRequest>]
-        # @param answers [Hash{String=>UserAnswer}] by question id
+        # @param answers [Hash{String=>UserAnswer, HumanInputResponse, InputError}]
+        #   what settled each question, by id: the person's {UserAnswer}, a
+        #   {HumanInputResponse} when it was settled without them (cache,
+        #   default, timeout), or an {InputError} when it got no usable
+        #   answer (a timeout under +:abort+)
+        # @param resolver [Resolver, nil] settles new questions and applies a
+        #   default timeout; nil asks every new question
         # @return [Object] the block's value
-        def asking(call_id, questions: [], answers: {})
+        def asking(call_id, questions: [], answers: {}, resolver: nil)
           previous = Thread.current[KEY]
-          Thread.current[KEY] = Asking.new(call_id.to_s, questions, answers)
+          Thread.current[KEY] = Asking.new(call_id.to_s, questions, answers, resolver: resolver)
           yield
         ensure
           Thread.current[KEY] = previous
@@ -290,8 +289,9 @@ module Cosmos
         # Asks a person. Returns the recorded answer when there is one:
         # the String for free text or a choice, a boolean for a
         # confirmation, a Hash (symbol keys) for a form, and nil when they
-        # declined. Otherwise raises {InputRequiredError}, which a {Chat}
-        # turns into a pause; outside one it reaches the caller.
+        # declined (or the question was skipped on timeout). Otherwise raises
+        # {InputRequiredError}, which a {Chat} turns into a pause; outside one
+        # it reaches the caller.
         #
         # @param prompt [String]
         # @param choices [Array, nil] the answer is one of these
@@ -300,17 +300,51 @@ module Cosmos
         # @param options [Hash] +key:+, +scope:+, +timeout_ms:+, +on_timeout:+, +default:+, +detail:+
         # @return [Object, nil]
         # @raise [InputRequiredError]
+        # @raise [HumanInputError] when the question timed out under
+        #   +on_timeout: :abort+, or nobody can be asked and it has no default
         def ask(prompt, choices: nil, schema: nil, confirm: false, **options)
-          kinds = [choices, schema, confirm || nil].compact.size
-          raise ArgumentError, 'ask takes one of choices:, schema: or confirm: true' if kinds > 1
+          kind, found, request = settle(prompt, choices, schema, confirm, options)
+          return found.value if kind == :response || found.answered?
 
-          context = Thread.current[KEY] || Asking.new(nil, [], {})
-          request = context.request(prompt, choices: choices, schema: schema, confirm: confirm, **options)
-          context.answer_for(request).value
+          found.type == :unavailable ? unavailable(request).value : nil
         end
 
-        # Checks +value+ against a question's schema: +type+, +enum+ and an
-        # object's +required+ fields. Other keywords pass.
+        # {.ask}, returning the {HumanInputResponse}: who answered
+        # (+responded_by+) as well as what. A decline raises, as in Rust.
+        #
+        # @return [HumanInputResponse]
+        # @raise [InputRequiredError]
+        # @raise [HumanInputError] for a decline too (+error.type+ +:declined+)
+        def respond(prompt, choices: nil, schema: nil, confirm: false, **options)
+          kind, found, request = settle(prompt, choices, schema, confirm, options)
+          return found if kind == :response
+          return HumanInputResponse.new(values: found.values, responded_by: :user) if found.answered?
+          return unavailable(request) if found.type == :unavailable
+
+          raise HumanInputError.new(InputError.new(type: :declined, reason: found.reason), request_id: request.id)
+        end
+
+        # Asks the open questions of +questionnaire+ one at a time (each
+        # pauses a {Chat} until answered), and returns every answer: +known+
+        # plus the new ones. A question declined is left out. Each question
+        # is a form keyed +<key_prefix><question id>+, so the answer cache
+        # can answer it.
+        #
+        # @param questionnaire [Questionnaire]
+        # @param known [Hash] answers already in hand, by question id
+        # @param key_prefix [String]
+        # @param options [Hash] +scope:+, +timeout_ms:+, ...
+        # @return [Hash{String=>Object}]
+        def collect(questionnaire, known = {}, key_prefix: '', **options)
+          answers = stringify(known)
+          questionnaire.remaining(answers).remaining.each do |q|
+            found = respond_or_nil(q.prompt, schema: q.schema || {}, key: "#{key_prefix}#{q.id}", **options)
+            answers[q.id] = found.values unless found.nil? || found.values.nil?
+          end
+          answers
+        end
+
+        # Checks +value+ against a question's schema ({AnswerCheck}).
         #
         # @param request [HumanInputRequest]
         # @param value [Object]
@@ -323,6 +357,13 @@ module Cosmos
 
           value
         end
+
+        # Checks +value+ against +schema+, as the Rust +validate_answer+.
+        #
+        # @param schema [Object]
+        # @param value [Object]
+        # @return [String, nil] what is wrong, or nil
+        def validate_answer(schema, value) = AnswerCheck.problem(schema, JSON.parse(JSON.generate(value)))
 
         # Sorted-key JSON, the input of {HumanInputRequest#schema_digest}.
         #
@@ -337,7 +378,50 @@ module Cosmos
           else JSON.generate(value)
           end
         end
+
+        # The Rust +schema_digest+ of any JSON value: SHA-256 of
+        # {.canonical_json}, as hex.
+        #
+        # @param value [Object]
+        # @return [String]
+        def digest(value) = Digest::SHA256.hexdigest(canonical_json(value))
+
+        # Milliseconds since the Unix epoch, the time unit of drafts and
+        # timeouts.
+        #
+        # @return [Integer]
+        def now_ms = (Time.now.to_r * 1000).to_i
+
+        # @api private
+        def stringify(hash) = JSON.parse(JSON.generate(hash || {}))
+
+        private
+
+        def settle(prompt, choices, schema, confirm, options)
+          kinds = [choices, schema, confirm || nil].compact.size
+          raise ArgumentError, 'ask takes one of choices:, schema: or confirm: true' if kinds > 1
+
+          context = Thread.current[KEY] || Asking.new(nil, [], {})
+          request = context.request(prompt, choices: choices, schema: schema, confirm: confirm, **options)
+          [*context.resolve(request), request]
+        end
+
+        def respond_or_nil(prompt, **)
+          respond(prompt, **)
+        rescue HumanInputError => e
+          raise unless e.error.type == :declined
+
+          nil
+        end
+
+        def unavailable(request)
+          return HumanInputResponse.new(values: request.default, responded_by: :default) unless request.default.nil?
+
+          raise HumanInputError.new(InputError.new(type: :unavailable), request_id: request.id)
+        end
       end
     end
   end
 end
+
+require 'cosmos/llm/human_input/asking'

@@ -62,6 +62,45 @@
 - Changed: `Loop.run` and `Loop.start` take their run options as keywords checked against
   `Loop::START_OPTIONS`; an unknown one still raises `ArgumentError` (`unknown keyword:`).
 
+- Added: untrusted external content (`lib/TODO/-1138`, the Ruby half of the Rust
+  `untrusted` and `search` modules). `Tool::UntrustedContent` (`{type: "untrusted_content",
+  source, body}`) marks text from outside the process, and `Outcome.from` renders a result
+  that holds envelopes with `Tool::Untrusted.render_tool_value`: a warning line, the result
+  as sorted compact JSON with each envelope replaced by `[untrusted-content ref=N]`, then one
+  block per envelope delimited by a key minted per result, with leaked keys removed, the
+  source kept to one safe line and role headings escaped, byte for byte as Rust renders it.
+  `display` keeps the raw result. `Tool::Citation` with `quote_found_in?`. `Tool::Search`
+  holds the web search IRs (`Request`, `Source`, `Summary`, `Results` with
+  `with_fallback_summary` and `to_tool_output`, the typed `Error` raised as `Search::Failed`,
+  `Config`) and a network-free `Search::FakeProvider`. Round-trips the Rust
+  `untrusted_content`, `citation`, `search_request`, `search_results`, `search_error` and
+  `web_search_config` goldens.
+- Changed: a tool result (a Hash or an Array) that holds `UntrustedContent` envelopes reaches
+  the model as keyed untrusted blocks rather than as plain JSON.
+
+- Added: replayable tool calls (`lib/TODO/-1136`, the Ruby half of the Rust `replay` module).
+  `Replay::ReplayableCall` stores a read-only call (tool, args, effect, `OutputMapping`) as
+  inert data; `ReplayableCall.record` builds one from a real result and refuses a call that
+  was not read-only or failed. `Replay.refresh(calls, tools, per_call_ms:, total_ms:,
+  max_concurrent:, allow_billable:)` runs them again with no model (30 s per call, 120 s in
+  all, four at once by default) and returns one `Replay::Result` per call: `refreshed` (the
+  mapped data and the paths the result lacked), `refused` (unknown tool, no longer read-only,
+  billable without `allow_billable`, a mapping that does not fit), `timed_out` (`per_call` or
+  `total`) or `failed`. One call timing out leaves the others refreshed. Mappings copy JSON
+  Pointers and apply one of the fixed transforms (`identity`, `compact_table`,
+  `metric_summary`, as the Rust functions). Round-trips the Rust `replayable_call` and
+  `replay_result` goldens.
+
+- Added: `Tool.ask_user_tool` (`ASK_USER_TOOL`, `lib/TODO/-1134`), the Rust `ask_user` tool:
+  the model asks one question (`prompt`, `kind`, `options`, `schema`, `key`, `scope`), the call
+  pauses in a `Chat` until it is answered or settled from the answer cache, and the result is
+  the `HumanInputResponse`; a decline or a timeout is an error result naming why. Read-only.
+  `Tool::HumanInputResponse`, `InputError`, `HumanInputError`, `Questionnaire`, `Question`,
+  `Confirmations` and `MemoryAnswerCache` name the client's classes.
+- Changed: a subagent's question is put to the parent keyed by the subagent's own key (its
+  call id for an approval), not by its kind, so the parent's answer cache never answers one
+  subagent question with another's answer.
+
 - Added: `Loop.run` and `Loop.start` record a `RunTimeline` (1124) from the run's own events
   (`timeline:` takes a `RunTimeline::Recorder`, to inject a clock). It is sealed when the run
   is done, or when `Loop.run` raises, and comes back as `result[:timeline]` and

@@ -233,7 +233,7 @@ module Cosmos
 
         gate = input_gate
         each_open_call.any? do |call, state|
-          gate.decision(call, state) && !ChatInput::CallState.unanswered(state) && !ChatInput::CallState.task(state)
+          gate.decision(call, state) && !waiting_question(state) && !ChatInput::CallState.task(state)
         end
       end
 
