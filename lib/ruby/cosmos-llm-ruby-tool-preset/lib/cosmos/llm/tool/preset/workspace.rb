@@ -4,6 +4,7 @@ require 'digest'
 require 'json'
 require 'cosmos/llm/virtual_filesystem'
 require_relative 'file_tracker'
+require_relative 'workspace_writes'
 
 module Cosmos
   module Llm
@@ -40,6 +41,8 @@ module Cosmos
         #   tools = [Preset.read(ws), Preset.edit(ws), Preset.grep(ws)]
         #   ws.filesystem # the tree after the model's edits
         class Workspace
+          include WorkspaceWrites
+
           # Results longer than this many characters of JSON are spilled.
           DEFAULT_INLINE_LIMIT = 10_000
           # How much of a spilled result the model sees.
@@ -98,6 +101,7 @@ module Cosmos
             @page_chars = page_chars
             @spill_dir = VirtualFilesystem::Store.normalize_path(spill_dir)
             @spill_store = spill_store || default_spill_store
+            @write_log = WorkspaceWrites::Log.new
           end
 
           # The current tree, for a store that keeps one in memory.
@@ -161,14 +165,15 @@ module Cosmos
             end
           end
 
-          # Writes files to the store, all or nothing, and records the new
-          # content as seen.
+          # Writes files to the store, all or nothing, records the new
+          # content as seen, and logs the paths as written ({#run_writes}).
           #
           # @param changes [Hash{String => String}] path => content
           # @return [void]
           def write_all(changes)
             store.write_all(changes)
             changes.each { |path, content| record_read(path, content) }
+            note_writes(changes.keys)
           end
 
           # +result+, or a short stand-in when its JSON is over

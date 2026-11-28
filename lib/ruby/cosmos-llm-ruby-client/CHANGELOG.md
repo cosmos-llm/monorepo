@@ -1,5 +1,30 @@
 ## [Unreleased]
 
+- Added `CancelToken.new(poll:)` (1121): a callable asked at every check of the token or a
+  child of it; when it returns a reason the token cancels itself (and its children) with it.
+  `Tool::Loop`'s deadlines are such a token, so every place that already checks the cancel
+  token (the transport at each stream event and before each attempt, the chat, the tool
+  pool, `CancelToken.pause`) honours a run deadline. `wait` returns at once on a due token.
+- Changed: a scripted reply's `interval` waits through `Transport.sleeper` when one is set, so
+  a test can pace a scripted stream on a fake clock without sleeping.
+
+- `Failure::CATEGORIES` gained `output_contract` (1120): a run that finished without
+  delivering the file it declared, as in the Rust `FailureCategory`.
+
+- Added `Cosmos::Llm::Integrity` (1119, the Ruby half of the Rust `integrity` module):
+  output-integrity filters for a stream of model text, all built on one `HoldbackScanner`
+  (hold any tail that could still become a match, cap the hold, release it as prose on
+  `flush`), so the output is the same at every chunk boundary. `RoleSpoofGuard` drops a
+  line starting `## user`, `## assistant` or `## system` and everything after it
+  (case-sensitive, a non-letter must follow the role word, never across lines, at most 64
+  characters held). `MarkerProtocol` renders a prompt section with a per-run nonce, and its
+  `MarkerExtractor` strips `<name key="…"/>` markers, reporting each as a `Marker` that is
+  `authenticated` only when the key matches, with `fenced` set inside a code block and
+  `offset` in bytes of visible text. `StreamFilter` applies them to `StreamChunk`s (`push`,
+  `finish`, `wrap`). `StreamChunk` gained `warning` (a `StreamWarning`) and `markers`;
+  `MarkerProtocol` and the filtered chunk round-trip the Rust goldens. `Failure::CATEGORIES`
+  gained `output_rejected`.
+
 - Added `Cosmos::Llm::RunTimeline` (1124), the Rust `RunTimeline` IR: lifecycle marks
   (`model_call_start`, `first_model_event`, `first_token`, `first_visible_output`,
   `first_tool_call`, `first_tool_start`, `first_tool_result`, `finalize_start`, `run_end`) and

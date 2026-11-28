@@ -491,7 +491,7 @@ module Cosmos
             rescue StandardError => e
               decision = decide_after(e, attempt, run, log)
               run.retry_decided(attempt, decision)
-              raise e if decision.stop? || !wait(decision.delay, run.cancel)
+              raise e if decision.stop? || !wait(decision.delay, run.token)
 
               decision.retry? ? run.rewind(mark) : run.resume(decision.message)
             end
@@ -522,7 +522,8 @@ module Cosmos
         private
 
         def decide_after(error, attempt, run, log)
-          return RetryDecision.stop(:cancel_requested) if run.cancel&.cancelled?
+          # A cancel, or a run deadline that passed, is not retried.
+          return RetryDecision.stop(:cancel_requested) if run.token&.cancelled?
 
           failure = Tool.classify_run(log, error)
           effects = SideEffects.from_events_with(log) { |name, input| run.call_traits(name, input) }

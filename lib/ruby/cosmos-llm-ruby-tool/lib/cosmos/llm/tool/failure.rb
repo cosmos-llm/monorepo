@@ -27,8 +27,13 @@ module Cosmos
       #    ({Cosmos::Llm::Failure}); the verdict then says +text_pattern+ and
       #    names the rule.
       # 2. **The final attempt's last +error+ event**, when there is no error.
-      # 3. **Lifecycle signals**: how the final turn ended, or that it did not.
-      # 4. **Nothing**: +unknown+, code +agent.terminated_unknown+.
+      # 3. **A failed output contract**: the final attempt's +run_verdict+
+      #    says the declared output is missing, untouched, unreadable or the
+      #    wrong type ({DeliverableCheck#failed?}). Category
+      #    +output_contract+, code +contract.<status>+, domain
+      #    +client_product+, not retryable.
+      # 4. **Lifecycle signals**: how the final turn ended, or that it did not.
+      # 5. **Nothing**: +unknown+, code +agent.terminated_unknown+.
       #
       # ## Attempts and stage
       #
@@ -79,7 +84,13 @@ module Cosmos
           configuration: %i[misconfiguration client_environment user fix_configuration] + [false],
           cancelled: %i[cancelled client_product nobody none] + [false],
           aborted: %i[user_abort policy_admission nobody none] + [false],
-          limit_reached: %i[limit_reached client_product user raise_limit] + [false]
+          limit_reached: %i[limit_reached client_product user raise_limit] + [false],
+          # The model broke the transcript's framing; a retry would show
+          # the same text again.
+          output_rejected: %i[protocol_error cross_boundary provider rephrase] + [false],
+          # The model said it was done and the file is not there: the
+          # request (prompt, tools, contract) needs fixing, not a retry.
+          output_contract: %i[deliverable_missing client_product integrator fix_request] + [false]
         }.freeze
 
         # The fallback profile.
@@ -97,7 +108,9 @@ module Cosmos
           'aborted' => [:aborted, 'an approval aborted the run'],
           'steps' => [:limit_reached, 'the run hit its step cap'],
           'budget' => [:limit_reached, 'the run hit its budget'],
-          'loop_detected' => [:limit_reached, 'the loop guard halted a run that was not making progress']
+          'loop_detected' => [:limit_reached, 'the loop guard halted a run that was not making progress'],
+          'output_rejected' => [:output_rejected, 'the model wrote a line that would read as another turn'],
+          'timed_out' => [:limit_reached, 'the run hit its deadline']
         }.freeze
 
         # +"{logic}.{table}"+: changes whenever this module's rules or the
@@ -196,7 +209,8 @@ module Cosmos
 
         # What the final attempt's events say, independent of the error.
         # @api private
-        Shape = Struct.new(:stage, :turn, :turn_stop, :final_turn_output, :last_error, :last_tool_failed)
+        Shape = Struct.new(:stage, :turn, :turn_stop, :final_turn_output, :last_error, :last_tool_failed,
+                           :deliverable)
 
         # Classifies a failed run from its events and the error it raised.
         #
@@ -210,6 +224,7 @@ module Cosmos
           evidence = { attempt: attempt, attempt_start: start, turn: shape.turn, turn_stop: shape.turn_stop }
           finding = if error then from_error(error, evidence)
                     elsif shape.last_error then from_error_event(*shape.last_error, evidence)
+                    elsif shape.deliverable&.failed? then contract_finding(shape.deliverable)
                     else lifecycle(shape)
                     end
           verdict(finding, shape, FailureEvidence.new(**evidence))
@@ -254,6 +269,13 @@ module Cosmos
         def self.pattern_finding(category, rule, detail, source, evidence)
           evidence.merge!(text_source: source, pattern_rule: rule)
           Finding.new(category, "pattern.#{rule}", detail, :text_pattern, nil)
+        end
+
+        # A failed output contract.
+        # @api private
+        def self.contract_finding(check)
+          detail = check.detail || "the run did not deliver #{check.path}"
+          Finding.new(:output_contract, "contract.#{check.status}", detail, :lifecycle_signal, false)
         end
 
         # The verdict when there is no error and no error event.
@@ -313,7 +335,8 @@ module Cosmos
           turn = first && type_of(first) == 'turn_started' ? field(first, :turn) : nil
           stop = tail.reverse.find { |e| type_of(e) == 'turn_finished' }
           stop &&= field(field(stop, :stop) || {}, :type)&.to_sym
-          Shape.new(stage(scan, output), turn, stop, output, scan[:last_error], scan[:last_tool_failed])
+          Shape.new(stage(scan, output), turn, stop, output, scan[:last_error], scan[:last_tool_failed],
+                    scan[:deliverable])
         end
 
         # @api private
@@ -323,6 +346,13 @@ module Cosmos
           elsif !output then :first_token_wait
           else :mid_stream
           end
+        end
+
+        # The +run_verdict+ event's {DeliverableCheck}, or nil.
+        # @api private
+        def self.deliverable(event)
+          check = field(field(event, :verdict) || {}, :deliverable)
+          check && DeliverableCheck.from_h(check)
         end
 
         # Outstanding calls, the last tool result and the last error event.
@@ -337,6 +367,7 @@ module Cosmos
               s[:last_was_tool_result] = true
               s[:last_tool_failed] = field(field(event, :result) || {}, :is_error) ? true : false
             when 'error' then s[:last_error] = [field(event, :message).to_s, field(event, :retryable)]
+            when 'run_verdict' then s[:deliverable] = deliverable(event)
             when *MODEL_OUTPUT then s[:last_was_tool_result] = false
             end
           end

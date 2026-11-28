@@ -155,8 +155,16 @@ module Cosmos
               store.write_all(writes) unless writes.empty?
               deletes.each { |path| store.delete(path) }
             end
-            deletes.each { |path| workspace.tracker.forget(path) }
+            settle(workspace, writes.keys, deletes)
             writes.keys + deletes
+          end
+
+          # Deleted files lose their stamp; written ones go in the
+          # workspace's write log (+Workspace#run_writes+).
+          # @api private
+          def settle(workspace, written, deletes)
+            deletes.each { |path| workspace.tracker.forget(path) }
+            workspace.note_writes(written)
           end
 
           # @api private

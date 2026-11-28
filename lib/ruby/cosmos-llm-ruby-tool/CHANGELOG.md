@@ -1,5 +1,67 @@
 ## [Unreleased]
 
+- Added: run deadlines and the best result so far (`lib/TODO/-1121`, the Ruby half of the
+  Rust `deadline` module). `Deadlines { total_ms, per_step_ms, idle_ms }` is data (it
+  round-trips the Rust golden). `Loop.run(deadlines:)` runs every chat verb and tool call
+  under a `CancelToken` that cancels itself when a limit passes (`DeadlineClock#token`):
+  `per_step` is re-armed at each model turn and `idle` is reset by every streamed chunk, so
+  a slow, steady stream never trips it while one that stalls does. A deadline stops the run
+  as a cancel does: the streamed text is kept as the best result so far, calls left without a
+  result answer `Loop::TIMED_OUT`, a `deadline_reached` event (`on_event`
+  `:deadline_reached`, a `DeadlineHit`) and a `[Run stopped: …]` user note follow, and the
+  run returns `:timed_out` with `result[:deadline]`. The verdict is
+  `no_signal { stop: timed_out }`, `classify_run` reads it as `limit_reached` (code
+  `stop.timed_out`), and `run_retry:` does not retry it (its waits and its cancel check use
+  the deadline token too). On the real clock a `DeadlineWatch` thread wakes token waits on
+  time; `clock:` injects a fake clock (no thread), so tests never sleep. A socket read that
+  delivers nothing is not interrupted: the transport's read timeout bounds that.
+- Added: `Rounds.run(max_rounds:, deadlines:, cancel:, clock:) { |n, best| RoundResult }`
+  races a round-by-round candidate producer against the same limits and a cancel token, and
+  returns `RoundsOutcome { status, best, rounds, deadline }` (`completed`, `timed_out` or
+  `interrupted`) instead of raising; a round cut short does not count. `BestSoFar` keeps the
+  highest-scoring `Candidate`, the earlier on a tie. Not yet wired into predict's `BestOfN`,
+  `Refine` or `Critique` (as in Rust).
+- Changed: after a cancel mid-stream, `result[:text]` is the text the stream showed (what the
+  chat keeps), as in Rust, rather than the previous turn's.
+
+- Added: completion verdicts and output contracts (`lib/TODO/-1120`, the Ruby half of the
+  Rust `completion` and `contract` modules). `Completion.assess(CompletionEvidence)` is pure:
+  `truncated` when the final reply stopped for length however complete the text looks,
+  `no_signal` when the run stopped for another reason or an expected done marker is missing,
+  `unfinished` with open todos, `done_authenticated` for an authenticated done marker outside
+  a code fence and followed by text, `asked_user` when the last line of prose is a question,
+  else `done`. `CompletionEvidence.from_events` reads the final turn. `OutputContract { path,
+  media_type, must_be_written_this_run }#check(succeeded, fs, RunWrites)` returns a
+  `DeliverableCheck` (`valid`, `not_succeeded`, `no_artifact`, `entry_missing`,
+  `entry_not_touched`, `entry_unreadable`, `type_mismatch`, `invalid_path` for an absolute or
+  `..` path) against a Hash, a directory or anything with `find` (`ContractFs`).
+  `RunWrites.from_events` takes the writing calls' traits from a block. `Completion`,
+  `CompletionEvidence`, `RunVerdict`, `OutputContract` and `DeliverableCheck` round-trip the
+  Rust goldens.
+- Added: `Loop.run(done_marker:)` puts a `MarkerProtocol`'s section in the system prompt and
+  strips its markers from every reply into `marker` events (`on_event` `:marker`);
+  `output_contract:` with `output_fs:` checks a contract against the paths the run's
+  successful writing calls named. Every run ends with a `run_verdict` event (`on_event`
+  `:run_verdict`, a `RunVerdict`) after its last `turn_finished` and before the closing `timeline` event (as in Rust), and its result has
+  `finish_reason:` and `verdict:`. **Behaviour change:** `events:` sinks and `on_event`
+  callbacks get that extra event at the end of every run. `Tool.classify_run` reads a failed
+  contract as the new `output_contract` category (code `contract.<status>`,
+  `client_product`, not retryable).
+
+- Added: the role guard (`lib/TODO/-1119`). Every reply of a `Loop` run goes through
+  `Cosmos::Llm::Integrity::RoleSpoofGuard`, streamed or not: a fabricated `## user` /
+  `## assistant` / `## system` line and the text after it reach neither the history nor
+  `on_event`, and a `stream_warning` event (and an `on_event` `:stream_warning` with the
+  `StreamWarning`) reports it. `role_guard:` picks `:abort`, `:warn` or `:off`.
+  **Behaviour change:** the default is `:abort`, as in Rust: the run ends with
+  `:output_rejected` (`turn_finished` with stop `output_rejected`), the text before the line
+  is kept as the last assistant message, and that reply's tool calls are not run.
+  `Tool.classify_run` reads the stop as the new `output_rejected` category, not retryable.
+  A streamed reply is still read to its end (Ruby cannot stop the stream without treating
+  it as a cancel), but nothing after the line is shown.
+- Changed: `Loop.run` and `Loop.start` take their run options as keywords checked against
+  `Loop::START_OPTIONS`; an unknown one still raises `ArgumentError` (`unknown keyword:`).
+
 - Added: `Loop.run` and `Loop.start` record a `RunTimeline` (1124) from the run's own events
   (`timeline:` takes a `RunTimeline::Recorder`, to inject a clock). It is sealed when the run
   is done, or when `Loop.run` raises, and comes back as `result[:timeline]` and

@@ -48,7 +48,8 @@ module Cosmos
       CATEGORIES = %i[
         context_length model_not_found content_filtered invalid_request authentication insufficient_quota
         rate_limit server empty_output timeout network tool_error resource_not_found invalid_response
-        streaming configuration cancelled aborted limit_reached api unknown
+        streaming configuration cancelled aborted limit_reached output_rejected output_contract api
+        unknown
       ].freeze
 
       # Error class name → the Rust +CosmosError+ variant name it stands for.

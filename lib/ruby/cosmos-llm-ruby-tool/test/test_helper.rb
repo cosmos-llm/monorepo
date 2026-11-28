@@ -23,3 +23,19 @@ module RustCrate
     JSON.parse(File.read(File.join(RUST_DIR, CRATES.fetch(crate), rel), encoding: Encoding::UTF_8))
   end
 end
+
+# A clock a test moves by hand: monotonic seconds for deadlines, so
+# nothing really sleeps.
+class FakeClock
+  attr_reader :now
+
+  def initialize
+    @now = 0.0
+  end
+
+  def call = @now
+
+  def advance(seconds)
+    @now += seconds
+  end
+end

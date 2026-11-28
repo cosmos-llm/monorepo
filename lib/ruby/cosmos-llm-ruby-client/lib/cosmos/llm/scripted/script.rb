@@ -14,7 +14,9 @@ module Cosmos
       # - +chunking+: how a {Message} step is cut into stream chunks (a
       #   {Chunking}; +:per_word+ by default).
       # - +interval+: seconds to wait before each streamed chunk, so a test
-      #   can cancel a reply halfway.
+      #   can cancel a reply halfway. The wait goes through
+      #   {Transport.sleeper} when one is set, so a test with a fake clock
+      #   never really sleeps.
       # - +cost+: the charged +cost+ of every reply whose usage has none.
       #
       # @example
