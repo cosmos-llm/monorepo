@@ -224,11 +224,10 @@ module Cosmos
       #
       # @return [CompletionRequest]
       def completion_request
-        history = messages
-        history = [Message.system(settings.instructions), *history] if settings.instructions
         fields = settings.request_fields
         fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
-        CompletionRequest.from_options(model: model, messages: history, **fields)
+        request = CompletionRequest.from_options(model: model, messages: settings.history_for(messages), **fields)
+        settings.with_cache(request, protocol_class)
       end
 
       private
@@ -241,7 +240,7 @@ module Cosmos
 
       # Sends one request, records the reply and its usage.
       def request(&block)
-        params = completion_request.to_options.transform_keys(&:to_sym)
+        params = completion_request.to_params.merge(settings.reply_options)
         reply = @client.reply(params, before_send: @before_request, &block)
         spent = reply.meta[:usage]
         @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)

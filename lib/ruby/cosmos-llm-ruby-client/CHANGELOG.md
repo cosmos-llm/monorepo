@@ -23,6 +23,50 @@
 - `tool_call` instrumentation events: a denied or aborted call reports `status: :error`
   (failure `:denied` / `:aborted`); a call that pauses reports nothing until it finishes.
 
+- Added prompt caching. `Chat#with_caching(ttl: '5m' | '1h', key:)` (sticky, saved in
+  `to_h`; `with_caching(false)` turns it off) marks, on every request, the tool list, the
+  system prompt and the two newest messages, as the Rust `apply_default_cache_breakpoints`
+  does; `CompletionRequest#with_default_cache_breakpoints` and
+  `Cosmos::Llm::CachePolicy.apply_default_breakpoints` do the same for a bare request.
+  `key:` is sent as OpenAI's `prompt_cache_key` on chat-completions requests.
+- Anthropic now lowers `CompletionRequest#cache_tools` (`cache_control` on the last tool)
+  and keeps a request within four breakpoints, dropping the oldest message hints first,
+  then system ones. While any message carries a hint, every message is sent as a block
+  array, so a breakpoint moving to a later turn leaves the earlier turns' bytes unchanged.
+  OpenRouter forwards message hints as `cache_control` on content parts. Other protocols
+  ignore hints; `cache_tools` no longer raises `UnsupportedParameterError` there.
+- `Usage#cache_write_long_tokens` (Ruby-only) reads Anthropic's one-hour cache writes, and
+  `Cost.for` bills them at twice the input price.
+- Tool-call arguments are serialized with their keys in sorted order on chat completions
+  and Gemini (`Block.canonical`), so the same call is the same bytes however its hash was
+  built. Anthropic `tool_use.input` is sent as the model produced it.
+
+- Added reasoning settings. `Cosmos::Llm::Reasoning` mirrors the Rust `Reasoning`
+  (`off`, `effort`, `budget`), plus a Ruby-only `default` (the model's registered default),
+  efforts `xhigh` / `max` and `display: :summarized | :omitted`. `Chat#with_thinking`
+  (sticky, saved in `to_h`) and `Client#with_thinking` (next request) take `true`, `false`,
+  `nil`, an effort name, a token budget or `effort:` / `budget:` / `display:`; the
+  `thinking:` request option carries it (an Anthropic-shaped `thinking` hash is still sent
+  as it is). Anthropic gets adaptive thinking with `output_config.effort` on Claude 4.6 and
+  later and `budget_tokens` before (with `max_tokens` raised above the budget, and
+  `temperature` / `top_p` dropped while thinking); chat completions `reasoning_effort`;
+  OpenRouter `reasoning`; Gemini `thinkingConfig`. Cohere and Hugging Face raise
+  `UnsupportedParameterError`.
+- The setting is fitted to the model registry when each request is sent: a model known not
+  to reason raises `ConfigurationError` before any HTTP, an effort the model lacks moves to
+  the nearest listed one, a budget is clamped to the model's range, and `default` is
+  resolved again after `Chat#with_model`.
+- Gemini thought signatures are kept, also on function-call parts, and replayed on the part
+  that follows them; OpenRouter `reasoning_details` are parsed (also streamed) and replayed.
+  `Message#thinking_blocks`; `Message#thinking` is nil when there is no thinking text.
+  `Usage#thinking_tokens` reads `reasoning_tokens`.
+- Added `split_think_tags: true` (`Client#reply`, `Chat#with_thinking(split_think_tags:)`)
+  and `Cosmos::Llm::ThinkTags`: `<think>...</think>` in reply text becomes thinking, also
+  when a tag is cut across stream chunks.
+- Changed: Gemini's legacy `response.text` / `choices.first.to_s` no longer include
+  thought text, and Gemini empty text parts are no longer parsed into empty text blocks.
+  `Block::Thinking#inspect` / `RedactedThinking#inspect` redact the signature and payload.
+
 - Fixed the packaged gem: it now ships `data/models.json` and
   `data/provider_error_patterns.json`, copied from the Rust crate by `rake data:sync`, which
   `rake build` and `rake release` run first. Installed outside the repository the gem

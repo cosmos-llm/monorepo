@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Depends on `cosmos-llm` (for `Message`) and requires Ruby 3.2 or later.
 - `Builder#filesystem` accepts section options as keywords.
+
+- `Block#cache_hint`: `block :system, '...', cache: true` (or `'5m'` / `'1h'`) stores a
+  prompt-cache hint (`:ephemeral` / `:ephemeral_long`). An unknown value raises
+  `ValidationError`. The string renderers do not use it yet; a message renderer will.
 - Comprehensive architecture improvements based on Durable Programming coding standards
 - Custom exception hierarchy for better error handling
   - `Error` - Base exception class
