@@ -11,6 +11,12 @@ module Cosmos
     # Children ({#child}) are cancelled with their parent, so a caller's
     # token can stop every run it is passed to. A token stays cancelled.
     #
+    # A token can also cancel itself: +poll:+ is asked, whenever the token
+    # (or a child of it) is checked, for a reason to cancel, such as a
+    # deadline that has passed ({Cosmos::Llm::Tool::Deadlines} builds one).
+    # Polling happens at the checks, so a wait ({#wait}) on a polled token
+    # notices only once something cancels it or checks it again.
+    #
     # The token a piece of work runs under is fiber-local
     # ({.with_current}, {.current}): the transport checks it before each
     # attempt and at each stream event, and waits on it instead of sleeping
@@ -65,13 +71,17 @@ module Cosmos
       attr_reader :reason
 
       # @param parent [CancelToken, nil] cancels this one too
-      def initialize(parent: nil)
+      # @param poll [#call, nil] returns a reason (a String) when the token
+      #   should cancel itself, nil otherwise; asked at every check
+      def initialize(parent: nil, poll: nil)
         @lock = Mutex.new
         @cond = ConditionVariable.new
         @cancelled = false
         @reason = nil
         @children = []
         @parent = parent
+        @poll = poll
+        @polls = !poll.nil? || parent&.polls? || false
         parent&.adopt(self)
       end
 
@@ -93,8 +103,22 @@ module Cosmos
         true
       end
 
+      # Whether the token is cancelled. A token with a +poll:+ (or a parent
+      # with one) asks it first, and cancels itself when it gives a reason.
+      #
       # @return [Boolean]
-      def cancelled? = @lock.synchronize { @cancelled }
+      def cancelled?
+        return true if @lock.synchronize { @cancelled }
+        return false unless @polls
+
+        reason = @poll&.call
+        if reason
+          cancel(reason)
+        else
+          @parent&.cancelled?
+        end
+        @lock.synchronize { @cancelled }
+      end
 
       # @return [nil]
       # @raise [CancelledError] when cancelled
@@ -109,16 +133,9 @@ module Cosmos
       # @param seconds [Numeric, nil] nil waits until cancelled
       # @return [Boolean] whether the token is cancelled
       def wait(seconds = nil)
-        deadline = seconds && (monotonic + seconds)
-        @lock.synchronize do
-          until @cancelled
-            left = deadline && (deadline - monotonic)
-            break if left && left <= 0
+        return true if @polls && cancelled?
 
-            @cond.wait(@lock, left)
-          end
-          @cancelled
-        end
+        wait_for(seconds && (monotonic + seconds))
       end
 
       # @return [CancelToken] a token cancelled with this one; {#release}
@@ -134,6 +151,10 @@ module Cosmos
       end
 
       # @api private
+      # @return [Boolean] whether this token, or a parent, has a +poll:+
+      def polls? = @polls
+
+      # @api private
       def adopt(child)
         cancelled = @lock.synchronize do
           @children << child unless @cancelled
@@ -146,6 +167,18 @@ module Cosmos
       def disown(child) = @lock.synchronize { @children.delete(child) }
 
       private
+
+      def wait_for(deadline)
+        @lock.synchronize do
+          until @cancelled
+            left = deadline && (deadline - monotonic)
+            break if left && left <= 0
+
+            @cond.wait(@lock, left)
+          end
+          @cancelled
+        end
+      end
 
       def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end

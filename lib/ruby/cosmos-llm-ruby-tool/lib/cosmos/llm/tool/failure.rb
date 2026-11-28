@@ -109,7 +109,8 @@ module Cosmos
           'steps' => [:limit_reached, 'the run hit its step cap'],
           'budget' => [:limit_reached, 'the run hit its budget'],
           'loop_detected' => [:limit_reached, 'the loop guard halted a run that was not making progress'],
-          'output_rejected' => [:output_rejected, 'the model wrote a line that would read as another turn']
+          'output_rejected' => [:output_rejected, 'the model wrote a line that would read as another turn'],
+          'timed_out' => [:limit_reached, 'the run hit its deadline']
         }.freeze
 
         # +"{logic}.{table}"+: changes whenever this module's rules or the

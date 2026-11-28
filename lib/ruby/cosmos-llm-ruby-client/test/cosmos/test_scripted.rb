@@ -100,11 +100,17 @@ class TestScriptedReplies < Minitest::Test
     assert_kind_of Cosmos::Llm::ConfigurationError, error
   end
 
+  # Without a transport sleeper (the suite sets a no-op one), the interval
+  # really sleeps.
   def test_interval_waits_before_each_streamed_chunk
+    saved = Cosmos::Llm::Transport.custom_sleeper
+    Cosmos::Llm::Transport.sleeper = nil
     c = client('a b c', interval: 0.05)
     c.provider.expects(:sleep).with(0.05).times(4)
 
     c.stream(**user) { |_chunk| nil }
+  ensure
+    Cosmos::Llm::Transport.sleeper = saved
   end
 
   def test_scripts_round_trip_through_tagged_hashes

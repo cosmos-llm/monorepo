@@ -48,6 +48,7 @@ module Cosmos
       #                repeating failing calls without progress
       #   +:aborted+   the approver answered a call with +Decision.abort+
       #   +:interrupted+  the +cancel:+ token was cancelled
+      #   +:timed_out+  a +deadlines:+ limit passed
       #   +:output_rejected+  the role guard, in +:abort+ mode, caught the
       #                model writing a fake +## user+ (or +assistant+,
       #                +system+) line
@@ -158,7 +159,8 @@ module Cosmos
         #   Rust serde shape (string-keyed hashes: +turn_started+,
         #   +text_delta+, +tool_call_ready+, +tool_output_delta+ (a tool's
         #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
-        #   +loop_halted+, +stream_warning+, +marker+, +turn_finished+, +run_verdict+, and +error+ when the model call
+        #   +loop_halted+, +stream_warning+, +marker+, +deadline_reached+,
+        #   +turn_finished+, +run_verdict+, and +error+ when the model call
         #   raises), for {Tool.classify_run} or a session log. A call that
         #   runs adds +tool_started+; a streamed turn logs a +text_delta+
         #   (and +thinking_delta+) per chunk, as Rust does, instead of one
@@ -210,6 +212,20 @@ module Cosmos
         #   preset +Workspace+, a +VirtualFilesystem::Store+, a directory
         #   path or a Hash of path => content ({ContractFs.coerce});
         #   required with +output_contract:+
+        # @param deadlines [Deadlines, Hash, nil] time limits on the run:
+        #   +total_ms+, +per_step_ms+ (re-armed at each model turn) and
+        #   +idle_ms+ (silence from a streaming model, reset by every
+        #   chunk). A limit that passes stops the run as a cancel does, and
+        #   it returns with +:timed_out+, the text streamed so far kept,
+        #   calls left without a result answered {TIMED_OUT}, a
+        #   +deadline_reached+ event (+on_event+ +:deadline_reached+, a
+        #   {DeadlineHit}) and +result[:deadline]+. The limits are checked
+        #   at every stream event, before each turn and each tool call, and
+        #   wherever a tool checks +Cosmos::Llm::CancelToken+; a watchdog
+        #   thread wakes token waits on time. A run that timed out is not
+        #   retried.
+        # @param clock [#call, nil] monotonic seconds for the deadlines (a
+        #   test's fake clock; with one, no watchdog thread runs)
         # @param run_retry [RunRetry, RunRetryPolicy, Hash, true, nil]
         #   recover from a failed model call when no side effect would
         #   repeat ({RunRetry}): retry the run from where the attempt began,
@@ -229,7 +245,7 @@ module Cosmos
         #   loop_detections:, chat:, halted:, ledger: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
         #   +:loop_detected+, +:aborted+, +:interrupted+ or
-        #   +:output_rejected+), the summed +Cosmos::Llm::Usage+ of every turn,
+        #   +:output_rejected+ or +:timed_out+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
@@ -239,7 +255,8 @@ module Cosmos
         #   against the chat's own usage; +finish_reason:+, the last
         #   reply's, and +verdict:+, a {RunVerdict}: the {Completion} and
         #   the contract's {DeliverableCheck}, also sent as a +run_verdict+
-        #   event when the run ends.
+        #   event when the run ends; +deadline:+, the {DeadlineHit} that
+        #   stopped a +:timed_out+ run.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -274,7 +291,8 @@ module Cosmos
         # The options {.start} takes besides the client, tools, user
         # message, system prompt and step cap (see {.run}).
         START_OPTIONS = %i[session budget on_event loop_guard events stream approver cancel tool_options
-                           context_budget role_guard done_marker output_contract output_fs].freeze
+                           context_budget role_guard done_marker output_contract output_fs deadlines
+                           clock].freeze
 
         # Sends each event to the retry's log and to the caller's sink.
         # @api private
@@ -388,6 +406,11 @@ module Cosmos
           # A marker a stream filter stripped from a reply.
           def marker(marker)
             emit('type' => 'marker', 'marker' => marker.to_h)
+          end
+
+          # A deadline passed.
+          def deadline_reached(hit)
+            emit('type' => 'deadline_reached', 'hit' => hit.to_h)
           end
 
           # The run's verdict, once it ends.

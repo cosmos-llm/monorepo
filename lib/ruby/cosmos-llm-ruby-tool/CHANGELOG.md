@@ -1,5 +1,29 @@
 ## [Unreleased]
 
+- Added: run deadlines and the best result so far (`lib/TODO/-1121`, the Ruby half of the
+  Rust `deadline` module). `Deadlines { total_ms, per_step_ms, idle_ms }` is data (it
+  round-trips the Rust golden). `Loop.run(deadlines:)` runs every chat verb and tool call
+  under a `CancelToken` that cancels itself when a limit passes (`DeadlineClock#token`):
+  `per_step` is re-armed at each model turn and `idle` is reset by every streamed chunk, so
+  a slow, steady stream never trips it while one that stalls does. A deadline stops the run
+  as a cancel does: the streamed text is kept as the best result so far, calls left without a
+  result answer `Loop::TIMED_OUT`, a `deadline_reached` event (`on_event`
+  `:deadline_reached`, a `DeadlineHit`) and a `[Run stopped: …]` user note follow, and the
+  run returns `:timed_out` with `result[:deadline]`. The verdict is
+  `no_signal { stop: timed_out }`, `classify_run` reads it as `limit_reached` (code
+  `stop.timed_out`), and `run_retry:` does not retry it (its waits and its cancel check use
+  the deadline token too). On the real clock a `DeadlineWatch` thread wakes token waits on
+  time; `clock:` injects a fake clock (no thread), so tests never sleep. A socket read that
+  delivers nothing is not interrupted: the transport's read timeout bounds that.
+- Added: `Rounds.run(max_rounds:, deadlines:, cancel:, clock:) { |n, best| RoundResult }`
+  races a round-by-round candidate producer against the same limits and a cancel token, and
+  returns `RoundsOutcome { status, best, rounds, deadline }` (`completed`, `timed_out` or
+  `interrupted`) instead of raising; a round cut short does not count. `BestSoFar` keeps the
+  highest-scoring `Candidate`, the earlier on a tie. Not yet wired into predict's `BestOfN`,
+  `Refine` or `Critique` (as in Rust).
+- Changed: after a cancel mid-stream, `result[:text]` is the text the stream showed (what the
+  chat keeps), as in Rust, rather than the previous turn's.
+
 - Added: completion verdicts and output contracts (`lib/TODO/-1120`, the Ruby half of the
   Rust `completion` and `contract` modules). `Completion.assess(CompletionEvidence)` is pure:
   `truncated` when the final reply stopped for length however complete the text looks,

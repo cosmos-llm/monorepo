@@ -75,6 +75,7 @@ module Cosmos
             @chat.add_message(Cosmos::Llm::Message.user(user))
             @max_steps = max_steps
             @session, @budget, @on_event, @cancel = options.values_at(:session, :budget, :on_event, :cancel)
+            setup_deadlines(options)
             @on_chunk = options[:stream] ? ->(chunk) { streamed(chunk) } : nil
             @client = client
             @guard = LoopGuard.new(options[:loop_guard])
@@ -115,9 +116,14 @@ module Cosmos
           def generate
             @steps_taken += 1
             @log.turn_started(@steps_taken)
+            hit = step_expired
+            return time_out(hit) if hit
+
             @output = OutputFilter.for(@role_guard, @done_marker)
             reply = @log.model_call do
-              Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { under_token { @chat.generate(&@on_chunk) } }
+              Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) do
+                under_token { listening { @chat.generate(&@on_chunk) } }
+              end
             end
             record_request(reply)
             screened(reply)
@@ -139,12 +145,14 @@ module Cosmos
             # The client's context is current while the tools run, so a
             # subagent or client a tool builds is made for the same tenant.
             outcomes, aborted = @chat.context.use do
-              Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
+              Cosmos::Llm::CancelToken.with_current(@token) { watched { run_calls(calls) } }
             end
             @log.tool_results(calls, outcomes)
             add_results(calls, outcomes, aborted)
             ran = calls.size - capped_count(calls)
-            @interrupted ? interrupted : after_tools(calls.first(ran), outcomes.first(ran), aborted)
+            if @interrupted || deadline_hit then interrupted
+            else after_tools(calls.first(ran), outcomes.first(ran), aborted)
+            end
             outcomes
           end
 
@@ -177,7 +185,7 @@ module Cosmos
           def result
             { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
               messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger,
-              finish_reason: @final[:finish_reason], verdict: verdict }
+              finish_reason: @final[:finish_reason], verdict: verdict, deadline: @deadline }
           end
 
           # Each request of the run ({UsageLedger}): the requests the run
@@ -292,6 +300,7 @@ module Cosmos
           # Each streamed chunk goes through the output filters; one they
           # emptied is not passed on.
           def streamed(chunk)
+            heard
             out = @output ? @output.push(chunk) : chunk
             report_chunk(out) if chunk.empty? || !out.empty?
           end
@@ -368,6 +377,7 @@ module Cosmos
             last = nil unless last&.cancelled?
             last = replace_last(@output.rebuild(last, text_only: true)) if last && @output
             record_final(last, nil)
+            @last_text = last.text if last
             interrupted
             last
           end
@@ -385,17 +395,20 @@ module Cosmos
           # Runs a chat verb under the run's token, which is not left on the
           # chat: the chat in {#result} can be continued after the run.
           def under_token
-            return yield unless @cancel
+            return yield unless @token
 
-            @chat.with_cancel_token(@cancel)
+            @chat.with_cancel_token(@token)
             yield
           ensure
-            @chat.with_cancel_token(nil) if @cancel
+            @chat.with_cancel_token(nil) if @token
           end
 
           # Ends the run after a cancel of its token (Rust
-          # +StopReason::Interrupted+).
+          # +StopReason::Interrupted+), or a deadline.
           def interrupted
+            hit = @deadline_clock&.hit
+            return time_out(hit) if hit
+
             @log.turn_finished(@steps_taken, :interrupted)
             stop!(:interrupted)
           end
@@ -545,7 +558,7 @@ module Cosmos
           def decide(calls)
             aborted = false
             decisions = calls.map do |call|
-              next nil if @interrupted ||= @cancel&.cancelled?
+              next nil if @interrupted ||= @token&.cancelled?
 
               decision = aborted ? Decision.abort : @approvals.decide(call)
               aborted ||= decision.type == :abort
@@ -568,7 +581,7 @@ module Cosmos
 
           # Runs one call unless the run's token was cancelled first.
           def guarded_call(call, usage)
-            return [Outcome.error('error' => INTERRUPTED), :interrupted] if @cancel&.cancelled?
+            return [Outcome.error('error' => cut_short_text), :interrupted] if @token&.cancelled?
 
             @lock.synchronize { @log.tool_started(call) }
             Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
@@ -623,7 +636,7 @@ module Cosmos
           rescue InputRequiredError => e
             [Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}"), nil]
           rescue Cosmos::Llm::CancelledError
-            [Outcome.error('error' => INTERRUPTED), :interrupted]
+            [Outcome.error('error' => cut_short_text), :interrupted]
           rescue StandardError => e
             [Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e), nil]
           end
@@ -631,7 +644,7 @@ module Cosmos
           # The outcome of one call, on the run's thread: its result, its
           # refusal, or {INTERRUPTED}.
           def settle(call, decision, result)
-            return Outcome.error('error' => INTERRUPTED) if decision.nil?
+            return Outcome.error('error' => cut_short_text) if decision.nil?
             return refusal(decision) unless decision.allowed?
 
             outcome, mark = result

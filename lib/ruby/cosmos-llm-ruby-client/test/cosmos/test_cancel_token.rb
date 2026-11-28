@@ -98,3 +98,49 @@ class TestCancelToken < Minitest::Test
     assert_equal [{ 'n' => 1 }], seen
   end
 end
+
+# A token with +poll:+ cancels itself, and its children, when the poll
+# gives a reason (how a deadline reuses CancelToken).
+class TestPolledCancelToken < Minitest::Test
+  L = Cosmos::Llm
+  Token = L::CancelToken
+
+  def test_a_polled_token_cancels_itself_and_its_children_at_a_check
+    due = false
+    token = Token.new(poll: -> { 'time is up' if due })
+    child = token.child
+
+    refute_predicate child, :cancelled?
+    due = true
+
+    assert_predicate child, :cancelled?
+    assert_equal ['time is up', 'time is up'], [token.reason, child.reason]
+    assert_raises(L::CancelledError) { token.check! }
+  end
+
+  def test_a_parent_cancel_wins_and_the_poll_is_not_asked_again
+    asked = 0
+    parent = Token.new
+    token = Token.new(parent: parent, poll: -> { (asked += 1) && nil })
+    parent.cancel('stop')
+
+    assert_predicate token, :cancelled?
+    assert_equal ['stop', 0], [token.reason, asked]
+  end
+
+  def test_a_wait_on_a_polled_token_returns_at_once_when_it_is_due
+    assert Token.new(poll: -> { 'due' }).wait(60)
+  end
+
+  def test_a_scripted_interval_goes_through_the_transport_sleeper
+    slept = []
+    saved = L::Transport.custom_sleeper
+    L::Transport.sleeper = ->(s) { slept << s }
+    c = L::Client.new(:scripted, script: L::Scripted::Script.new('a b', interval: 0.5))
+    c.stream(messages: [{ role: 'user', content: 'hi' }]) { |_chunk| nil }
+
+    assert_equal [0.5] * 3, slept
+  ensure
+    L::Transport.sleeper = saved
+  end
+end

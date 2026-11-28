@@ -173,11 +173,17 @@ module Cosmos
           end
         end
 
-        # Waits the script's interval before a streamed chunk, then checks
-        # for a cancel.
+        # Waits the script's interval before a streamed chunk (through the
+        # transport's sleeper, when a test set one), then checks for a
+        # cancel.
         def pace
-          sleep(script.interval) if script.interval
+          wait(script.interval) if script.interval
           CancelToken.check!
+        end
+
+        def wait(seconds)
+          sleeper = Transport.custom_sleeper
+          sleeper ? sleeper.call(seconds) : sleep(seconds)
         end
 
         def accumulate(chunks, request)

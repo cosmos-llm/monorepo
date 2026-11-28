@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Added `CancelToken.new(poll:)` (1121): a callable asked at every check of the token or a
+  child of it; when it returns a reason the token cancels itself (and its children) with it.
+  `Tool::Loop`'s deadlines are such a token, so every place that already checks the cancel
+  token (the transport at each stream event and before each attempt, the chat, the tool
+  pool, `CancelToken.pause`) honours a run deadline. `wait` returns at once on a due token.
+- Changed: a scripted reply's `interval` waits through `Transport.sleeper` when one is set, so
+  a test can pace a scripted stream on a fake clock without sleeping.
+
 - `Failure::CATEGORIES` gained `output_contract` (1120): a run that finished without
   delivering the file it declared, as in the Rust `FailureCategory`.
 
