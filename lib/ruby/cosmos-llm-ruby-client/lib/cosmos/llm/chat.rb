@@ -7,6 +7,8 @@ require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_input'
+require 'cosmos/llm/chat_loop'
+require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
 
@@ -28,7 +30,9 @@ module Cosmos
     #
     # Tools given as objects that respond to +call+ (a +Tool::Definition+)
     # are run by {#ask} and {#complete}: each requested call is answered and
-    # the model asked again, up to +max_steps+ requests. A tool given as a
+    # the model asked again, up to +max_steps+ requests. The loop is also
+    # there as separate verbs ({ChatLoop}): {#generate}, {#run_tools},
+    # {#step}, and a tool can end the turn by returning a {ToolHalt}. A tool given as a
     # bare schema hash is only offered, and a reply that calls it is returned
     # for the caller to answer with {#add_tool_result}. A tool that also
     # responds to +call_outcome+ answers with its own content blocks (images,
@@ -50,6 +54,7 @@ module Cosmos
       include ChatSettingsDsl
       include ChatPricing
       include ChatInput
+      include ChatLoop
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -145,43 +150,6 @@ module Cosmos
         self
       end
 
-      # Appends a user message and runs {#complete}.
-      #
-      # @param content [String, Array<Block>, Message] a {Message} is added as it is
-      # @yield [StreamChunk] streams when given
-      # @return [Message] the last assistant message
-      def ask(content, &block)
-        add_message(content.is_a?(Message) ? content : Message.user(content))
-        complete(&block)
-      end
-
-      # Requests a reply to the history as it stands. Tool calls the chat has
-      # handlers for are answered and the model asked again, until it stops
-      # calling them or +max_steps+ requests have been made. A history that
-      # ends in such calls (a resumed chat) has them run first.
-      #
-      # Sends a +chat+ event when done, and +tool_call+ events for the
-      # tools it runs; the +request+ and +usage+ events of its requests
-      # carry this chat's +chat_id+ and the request's +turn+ (from 1) in
-      # their context.
-      #
-      # Stops without a request when a call waits on a person or a task
-      # ({#waiting?}), or when a call was aborted; it then returns the
-      # assistant message that made the calls.
-      #
-      # @yield [StreamChunk] streams when given
-      # @return [Message, nil] the last assistant message
-      def complete(&block)
-        Instrumentation.chat(self) do
-          max_steps.times.reduce(nil) do |_, i|
-            break last_reply if runnable_calls? && Instrumentation.with_context(turn: i.positive? ? i : nil) { pause? }
-
-            reply = Instrumentation.with_context(turn: i + 1) { request(&block) }
-            runnable_calls? ? reply : (break reply)
-          end
-        end
-      end
-
       # Appends a message to the history.
       #
       # @param message [Message, Hash]
@@ -247,19 +215,6 @@ module Cosmos
         reply
       end
 
-      # Whether the last assistant turn has calls without a result, all of
-      # which have handlers.
-      def runnable_calls?
-        calls = open_calls
-        !calls.empty? && calls.all? { |call| @handlers.key?(call.name.to_s) }
-      end
-
-      # Runs what the open calls allow; true when the chat must stop
-      # (a call was aborted, or one waits).
-      def pause? = run_open_calls == :aborted || waiting?
-
-      def last_reply = messages.reverse_each.find { |m| m.role == :assistant }
-
       def protocol_class
         klass = @client.provider&.class
         klass.respond_to?(:protocol_class) ? klass.protocol_class : nil
@@ -280,7 +235,8 @@ module Cosmos
       # @param call [Block::ToolUse]
       # @return [Array] +[:result, content, failure]+ (failure: +nil+ on
       #   success, the exception raised, or +:tool_error+ when the outcome
-      #   says it failed), +[:task, ToolTask]+ or
+      #   says it failed), +[:halt, content, failure]+ when the tool
+      #   returned a {ToolHalt}, +[:task, ToolTask]+ or
       #   +[:input, Array<HumanInputRequest>]+
       def self.call(handler, call)
         input = call.input || {}
@@ -313,6 +269,7 @@ module Cosmos
       # @api private
       def self.settle(value)
         return [:task, value] if value.is_a?(ToolTask)
+        return [:halt, *settle(value.content).drop(1)] if value.is_a?(ToolHalt)
         if value.respond_to?(:content) && value.respond_to?(:is_error)
           return [:result, value.content, value.is_error ? :tool_error : nil]
         end

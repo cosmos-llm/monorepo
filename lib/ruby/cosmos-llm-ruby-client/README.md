@@ -87,6 +87,23 @@ Cosmos::Llm::Chat.from_h(saved, api_key: ENV['ANTHROPIC_API_KEY']).ask('go on')
 
 Keys, the egress policy and transport settings belong to the client and are
 not saved in `to_h`; a provider switch keeps the egress policy and timeouts.
+
+The loop behind `ask` is also there as separate verbs: `ask_later` stages a
+message, `generate` makes one request without running tools, `run_tools`
+runs the open calls, `step` does whichever comes next and `complete` steps
+until done. `chat.phase` (`:needs_generate`, `:needs_tools`, `:waiting`,
+`:tool_calls`, `:complete`, `:halted`, `:aborted`) is read from the
+transcript alone, so a chat saved between two verbs carries on elsewhere. A
+tool that returns `Cosmos::Llm::ToolHalt.new(result)` ends the turn without
+another request. [WORKFLOWS.md](WORKFLOWS.md) shows routing, handoff,
+fan-out and evaluator patterns in plain Ruby.
+
+```ruby
+chat.ask_later('Triage ticket 42').generate   # one request, tools not run
+saved = chat.to_json                          # ...another job:
+chat = Cosmos::Llm::Chat.from_h(JSON.parse(saved)).with_tools(OrderLookup)
+chat.run_tools.complete
+```
 `client.reply(messages: [...])` is the one-shot call that returns a `Message`.
 
 ### Messages and Content Blocks
