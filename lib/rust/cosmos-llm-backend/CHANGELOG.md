@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### MCP
+
+- `examples/mcp_stdio_server.rs` (feature `mcp`): a `ToolServer` on stdio
+  over a two-tool registry, allowing every call. The Ruby `cosmos-llm-mcp`
+  gem's integration test runs it as a real peer.
+
 ### Serving ACP
 
 - `acp::server` (feature `acp`): the agent side of ACP, pure.

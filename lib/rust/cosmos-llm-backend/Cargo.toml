@@ -73,3 +73,7 @@ harness = false
 [[test]]
 name = "pi_rpc_fake"
 harness = false
+
+[[example]]
+name = "mcp_stdio_server"
+required-features = ["mcp"]
