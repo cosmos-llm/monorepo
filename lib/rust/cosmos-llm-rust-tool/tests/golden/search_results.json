@@ -1,0 +1,23 @@
+{
+  "query": "rust async traits",
+  "summary": {
+    "text": "Stable since 1.75.",
+    "from": "provider"
+  },
+  "sources": [
+    {
+      "title": "Async fn in traits",
+      "url": "https://blog.rust-lang.org/a",
+      "snippet": "Rust 1.75 stabilized async fn in traits.",
+      "provider": "tavily"
+    },
+    {
+      "title": "",
+      "url": "https://example.com/b",
+      "snippet": "No title.",
+      "provider": "tavily"
+    }
+  ],
+  "provider": "tavily",
+  "fetched_at": "2026-11-27T11:38:00Z"
+}

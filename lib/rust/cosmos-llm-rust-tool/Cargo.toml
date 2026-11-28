@@ -18,8 +18,15 @@ default = ["async", "catalog", "trongo"]
 # but separable: a consumer with only synchronous tools should not have to pull
 # in `futures` or a runtime.
 async = ["dep:futures-util", "dep:tokio", "dep:tokio-util"]
-# The `webfetch` preset. Implies `async` — it is an HTTP tool.
-webfetch = ["async", "dep:reqwest"]
+# The `webfetch` preset. Implies `async` — it is an HTTP tool — and pulls in
+# the client crate for its `EgressPolicy`.
+webfetch = ["async", "dep:reqwest", "dep:cosmos-llm"]
+# The `web_search` preset, the `SearchProvider` trait and its IRs, and the
+# network-free `FakeSearchProvider`. Off by default: it pulls in the client
+# crate for `EgressPolicy`. No real provider comes with it.
+web-search = ["async", "dep:cosmos-llm"]
+# `TavilyProvider`, a real search backend over HTTP.
+tavily = ["web-search", "dep:reqwest"]
 # `AgentLoop`, which drives a model through a toolset. Implies `async` and
 # pulls in the client crate, so it is off by default: registering tools and
 # rendering their schemas needs neither, and a consumer that hands its schemas

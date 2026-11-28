@@ -1,0 +1,10 @@
+[
+  {
+    "url": "https://example.com/a",
+    "title": "Example",
+    "quote": "Page text."
+  },
+  {
+    "url": "https://example.com/b"
+  }
+]

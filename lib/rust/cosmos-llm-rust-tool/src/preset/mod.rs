@@ -15,6 +15,8 @@ mod list;
 mod read;
 mod write;
 
+#[cfg(feature = "web-search")]
+mod web_search;
 #[cfg(feature = "webfetch")]
 mod webfetch;
 
@@ -27,5 +29,7 @@ pub use list::list_tool;
 pub use read::read_tool;
 pub use write::write_tool;
 
+#[cfg(feature = "web-search")]
+pub use web_search::{web_search_tool, WEB_SEARCH_TOOL};
 #[cfg(feature = "webfetch")]
-pub use webfetch::webfetch_tool;
+pub use webfetch::{webfetch_tool, webfetch_tool_with_egress};

@@ -60,6 +60,8 @@ truncation) are functions IR → IR.
 | `Panel`, `Judgment`, `Round`, `CritiqueReport` | `cosmos-llm-evaluate` | panel files; `Panel::close_round`, `Panel::conclude` | predict's `Critique`, `metrics::critique_*` | ../TODO/-1110 |
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
+| `UntrustedContent`, `Citation` | `cosmos-llm-tool` | tools returning external text (`webfetch`, `web_search`) | `untrusted::render_tool_value` (via `Executor::limit_result`) → keyed blocks in the tool result; grounding checks | ../TODO/-1138 |
+| `SearchRequest`, `SearchResults`, `SearchSource`, `Summary`, `SearchError`, `WebSearchConfig` | `cosmos-llm-tool` | `SearchProvider` impls; config | `web_search` tool → `UntrustedContent` envelopes | ../TODO/-1138 |
 | `StreamWarning`, `MarkerProtocol`, `Marker` | `cosmos-llm` | `integrity` stream filters | loop (`AgentEvent::StreamWarning`, `::Marker`), completion verdict | ../TODO/-1119 |
 | `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
 | `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |
