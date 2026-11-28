@@ -85,6 +85,10 @@
   mode fails closed: empty lists allow nothing. The default is `enabled`, so
   existing clients behave as before. `Provider::base_url` (default `None`)
   reports the API root; the three HTTP providers implement it.
+- `EgressRoute::Search` and `EgressRoute::Fetch`, for tools that reach the
+  network under the same policy: a web search is checked against the search
+  provider's API root, a fetched page against its origin. The client never
+  sends these routes itself.
 - Content blocks: `ContentBlock` (`Text`, `Image`, `Thinking`,
   `RedactedThinking`, `ToolUse`, `ToolResult`), `ImageSource`, `Role`,
   `Message::user_blocks` / `assistant_blocks` / `tool_result_blocks` /
