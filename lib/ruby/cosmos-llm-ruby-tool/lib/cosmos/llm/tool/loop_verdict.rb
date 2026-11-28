@@ -80,7 +80,10 @@ module Cosmos
             reason
           end
 
+          # A run stopped for input reads as interrupted, the Rust stop
+          # reason of an +exec+ run that stops for input.
           def verdict_for(reason)
+            reason = :interrupted if reason == :awaiting_input
             evidence = CompletionEvidence.new(stop: reason, finish_reason: @final[:finish_reason],
                                               final_text: @final[:text], markers: @final[:markers],
                                               done_marker: @done_marker&.name)

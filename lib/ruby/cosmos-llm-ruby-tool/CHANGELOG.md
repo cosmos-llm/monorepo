@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+- Added: questions in `Loop.run` (`lib/TODO/-1134`, the Ruby half of the Rust `exec` mode's
+  headless input). A question a tool asks (`Tool.ask`, `ask_user`, a subagent's) goes to
+  `LoopQuestions`: it is answered from the answer cache (`human_input: { cache:, project:,
+  conversation:, run: }`, a `MemoryAnswerCache` or any `get(CacheKey)`) when the same
+  question was answered in its scope, else with its default (`responded_by: default`), else,
+  when it has a timeout (its own, or `human_input: { timeout_ms:, on_timeout: }`), by its
+  `on_timeout` at once, since nobody in a run can answer first. Otherwise the run stops with
+  reason `:awaiting_input` and `result[:pending_input]` (the `HumanInputRequest`): the Rust
+  exit code 73 as a result reason. The call answers `Loop::AWAITING_INPUT`, the turn's calls
+  that had not started answer `Loop::NOT_RUN_AWAITING`, and the history stays valid. Its
+  `turn_finished` stop and verdict read `interrupted`, as the Rust core's do when `exec`
+  stops for input. The `events:` log gains `input_requested`, `input_resolved` and
+  `input_failed` in the Rust `AgentEvent` shape (a cache hit is `input_resolved` alone), which
+  the observe gem's `AgentEventRedactor` already redacts.
+- Changed: a tool that asks in `Loop.run` (or a subagent that waits on a question or an
+  approval) used to get an error result saying the run cannot wait, and the model went on.
+  The run now stops with `:awaiting_input` unless the question can be settled as above.
+
 - Added: run deadlines and the best result so far (`lib/TODO/-1121`, the Ruby half of the
   Rust `deadline` module). `Deadlines { total_ms, per_step_ms, idle_ms }` is data (it
   round-trips the Rust golden). `Loop.run(deadlines:)` runs every chat verb and tool call

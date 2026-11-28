@@ -57,10 +57,15 @@ module Cosmos
       #   +:output_rejected+  the role guard, in +:abort+ mode, caught the
       #                model writing a fake +## user+ (or +assistant+,
       #                +system+) line
+      #   +:awaiting_input+  a tool asked a question nothing in the run
+      #                could settle; +result[:pending_input]+ holds it
       #
-      # These are the Rust +StopReason+ names (+cosmos-llm-rust-tool+). A
-      # halt is +:finished+, as in Rust a +Session::finish+ is: the run ended
-      # because a tool said the work is done.
+      # These are the Rust +StopReason+ names (+cosmos-llm-rust-tool+),
+      # except +:awaiting_input+, which is the Rust +exec+ mode's
+      # +awaiting_input+ stop (exit code 73): its events and verdict read
+      # as +interrupted+, as the Rust core's do. A halt is +:finished+, as
+      # in Rust a +Session::finish+ is: the run ended because a tool said
+      # the work is done.
       #
       # ## Verbs
       #
@@ -74,9 +79,13 @@ module Cosmos
       # A call whose tool requires approval goes to +approver:+ first
       # ({LoopApprovals}); a denial is the call's error result, and an abort
       # answers the turn's remaining calls and ends the run. A run cannot
-      # pause, so with no approver such a call is denied, a tool that asks
-      # ({Tool.ask}) gets an error result saying so, and so does one that
-      # returns a {Task}. Use a +Cosmos::Llm::Chat+ to wait for a person.
+      # pause, so with no approver such a call is denied, and a tool that
+      # returns a {Task} gets an error result saying so. A question a tool
+      # asks ({Tool.ask}, the +ask_user+ tool, a subagent's) is settled from
+      # the answer cache, its default or its timeout policy where it can be,
+      # and otherwise stops the run with +:awaiting_input+
+      # ({LoopQuestions}, +human_input:+). Use a +Cosmos::Llm::Chat+ to wait
+      # for a person.
       #
       # ## Results
       #
@@ -172,8 +181,10 @@ module Cosmos
         #   for the whole reply; +retry_decided+ comes with +run_retry:+.
         #   Each call of a reply is a +tool_call_started+ as the reply
         #   arrives. A call that needs approval adds +approval_requested+ and
-        #   +approval_resolved+ when the approver is asked, and the run ends
-        #   with one +timeline+ event (after +error+ on a failed run).
+        #   +approval_resolved+ when the approver is asked, a question
+        #   +input_requested+ and +input_resolved+ / +input_failed+
+        #   ({LoopQuestions}), and the run ends with one +timeline+ event
+        #   (after +error+ on a failed run).
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
@@ -235,6 +246,13 @@ module Cosmos
         #   retried.
         # @param clock [#call, nil] monotonic seconds for the deadlines (a
         #   test's fake clock; with one, no watchdog thread runs)
+        # @param human_input [Hash, nil] how the run settles its tools'
+        #   questions ({LoopQuestions}): +cache:+ (an answer cache, such as
+        #   a {MemoryAnswerCache}), the scope ids +run:+, +conversation:+
+        #   (both default to the chat's id) and +project:+, and
+        #   +timeout_ms:+ / +on_timeout:+ for questions without a timeout.
+        #   Without it, a question is still settled by its default or
+        #   timeout, or stops the run.
         # @param run_retry [RunRetry, RunRetryPolicy, Hash, true, nil]
         #   recover from a failed model call when no side effect would
         #   repeat ({RunRetry}): retry the run from where the attempt began,
@@ -259,8 +277,8 @@ module Cosmos
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
         #   loop_detections:, chat:, halted:, ledger: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
-        #   +:loop_detected+, +:aborted+, +:interrupted+ or
-        #   +:output_rejected+ or +:timed_out+), the summed +Cosmos::Llm::Usage+ of every turn,
+        #   +:loop_detected+, +:aborted+, +:interrupted+,
+        #   +:output_rejected+, +:timed_out+ or +:awaiting_input+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
@@ -271,8 +289,10 @@ module Cosmos
         #   reply's, and +verdict:+, a {RunVerdict}: the {Completion} and
         #   the contract's {DeliverableCheck}, also sent as a +run_verdict+
         #   event when the run ends; +deadline:+, the {DeadlineHit} that
-        #   stopped a +:timed_out+ run; and +timeline:+, the run's
-        #   {RunTimeline} (sealed once the run is done).
+        #   stopped a +:timed_out+ run; +timeline:+, the run's
+        #   {RunTimeline} (sealed once the run is done); and
+        #   +pending_input:+, the {HumanInputRequest} that stopped an
+        #   +:awaiting_input+ run (nil otherwise).
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -308,7 +328,7 @@ module Cosmos
         # message, system prompt and step cap (see {.run}).
         START_OPTIONS = %i[session budget on_event loop_guard events stream approver cancel tool_options
                            context_budget timeline role_guard done_marker output_contract output_fs
-                           deadlines clock].freeze
+                           deadlines clock human_input].freeze
 
         # Sends each event to the retry's log and to the caller's sink.
         # @api private
@@ -427,6 +447,12 @@ module Cosmos
             emit('type' => 'approval_resolved', 'call_id' => call_id.to_s, 'decision' => decision.to_h)
           end
 
+          # An +input_requested+, +input_resolved+ or +input_failed+ event
+          # ({LoopQuestions}), already in the Rust shape.
+          def input(event)
+            emit(event)
+          end
+
           # The sealed timeline, which the recorder ignores.
           def timeline(timeline)
             emit('type' => 'timeline', 'timeline' => timeline.to_h)
@@ -485,8 +511,16 @@ module Cosmos
         end
         private_class_method :deprecated_options
 
-        # Why a run cannot wait for a person or a task.
+        # Why a run cannot wait for a task.
         CANNOT_WAIT = 'this run cannot wait for it (use a Cosmos::Llm::Chat)'
+
+        # What a call answers when the run stopped for its question
+        # (+format+ with +name:+ and +prompt:+).
+        AWAITING_INPUT = '%<name>s asked "%<prompt>s"; the run stopped to wait for the answer'
+
+        # What a call answers when an earlier call of its turn stopped the
+        # run for input before it ran.
+        NOT_RUN_AWAITING = 'Not run: the run stopped to wait for input.'
 
         # What a call answers when the run was interrupted before it ran,
         # or while it ran (the Rust text).

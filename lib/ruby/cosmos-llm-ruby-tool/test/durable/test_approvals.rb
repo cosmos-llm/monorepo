@@ -211,10 +211,11 @@ module Cosmos
           assert_equal 0, Deploy.runs
         end
 
-        def test_a_question_in_a_run_is_an_error_result
-          result = stub_replies(tool_call(:release, version: '1'), 'ok') { run_loop([Release]) }
+        def test_a_question_in_a_run_stops_it_awaiting_input
+          result = stub_replies(tool_call(:release, version: '1')) { run_loop([Release]) }
 
-          assert_match(/cannot wait/, result_text(result))
+          assert_equal [:awaiting_input, 'Which environment?'], [result[:reason], result[:pending_input].prompt]
+          assert_match(/stopped to wait for the answer/, result_text(result))
           assert result[:messages][2].tool_results.first.is_error
         end
       end
