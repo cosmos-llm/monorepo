@@ -43,6 +43,11 @@ module Cosmos
       #   files; {Preset.with_skills} also puts the skill index in a chat's
       #   system prompt
       #
+      # ### Catalogs (take +Context::Catalog+s)
+      # - **catalog_fetch**: Read one catalog entry by id; only the entry's own
+      #   body ref is read. {Preset.with_catalogs} also puts the index in a
+      #   chat's system prompt
+      #
       # ## Basic Usage
       #
       # ```ruby
@@ -133,6 +138,7 @@ module Cosmos
         autoload :Workspace,    'cosmos/llm/tool/preset/workspace'
         autoload :FileTracker,  'cosmos/llm/tool/preset/file_tracker'
         autoload :LoadSkill,    'cosmos/llm/tool/preset/load_skill'
+        autoload :CatalogFetch, 'cosmos/llm/tool/preset/catalog_fetch'
 
         # A {Workspace} over +source+, for sharing between tools.
         #
@@ -168,6 +174,23 @@ module Cosmos
         def self.with_skills(chat, skills, only: nil)
           LoadSkill.offer(chat, skills, only: only)
         end
+
+        # The +catalog_fetch+ tool over +catalogs+ (see {CatalogFetch}).
+        #
+        # @param catalogs [Array<Cosmos::Llm::Context::Catalog>, Cosmos::Llm::Context::Catalog]
+        # @param bodies [Object] where non-inline bodies are read from
+        # @return [CatalogFetch]
+        def self.catalog_fetch(catalogs, bodies: nil)
+          CatalogFetch.new(catalogs, bodies: bodies)
+        end
+
+        # Offers +catalogs+ to a chat: their index in its system prompt and
+        # the +catalog_fetch+ tool (see {CatalogFetch.offer}).
+        #
+        # @return [Cosmos::Llm::Chat]
+        def self.with_catalogs(chat, catalogs, bodies: nil)
+          CatalogFetch.offer(chat, catalogs, bodies: bodies)
+        end
       end
     end
   end
@@ -187,7 +210,7 @@ require_relative 'preset/diff'
 require_relative 'preset/patch'
 require_relative 'preset/exec'
 require_relative 'preset/run_code'
-# preset/load_skill is autoloaded: it needs cosmos-llm-context and the real
-# Tool::Base, so it loads only when skills are used.
+# preset/load_skill and preset/catalog_fetch are autoloaded: they need
+# cosmos-llm-context and the real Tool::Base, so they load only when used.
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.
