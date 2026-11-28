@@ -1,0 +1,13 @@
+AllCops:
+  NewCops: enable
+
+Metrics:
+  Enabled: false
+
+Gemspec/DevelopmentDependencies:
+  Enabled: false
+
+# The JSON scanners and stream parsers use one-letter names for the string,
+# index, character and value they walk, as the Rust code does.
+Naming/MethodParameterName:
+  AllowedNames: [as, at, by, cc, db, id, if, in, io, ip, of, on, os, pp, to, c, d, e, i, j, s, v, x, ev]

@@ -91,6 +91,23 @@ store.merge_profile('Role' => 'engineer')
 plan = Cosmos::Llm::Context::PromptPlan.new.with_section(store.render)
 ```
 
+### `cosmos-llm-backend` — [cosmos-llm-ruby-backend](cosmos-llm-ruby-backend/)
+
+Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
+Gemini CLI). Each CLI is described as data, in the same `backends.json` the
+Rust crate reads.
+
+- Parallel detection of version, login state, optional flags and models, with a timeout per probe
+- Exact command lines planned as data, supervised by default, with large prompts sent on stdin
+- Each CLI's stream normalized into `AgentEvent`s, checked against the Rust crate's recorded fixtures
+
+```ruby
+require 'cosmos/llm/backend'
+
+reg = Cosmos::Llm::Backend::Registry.builtin
+found = Cosmos::Llm::Backend::Detector.new.detect(reg.specs).select(&:available)
+```
+
 ### `cosmos-llm-virtual-filesystem` — [cosmos-llm-ruby-virtual-filesystem](cosmos-llm-ruby-virtual-filesystem/)
 
 Hierarchical in-memory filesystem. The foundational layer — no upstream dependencies within this repo.
@@ -108,6 +125,8 @@ cosmos-llm-tool-preset
 cosmos-llm-mcp (also needs the client)
 
 cosmos-llm-observe (standalone)
+
+cosmos-llm-backend (needs the client)
 
 cosmos-llm-memory (needs context, the virtual filesystem, predict and tool)
 ```
@@ -127,6 +146,7 @@ gem "cosmos-llm-tool",               github: "cosmos-llm/monorepo", glob: "lib/r
 gem "cosmos-llm-tool-preset",        github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-tool-preset/*.gemspec"
 gem "cosmos-llm-mcp",                github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-mcp/*.gemspec"
 gem "cosmos-llm-memory",             github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-memory/*.gemspec"
+gem "cosmos-llm-backend",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-backend/*.gemspec"
 gem "cosmos-llm-observe",            github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-observe/*.gemspec"
 gem "cosmos-llm-virtual-filesystem", github: "cosmos-llm/monorepo", glob: "lib/ruby/cosmos-llm-ruby-virtual-filesystem/*.gemspec"
 ```
