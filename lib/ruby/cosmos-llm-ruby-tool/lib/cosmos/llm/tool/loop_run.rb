@@ -77,6 +77,7 @@ module Cosmos
             @on_chunk = options[:stream] ? ->(chunk) { streamed(chunk) } : nil
             @client = client
             @guard = LoopGuard.new(options[:loop_guard])
+            @role_guard = Loop.role_guard(options[:role_guard])
             @log = EventLog.new(options[:events])
             @approvals = LoopApprovals.new(options[:approver], @registry)
             apply_tool_options(options[:tool_options] || {})
@@ -100,24 +101,26 @@ module Cosmos
           # token ends it with +:interrupted+; the text streamed so far is
           # kept in the chat and returned.
           #
+          # The reply goes through the output filters first (+role_guard:+):
+          # the history keeps it as they let it through, and a tripped
+          # guard in +:abort+ mode ends the run with +:output_rejected+,
+          # its tool calls not run.
+          #
           # @return [Cosmos::Llm::Message, nil] the reply (nil when a cancel
-          #   left nothing)
+          #   or the role guard left nothing)
           # @raise [Cosmos::Llm::HistoryError] while the last turn's calls
           #   have no results ({#run_tools} first)
           def generate
             @steps_taken += 1
             @log.turn_started(@steps_taken)
+            @output = OutputFilter.for(@role_guard, nil)
             reply = @log.model_call do
               Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { under_token { @chat.generate(&@on_chunk) } }
             end
             record_request(reply)
-            read_text(reply)
-            finish_text_turn(reply.text.to_s) if reply.tool_calls.empty?
-            reply
+            screened(reply)
           rescue Cosmos::Llm::CancelledError
-            interrupted
-            last = @chat.messages.last
-            last if last&.cancelled?
+            cancelled_turn
           end
 
           # Runs the open calls of the last reply (approvals first), adds
@@ -274,17 +277,89 @@ module Cosmos
 
           # A streamed reply's deltas were logged chunk by chunk.
           def read_text(reply)
-            text = reply.text.to_s
+            text = reply&.text.to_s
             @last_text = text unless text.empty?
-            return if @on_chunk
+            return if @on_chunk || reply.nil?
 
             reply.content.each { |block| @log.thinking(block.text) if block.is_a?(Cosmos::Llm::Block::Thinking) }
             @log.text(text)
           end
 
+          # Each streamed chunk goes through the output filters; one they
+          # emptied is not passed on.
           def streamed(chunk)
+            out = @output ? @output.push(chunk) : chunk
+            report_chunk(out) if chunk.empty? || !out.empty?
+          end
+
+          def report_chunk(chunk)
             @log.chunk(chunk)
+            report_filtered(chunk)
             @on_event&.call(:delta, chunk)
+          end
+
+          # What the filters found in a chunk: a warning.
+          def report_filtered(chunk)
+            return unless chunk.warning
+
+            @log.stream_warning(chunk.warning)
+            @on_event&.call(:stream_warning, chunk.warning)
+          end
+
+          # The reply as the output filters let it through, read and
+          # checked: the turn ends here when it calls no tools, or when the
+          # role guard rejected it.
+          def screened(reply)
+            reply = filter_reply(reply)
+            read_text(reply)
+            return rejected if @output&.tripped? && @role_guard == :abort
+
+            finish_text_turn(reply.text.to_s) if reply.tool_calls.empty?
+            reply
+          end
+
+          # Runs the filters over the rest of the reply (all of it, when it
+          # did not stream) and puts what they let through in the chat.
+          def filter_reply(reply)
+            return reply unless @output
+
+            if @on_chunk
+              tail = @output.finish
+              report_chunk(tail) if tail
+            else
+              @output.whole(reply.text).each { |chunk| report_filtered(chunk) }
+            end
+            return reply unless @output.changed?(reply)
+
+            replace_last(@output.rebuild(reply, text_only: @output.tripped? && @role_guard == :abort))
+          end
+
+          # Replaces the chat's last message (the reply) with +message+, or
+          # drops it when +message+ is nil.
+          def replace_last(message)
+            @chat.rewind_to(@chat.messages.size - 1)
+            @chat.add_message(message) if message
+            message
+          end
+
+          # Ends the run after the role guard rejected a reply (Rust
+          # +StopReason::OutputRejected+); the text before the fake line is
+          # kept.
+          def rejected
+            @log.turn_finished(@steps_taken, :output_rejected)
+            @reason = :output_rejected
+            @chat.messages.last if @chat.messages.last&.role == :assistant
+          end
+
+          # A cancel during the turn. The text kept from a cancelled stream
+          # is what the filters had let through, the held tail left out.
+          def cancelled_turn
+            interrupted
+            last = @chat.messages.last
+            return nil unless last&.cancelled?
+            return last unless @output
+
+            replace_last(@output.rebuild(last, text_only: true))
           end
 
           def total_steps = @steps_before + @steps_taken

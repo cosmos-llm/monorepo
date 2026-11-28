@@ -48,6 +48,9 @@ module Cosmos
       #                repeating failing calls without progress
       #   +:aborted+   the approver answered a call with +Decision.abort+
       #   +:interrupted+  the +cancel:+ token was cancelled
+      #   +:output_rejected+  the role guard, in +:abort+ mode, caught the
+      #                model writing a fake +## user+ (or +assistant+,
+      #                +system+) line
       #
       # These are the Rust +StopReason+ names (+cosmos-llm-rust-tool+). A
       # halt is +:finished+, as in Rust a +Session::finish+ is: the run ended
@@ -155,7 +158,7 @@ module Cosmos
         #   Rust serde shape (string-keyed hashes: +turn_started+,
         #   +text_delta+, +tool_call_ready+, +tool_output_delta+ (a tool's
         #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
-        #   +loop_halted+, +turn_finished+, and +error+ when the model call
+        #   +loop_halted+, +stream_warning+, +turn_finished+, and +error+ when the model call
         #   raises), for {Tool.classify_run} or a session log. A call that
         #   runs adds +tool_started+; a streamed turn logs a +text_delta+
         #   (and +thinking_delta+) per chunk, as Rust does, instead of one
@@ -182,6 +185,15 @@ module Cosmos
         #   history: the text a cancelled stream showed is kept, calls that
         #   did not run answer {INTERRUPTED}, and a tool can stop early with
         #   +Cosmos::Llm::CancelToken.check!+ (Rust +090-loop-interrupts+)
+        # @param role_guard [Symbol, nil] what a fake +## user+ /
+        #   +## assistant+ / +## system+ line in a reply does ({ROLE_GUARDS}):
+        #   +:abort+ (the default) drops it and the rest of the reply, runs
+        #   none of the reply's tool calls and ends the run with
+        #   +:output_rejected+; +:warn+ drops the text and carries on;
+        #   +:off+. The dropped text reaches neither the history nor
+        #   +on_event+; a +stream_warning+ event and an +on_event+
+        #   +:stream_warning+ (a +Cosmos::Llm::Integrity::StreamWarning+)
+        #   report it. A streamed reply is read to its end either way.
         # @param run_retry [RunRetry, RunRetryPolicy, Hash, true, nil]
         #   recover from a failed model call when no side effect would
         #   repeat ({RunRetry}): retry the run from where the attempt began,
@@ -200,7 +212,8 @@ module Cosmos
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
         #   loop_detections:, chat:, halted:, ledger: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
-        #   +:loop_detected+, +:aborted+ or +:interrupted+), the summed +Cosmos::Llm::Usage+ of every turn,
+        #   +:loop_detected+, +:aborted+, +:interrupted+ or
+        #   +:output_rejected+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
@@ -228,20 +241,21 @@ module Cosmos
         # @example Keep big results out of the window
         #   Loop.run(client: client, tools: registry, user: msg,
         #            context_budget: { per_result: 0.1, per_request: 0.6 })
-        def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
-                     session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, approver: nil, cancel: nil, tool_options: {}, context_budget: nil, run_retry: nil,
-                     &dispatch)
+        def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil, run_retry: nil,
+                     **options, &dispatch)
           deprecated_options(schema: schema, format: format)
           retrier = RunRetry.coerce(run_retry)
           log = []
-          sink = retrier ? EventTee.new(log, events) : events
-          run = start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
-                      budget: budget, on_event: on_event, loop_guard: loop_guard, events: sink, stream: stream,
-                      approver: approver, cancel: cancel, tool_options: tool_options, context_budget: context_budget,
+          options = options.merge(events: EventTee.new(log, options[:events])) if retrier
+          run = start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, **options,
                       &dispatch)
           retrier ? retrier.run(run, log: log) : run.complete
         end
+
+        # The options {.start} takes besides the client, tools, user
+        # message, system prompt and step cap (see {.run}).
+        START_OPTIONS = %i[session budget on_event loop_guard events stream approver cancel tool_options
+                           context_budget role_guard].freeze
 
         # Sends each event to the retry's log and to the caller's sink.
         # @api private
@@ -270,12 +284,12 @@ module Cosmos
         #   run = Loop.start(client: client, tools: registry, user: msg)
         #   run.step until run.done?
         #   run.result[:reason]
-        def self.start(client:, tools:, user:, system: nil, max_steps: 10, session: nil, budget: nil,
-                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, cancel: nil,
-                       tool_options: {}, context_budget: nil, &dispatch)
-          options = { session: session, budget: budget, on_event: on_event, loop_guard: loop_guard, events: events,
-                      stream: stream, approver: approver, cancel: cancel, tool_options: tool_options,
-                      context_budget: context_budget }
+        def self.start(client:, tools:, user:, system: nil, max_steps: 10, **options, &dispatch)
+          unknown = options.keys - START_OPTIONS
+          unless unknown.empty?
+            raise ArgumentError, "unknown keyword#{'s' if unknown.size > 1}: #{unknown.map(&:inspect).join(', ')}"
+          end
+
           Run.new(client: client, tools: tools, user: user, system: system, max_steps: max_steps, options: options,
                   &dispatch)
         end
@@ -345,6 +359,11 @@ module Cosmos
 
           def loop_event(type, detection)
             emit('type' => type, 'detection' => detection.to_h)
+          end
+
+          # A stream filter removed something from a reply.
+          def stream_warning(warning)
+            emit('type' => 'stream_warning', 'warning' => warning.to_h)
           end
 
           def turn_finished(turn, stop)

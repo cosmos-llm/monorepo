@@ -79,7 +79,10 @@ module Cosmos
           configuration: %i[misconfiguration client_environment user fix_configuration] + [false],
           cancelled: %i[cancelled client_product nobody none] + [false],
           aborted: %i[user_abort policy_admission nobody none] + [false],
-          limit_reached: %i[limit_reached client_product user raise_limit] + [false]
+          limit_reached: %i[limit_reached client_product user raise_limit] + [false],
+          # The model broke the transcript's framing; a retry would show
+          # the same text again.
+          output_rejected: %i[protocol_error cross_boundary provider rephrase] + [false]
         }.freeze
 
         # The fallback profile.
@@ -97,7 +100,8 @@ module Cosmos
           'aborted' => [:aborted, 'an approval aborted the run'],
           'steps' => [:limit_reached, 'the run hit its step cap'],
           'budget' => [:limit_reached, 'the run hit its budget'],
-          'loop_detected' => [:limit_reached, 'the loop guard halted a run that was not making progress']
+          'loop_detected' => [:limit_reached, 'the loop guard halted a run that was not making progress'],
+          'output_rejected' => [:output_rejected, 'the model wrote a line that would read as another turn']
         }.freeze
 
         # +"{logic}.{table}"+: changes whenever this module's rules or the

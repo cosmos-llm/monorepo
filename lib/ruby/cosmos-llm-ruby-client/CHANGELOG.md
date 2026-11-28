@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+- Added `Cosmos::Llm::Integrity` (1119, the Ruby half of the Rust `integrity` module):
+  output-integrity filters for a stream of model text, all built on one `HoldbackScanner`
+  (hold any tail that could still become a match, cap the hold, release it as prose on
+  `flush`), so the output is the same at every chunk boundary. `RoleSpoofGuard` drops a
+  line starting `## user`, `## assistant` or `## system` and everything after it
+  (case-sensitive, a non-letter must follow the role word, never across lines, at most 64
+  characters held). `MarkerProtocol` renders a prompt section with a per-run nonce, and its
+  `MarkerExtractor` strips `<name key="…"/>` markers, reporting each as a `Marker` that is
+  `authenticated` only when the key matches, with `fenced` set inside a code block and
+  `offset` in bytes of visible text. `StreamFilter` applies them to `StreamChunk`s (`push`,
+  `finish`, `wrap`). `StreamChunk` gained `warning` (a `StreamWarning`) and `markers`;
+  `MarkerProtocol` and the filtered chunk round-trip the Rust goldens. `Failure::CATEGORIES`
+  gained `output_rejected`.
+
 - Added `ModelInfo#estimate_cost_status` and `Cost.status_for(pricing)` (1123): an estimate for
   a model with no price is `CostStatus.unpriced(:no_pricing)`, never a zero, as the Rust
   `ModelInfo::estimate_cost_status`. (The rest of 1123's `Usage` provenance, `accounting`,

@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+- Added: the role guard (`lib/TODO/-1119`). Every reply of a `Loop` run goes through
+  `Cosmos::Llm::Integrity::RoleSpoofGuard`, streamed or not: a fabricated `## user` /
+  `## assistant` / `## system` line and the text after it reach neither the history nor
+  `on_event`, and a `stream_warning` event (and an `on_event` `:stream_warning` with the
+  `StreamWarning`) reports it. `role_guard:` picks `:abort`, `:warn` or `:off`.
+  **Behaviour change:** the default is `:abort`, as in Rust: the run ends with
+  `:output_rejected` (`turn_finished` with stop `output_rejected`), the text before the line
+  is kept as the last assistant message, and that reply's tool calls are not run.
+  `Tool.classify_run` reads the stop as the new `output_rejected` category, not retryable.
+  A streamed reply is still read to its end (Ruby cannot stop the stream without treating
+  it as a cancel), but nothing after the line is shown.
+- Changed: `Loop.run` and `Loop.start` take their run options as keywords checked against
+  `Loop::START_OPTIONS`; an unknown one still raises `ArgumentError` (`unknown keyword:`).
+
 - Added: a per-request usage ledger (`lib/TODO/-1123`, the Ruby half of the Rust `ledger`
   module). `Loop.run` returns `result[:ledger]`, a `UsageLedger` with one `LedgerEntry` per
   reply (the provider's response id when the reply carries its body, else the turn number;

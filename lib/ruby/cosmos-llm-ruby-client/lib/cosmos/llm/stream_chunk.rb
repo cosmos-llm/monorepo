@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/usage'
+require 'cosmos/llm/integrity'
 
 module Cosmos
   module Llm
@@ -73,7 +74,10 @@ module Cosmos
     #   (+"stop"+, +"tool_calls"+, +"end_turn"+, +"STOP"+, ...);
     # - +tool_calls+: {ToolCallDelta}s this chunk advances;
     # - +usage+: a {Usage}, usually on the last chunk only;
-    # - +thinking+: a {ThinkingDelta}.
+    # - +thinking+: a {ThinkingDelta};
+    # - +warning+: an {Integrity::StreamWarning} a stream filter set when it
+    #   removed something from the text (a fabricated +## user+ line);
+    # - +markers+: {Integrity::Marker}s a filter stripped from the text.
     #
     # Mirrors the Rust +StreamChunk+; {#to_h} and {.from_h} use its JSON
     # (+lib/rust/cosmos-llm-rust/tests/golden/stream_chunk_thinking.json+).
@@ -81,11 +85,14 @@ module Cosmos
     #
     # @example
     #   message = client.stream(messages: [Cosmos::Llm::Message.user('Hi')]) { |chunk| print chunk.text }
-    StreamChunk = Data.define(:delta, :finish_reason, :tool_calls, :usage, :thinking) do
-      def initialize(delta: '', finish_reason: nil, tool_calls: [], usage: nil, thinking: nil)
+    StreamChunk = Data.define(:delta, :finish_reason, :tool_calls, :usage, :thinking, :warning, :markers) do
+      def initialize(delta: '', finish_reason: nil, tool_calls: [], usage: nil, thinking: nil, warning: nil, # rubocop:disable Metrics/ParameterLists
+                     markers: [])
         super(delta: delta.to_s.dup.freeze, finish_reason: finish_reason,
               tool_calls: Array(tool_calls).map { |t| t.is_a?(Hash) ? ToolCallDelta.from_h(t) : t }.freeze,
-              usage: Usage.coerce(usage), thinking: ThinkingDelta.from_h(thinking))
+              usage: Usage.coerce(usage), thinking: ThinkingDelta.from_h(thinking),
+              warning: Integrity::StreamWarning.from_h(warning),
+              markers: Array(markers).map { |m| Integrity::Marker.from_h(m) }.freeze)
       end
 
       # @return [StreamChunk] a chunk carrying only text
@@ -108,14 +115,17 @@ module Cosmos
       # {Provider#stream} does not yield.
       #
       # @return [Boolean]
-      def empty? = delta.empty? && finish_reason.nil? && tool_calls.empty? && usage.nil? && thinking.nil?
+      def empty?
+        delta.empty? && finish_reason.nil? && tool_calls.empty? && usage.nil? && thinking.nil? && warning.nil? &&
+          markers.empty?
+      end
 
       # @return [Hash] the Rust serde shape: empty text and tool calls, and
       #   nil fields, left out
       def to_h
-        { 'delta' => (delta unless delta.empty?), 'finish_reason' => finish_reason,
-          'tool_calls' => (tool_calls.map(&:to_h) unless tool_calls.empty?),
-          'usage' => usage&.to_h, 'thinking' => thinking&.to_h }.compact
+        optional = { 'usage' => usage, 'thinking' => thinking, 'warning' => warning }.transform_values { |v| v&.to_h }
+        { 'delta' => delta, 'finish_reason' => finish_reason, 'tool_calls' => tool_calls.map(&:to_h), **optional,
+          'markers' => markers.map(&:to_h) }.reject { |_, value| [nil, '', []].include?(value) }
       end
 
       def to_json(*args) = to_h.to_json(*args)
