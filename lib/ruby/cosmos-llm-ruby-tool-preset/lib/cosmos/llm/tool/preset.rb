@@ -24,6 +24,17 @@ module Cosmos
       # - **grep**: Search for patterns using regex
       # - **jq**: Query and transform JSON data (optional filesystem for file reading)
       #
+      # ### Sandboxed Tools
+      # - **exec**: Run a shell command over a workspace in a sandbox (gVisor by
+      #   default, or Bubblewrap); its changes are written back to the store
+      # - **run_code**: Run a Ruby, Python, shell or JavaScript snippet in a
+      #   fresh sandboxed directory; written files come back with the output
+      #
+      # Both run under a {SandboxPolicy} (readable and writable paths, network,
+      # timeout, env) and can offer wider ones per call with +escalate_to:+;
+      # each escalated call needs its own single-use approval ({Escalation}).
+      # They never fall back to running unsandboxed ({Sandbox}).
+      #
       # ### External Tools (no filesystem required)
       # - **webfetch**: Fetch content from URLs with format conversion
       #
@@ -108,7 +119,16 @@ module Cosmos
         autoload :Webfetch,     'cosmos/llm/tool/preset/webfetch'
         autoload :Diff,         'cosmos/llm/tool/preset/diff'
         autoload :Patch,        'cosmos/llm/tool/preset/patch'
-        autoload :ExecContainer, 'cosmos/llm/tool/preset/exec'
+        autoload :ExecContainer, 'cosmos/llm/tool/preset/exec_container'
+        autoload :RunChanges,   'cosmos/llm/tool/preset/exec_container'
+        autoload :Exec,         'cosmos/llm/tool/preset/exec'
+        autoload :Attachments,  'cosmos/llm/tool/preset/exec'
+        autoload :SandboxPolicy, 'cosmos/llm/tool/preset/sandbox_policy'
+        autoload :SandboxNetwork, 'cosmos/llm/tool/preset/sandbox_network'
+        autoload :Sandbox,      'cosmos/llm/tool/preset/sandbox'
+        autoload :Escalation,   'cosmos/llm/tool/preset/escalation'
+        autoload :RunCode,      'cosmos/llm/tool/preset/run_code'
+        autoload :PackageCache, 'cosmos/llm/tool/preset/package_cache'
         autoload :Edit,         'cosmos/llm/tool/preset/edit'
         autoload :Workspace,    'cosmos/llm/tool/preset/workspace'
         autoload :FileTracker,  'cosmos/llm/tool/preset/file_tracker'
@@ -166,6 +186,7 @@ require_relative 'preset/webfetch'
 require_relative 'preset/diff'
 require_relative 'preset/patch'
 require_relative 'preset/exec'
+require_relative 'preset/run_code'
 # preset/load_skill is autoloaded: it needs cosmos-llm-context and the real
 # Tool::Base, so it loads only when skills are used.
 

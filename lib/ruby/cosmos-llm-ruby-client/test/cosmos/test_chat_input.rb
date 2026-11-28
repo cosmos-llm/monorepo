@@ -229,6 +229,72 @@ class TestChatApprovals < Minitest::Test
   end
 end
 
+# Single-use approvals: bound to the request digest, never remembered.
+class TestChatSingleUseApprovals < Minitest::Test
+  include ChatInputTestHelpers
+
+  # A Remove whose approvals are single-use; its preview names a target
+  # that can change between the approval and the run.
+  class Escalate < Remove
+    attr_accessor :target
+
+    def initialize
+      super
+      @target = 'online'
+    end
+
+    def approval_single_use?(_input) = true
+
+    def approval_preview(input) = super.merge('sandbox' => @target)
+  end
+
+  def request = Cosmos::Llm::ApprovalRequest.new(call_id: 'c1', tool: 'exec', input: { 'b' => 1, 'a' => 2 })
+
+  def test_the_digest_is_stable
+    same = Cosmos::Llm::ApprovalRequest.from_h(JSON.parse(JSON.generate(request.to_h)))
+
+    assert_equal request.digest, same.digest
+    assert_match(/\Asha256:\h{64}\z/, request.digest)
+  end
+
+  def test_the_digest_covers_the_call_and_the_input
+    refute_equal request.digest, request.with(call_id: 'c2').digest
+    refute_equal request.digest, request.with(input: { 'a' => 3 }).digest
+  end
+
+  def state_of(chat) = chat.messages[1].meta[:call_state].values.first
+
+  def test_an_approval_is_bound_and_used_once
+    tool = Escalate.new
+    chat = waiting_chat(tool, 'ok')
+    digest = chat.pending_approvals.first.digest
+    chat.approve(chat.pending_questions.first)
+
+    assert_equal digest, state_of(chat)['approved']
+    assert_equal ['ok', 1], [chat.complete.text, tool.runs]
+  end
+
+  def test_a_changed_preview_refuses_the_call
+    tool = Escalate.new
+    chat = waiting_chat(tool, 'ok')
+    chat.approve(chat.pending_questions.first)
+    tool.target = 'wider'
+    chat.complete
+
+    assert_equal 0, tool.runs
+    assert_equal [true, ChatInput::CHANGED_AFTER_APPROVAL], result_of(chat)
+  end
+
+  def test_remember_raises_and_the_policy_cannot_allow
+    chat = waiting_chat(Escalate.new).with_approval_policy(->(_) { :allow })
+    id = chat.pending_questions.first.id
+
+    assert chat.waiting?
+    assert_raises(ArgumentError) { chat.approve(id, remember: true) }
+    assert_raises(ArgumentError) { chat.decide(id, Decision.allow_always(Cosmos::Llm::ApprovalScope.tool('remove'))) }
+  end
+end
+
 # Questions a tool asks, and tasks it returns.
 class TestChatQuestionsAndTasks < Minitest::Test
   include ChatInputTestHelpers

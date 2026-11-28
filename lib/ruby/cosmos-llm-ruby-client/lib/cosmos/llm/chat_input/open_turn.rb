@@ -114,11 +114,50 @@ module Cosmos
       # Decides whether an open call may run: the recorded decision, the
       # chat's policy, a remembered approval, or the tool's own setting.
       #
+      # A call whose tool says its approval is single-use
+      # (+approval_single_use?(input)+, such as a sandbox escalation) is
+      # stricter: the policy can deny it but not allow it, no remembered
+      # approval covers it, and an approval is bound to the
+      # {ApprovalRequest#digest} it was given for ({#changed_since_approval?}).
+      #
       # @api private
       Gate = Struct.new(:handlers, :policy, :grants) do
         # @return [Decision, nil] nil while the call waits for a person
         def decision(call, state)
           CallState.decision(state) || policy_decision(call)
+        end
+
+        # Whether approvals of +call+ are single-use.
+        #
+        # @return [Boolean]
+        def single_use?(call)
+          handler = handlers[call.name.to_s]
+          handler.respond_to?(:approval_single_use?) && handler.approval_single_use?(call.input || {}) ? true : false
+        end
+
+        # The request digest an approval of a single-use call is bound to,
+        # or nil for any other call or decision.
+        #
+        # @return [String, nil]
+        # @raise [ArgumentError] for +allow_always+ on a single-use call
+        def binding(call, decision)
+          return nil unless single_use?(call)
+          if decision.type == :allow_always
+            raise ArgumentError, "the approval of #{call.name} call #{call.id} is single-use and cannot be remembered"
+          end
+
+          decision.allowed? ? request(call).digest : nil
+        end
+
+        # Whether +call+ was approved as a single-use call but its request
+        # (input, preview, hints) is not the one approved: checked again
+        # just before it runs.
+        #
+        # @return [Boolean]
+        def changed_since_approval?(call, state)
+          return false unless single_use?(call) && CallState.decision(state)&.allowed?
+
+          state['approved'] != request(call).digest
         end
 
         # @return [ApprovalRequest]
@@ -134,16 +173,29 @@ module Cosmos
 
         def policy_decision(call)
           verdict = policy&.call(request(call))
+          return single_use_decision(call, verdict) if single_use?(call)
           return verdict if verdict.is_a?(Decision)
           return Decision.allow unless ask?(verdict, call) && !granted?(call)
 
           nil
         end
 
+        # A policy may refuse a single-use call, never allow it; a person
+        # decides whenever it needs approval.
+        def single_use_decision(call, verdict)
+          return verdict if verdict.is_a?(Decision) && !verdict.allowed?
+
+          [true, :ask].include?(verdict) || required?(call) ? nil : Decision.allow
+        end
+
         def ask?(verdict, call)
           return true if [true, :ask].include?(verdict)
           return false if [false, :allow].include?(verdict)
 
+          required?(call)
+        end
+
+        def required?(call)
           handler = handlers[call.name.to_s]
           handler.respond_to?(:approval_required?) && handler.approval_required?(call.input || {}, call) ? true : false
         end

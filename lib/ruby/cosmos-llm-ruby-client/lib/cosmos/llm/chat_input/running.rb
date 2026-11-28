@@ -7,6 +7,9 @@ module Cosmos
       ABORTED = 'Aborted by the user.'
       # What the other open calls of an aborted turn answer.
       NOT_RUN = 'Not run: the user aborted this turn.'
+      # What a single-use call answers when it changed after its approval.
+      CHANGED_AFTER_APPROVAL = 'Not run: this call changed after it was approved, so the approval does not ' \
+                               'apply to it. Make the call again to ask for a new approval.'
       # Where a tool result records that it ended the turn.
       TURN_END = :turn_end
       # {TURN_END} of a result whose tool returned a {ToolHalt}.
@@ -29,14 +32,14 @@ module Cosmos
           calls = each_open_call.map { |call, state| [call, state, gate.decision(call, state)] }
           return abort_turn(calls) if calls.any? { |*, decision| decision&.type == :abort }
 
-          settle_calls(calls)
+          settle_calls(calls, gate)
         end
 
         # Settles each call, checking the run's {CancelToken} before each.
-        def settle_calls(calls)
+        def settle_calls(calls, gate)
           calls.each do |call, state, decision|
             CancelToken.check!
-            settle_call(call, state, decision)
+            settle_call(call, state, decision, gate)
           end
           nil
         rescue CancelledError
@@ -44,12 +47,14 @@ module Cosmos
           raise
         end
 
-        # Runs, denies or leaves one call, by its decision. The call that
+        # Runs, denies or leaves one call, by its decision. A single-use
+        # approval is checked against the call once more first. The call that
         # runs is remembered until it returns, so a cancel can tell it from
         # the ones that never started.
-        def settle_call(call, state, decision)
+        def settle_call(call, state, decision, gate)
           return if decision.nil? || CallState.unanswered(state)
           return add_result(call, denial(decision), :denied) unless decision.allowed?
+          return add_result(call, CHANGED_AFTER_APPROVAL, :denied) if gate.changed_since_approval?(call, state)
 
           @running_call = call.id
           run_open_call(call, state)

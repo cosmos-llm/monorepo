@@ -115,6 +115,34 @@ module Cosmos
           verdict ? true : false
         end
 
+        # Makes approvals single-use, for every call or (with a block) per
+        # call: the approval is bound to that call's request (its id, input
+        # and preview), checked again just before it runs and used once. A
+        # chat's policy can deny such a call but not allow it, a remembered
+        # approval never covers it, and +approve(remember: true)+ raises. A
+        # sandbox escalation is the case in point.
+        #
+        # @param yes [Boolean]
+        # @yield [input] decides per call
+        # @return [Boolean, #call]
+        # @example
+        #   requires_approval { |input| input['sandbox'] }
+        #   single_use_approval { |input| input['sandbox'] }
+        def single_use_approval(yes = true, &block) # rubocop:disable Style/OptionalBooleanParameter
+          @single_use = block || (yes ? true : false)
+        end
+
+        # Whether approvals of this call are single-use.
+        #
+        # @param input [Hash] the call's input
+        # @return [Boolean]
+        def approval_single_use?(input = {})
+          rule = @single_use
+          return rule == true unless rule.respond_to?(:call)
+
+          rule.call(input) ? true : false
+        end
+
         # Sets a block that summarizes a call for the approval prompt (the
         # command, a diff), or returns it.
         #
