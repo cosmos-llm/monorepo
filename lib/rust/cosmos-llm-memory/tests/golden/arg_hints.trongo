@@ -1,0 +1,6 @@
+{
+  :queries ["payments" "ledger"]
+  :limit 20
+  :since "2026-11-01"
+  :values {:workspace_id "W1"}
+}

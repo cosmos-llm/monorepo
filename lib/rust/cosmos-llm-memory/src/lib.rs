@@ -27,6 +27,15 @@
 //!   writes) entries from a chat turn through a `cosmos-llm-predict`
 //!   signature, with a cap, de-duplication, and a turn key recorded only
 //!   after success.
+//! - With `extract`, `distill::RuleDistiller` turns feedback notes into
+//!   `rule` drafts (a heuristic pass that always runs, and a model pass that
+//!   generalizes) and hands them out as
+//!   `cosmos_llm_evaluate::proposal::Proposal`s, never as writes.
+//!   [`apply_proposal`] writes an approved one.
+//! - [`connector`] reads connected tools (MCP servers) under a budget:
+//!   only read-only tools, arguments synthesized from their schemas, ranked
+//!   by keywords, and a report of what it did not reach. With `extract`,
+//!   `connector::ConnectorMemory` extracts entries from what it read.
 //!
 //! ```
 //! use cosmos_llm_memory::{MemoryEntry, MemoryKind, MemoryStore, RenderOptions, VfsStore};
@@ -52,6 +61,9 @@
 
 #![warn(missing_docs)]
 
+pub mod connector;
+#[cfg(feature = "extract")]
+pub mod distill;
 mod entry;
 mod error;
 #[cfg(feature = "extract")]
@@ -59,6 +71,7 @@ pub mod extract;
 mod frontmatter;
 mod index;
 mod profile;
+mod proposal;
 mod render;
 mod rubric;
 mod store;
@@ -71,6 +84,7 @@ pub use entry::{
 pub use error::MemoryError;
 pub use index::{MemoryIndex, DEFAULT_INDEX};
 pub use profile::{empty_profile, merge_profile, profile_fields, PROFILE_ID};
+pub use proposal::{apply_proposal, entry_proposal, Applied, ApplyError};
 pub use render::{render_section, render_text, RenderOptions, SECTION_LABEL};
 pub use rubric::{rubric_from_snapshot, rubric_section, RUBRIC_LABEL};
 pub use store::{

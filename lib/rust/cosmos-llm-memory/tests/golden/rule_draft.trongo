@@ -1,0 +1,16 @@
+[
+  {
+    :assertion "No placeholder text ships"
+    :check "No lorem ipsum or TODO copy anywhere in the output."
+    :verified_by "lint"
+    :source "llm"
+    :notes ["n1"]
+  }
+  {
+    :assertion "Charts need axis labels."
+    :check "Verify future artifacts satisfy: Charts need axis labels."
+    :verified_by "self-check scorecard"
+    :source "heuristic"
+    :notes ["n3"]
+  }
+]

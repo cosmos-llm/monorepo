@@ -1,0 +1,8 @@
+[
+  {
+    :type "args"
+    :args {:query "payments" :limit 20}
+    :uses_query true
+  }
+  {:type "skip" :field "issue_id" :reason "an id-like field with no hint"}
+]

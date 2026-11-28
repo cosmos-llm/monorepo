@@ -134,11 +134,16 @@ impl MemoryEntryDraft {
         dedupe_key(self.kind, &self.name)
     }
 
-    /// The entry this draft becomes, with a minted id.
+    /// The entry this draft becomes, with a minted id and source `llm`.
     pub fn to_entry(&self) -> MemoryEntry {
+        self.to_entry_from(MemorySource::Llm)
+    }
+
+    /// The entry this draft becomes, with a minted id and `source`.
+    pub fn to_entry_from(&self, source: MemorySource) -> MemoryEntry {
         MemoryEntry::new(self.kind, self.name.clone(), self.body.clone())
             .with_description(self.description.clone())
-            .with_source(MemorySource::Llm)
+            .with_source(source)
     }
 }
 
@@ -146,7 +151,7 @@ fn dedupe_key(kind: MemoryKind, name: &str) -> String {
     format!("{}::{}", kind.as_str(), name.trim().to_lowercase())
 }
 
-fn cut(s: &str, max: usize) -> String {
+pub(crate) fn cut(s: &str, max: usize) -> String {
     s.chars()
         .take(max)
         .collect::<String>()
@@ -232,6 +237,9 @@ pub enum SkipReason {
     EmptyMessage,
     /// This turn was already extracted successfully.
     AlreadyExtracted,
+    /// There was nothing to extract from, such as an exploration that kept
+    /// no sources.
+    NoSources,
 }
 
 /// Why an attempt failed. None of these record the turn's key.
@@ -254,7 +262,8 @@ pub enum FailureKind {
 }
 
 impl FailureKind {
-    fn of(error: &PredictError) -> Self {
+    /// The failure a predict error is.
+    pub fn of(error: &PredictError) -> Self {
         match error {
             PredictError::Truncated { .. } => Self::Truncated,
             PredictError::Refused { .. } => Self::Refused,
@@ -640,25 +649,22 @@ impl Extractor {
             }
         };
 
-        let (proposed, dropped) = self.select(&raw, &snapshot);
+        let (proposed, dropped) = select_drafts(
+            &raw,
+            &snapshot,
+            &self.kinds,
+            self.cap,
+            self.filter.as_deref(),
+        );
         let mut written = Vec::new();
         if attempt.mode == ExtractMode::Write {
-            let mut taken: Vec<String> = snapshot.entries.iter().map(|e| e.id.clone()).collect();
-            for draft in &proposed {
-                let mut entry = draft.to_entry().touched(SystemTime::now());
-                entry.id = unique_id(draft, &taken);
-                if let Err(e) = store.put(&entry, true) {
-                    let mut message = e.to_string();
-                    if !written.is_empty() {
-                        message.push_str(&format!(" (after writing {})", written.join(", ")));
-                    }
-                    return AttemptOutcome::Failed {
-                        failure: FailureKind::Store,
-                        message,
-                    };
-                }
-                taken.push(entry.id.clone());
-                written.push(entry.id);
+            if let Err(message) =
+                write_drafts(store, &proposed, &snapshot, MemorySource::Llm, &mut written)
+            {
+                return AttemptOutcome::Failed {
+                    failure: FailureKind::Store,
+                    message,
+                };
             }
         }
         AttemptOutcome::Succeeded {
@@ -667,50 +673,82 @@ impl Extractor {
             dropped,
         }
     }
-
-    /// Validation, the candidate filter, de-duplication within the reply,
-    /// the cap, then de-duplication against the store.
-    fn select(
-        &self,
-        raw: &[Value],
-        snapshot: &MemorySnapshot,
-    ) -> (Vec<MemoryEntryDraft>, DropCounts) {
-        let mut dropped = DropCounts::default();
-        let mut seen: Vec<String> = Vec::new();
-        let mut kept: Vec<MemoryEntryDraft> = Vec::new();
-        for value in raw {
-            let draft = MemoryEntryDraft::from_value(value)
-                .filter(|d| self.kinds.contains(&d.kind))
-                .filter(|d| self.filter.as_ref().map_or(true, |keep| keep(d)));
-            let Some(draft) = draft else {
-                dropped.invalid += 1;
-                continue;
-            };
-            let k = draft.dedupe_key();
-            if seen.contains(&k) {
-                dropped.repeated += 1;
-                continue;
-            }
-            seen.push(k);
-            kept.push(draft);
-        }
-        if kept.len() > self.cap {
-            dropped.over_cap = kept.len() - self.cap;
-            kept.truncate(self.cap);
-        }
-        let known: Vec<String> = snapshot
-            .entries
-            .iter()
-            .map(|e| dedupe_key(e.kind, &e.name))
-            .collect();
-        let before = kept.len();
-        kept.retain(|d| !known.contains(&d.dedupe_key()));
-        dropped.known = before - kept.len();
-        (kept, dropped)
-    }
 }
 
-fn failed(failure: FailureKind, error: impl std::fmt::Display) -> AttemptOutcome {
+/// Writes `drafts` as active entries with `source`, each under a fresh id,
+/// pushing each id to `written` as it lands. The error names the ids
+/// already written.
+pub(crate) fn write_drafts<S>(
+    store: &mut S,
+    drafts: &[MemoryEntryDraft],
+    snapshot: &MemorySnapshot,
+    source: MemorySource,
+    written: &mut Vec<String>,
+) -> Result<(), String>
+where
+    S: MemoryStore + ?Sized,
+{
+    let mut taken: Vec<String> = snapshot.entries.iter().map(|e| e.id.clone()).collect();
+    for draft in drafts {
+        let mut entry = draft.to_entry_from(source).touched(SystemTime::now());
+        entry.id = unique_id(draft, &taken);
+        if let Err(e) = store.put(&entry, true) {
+            let mut message = e.to_string();
+            if !written.is_empty() {
+                message.push_str(&format!(" (after writing {})", written.join(", ")));
+            }
+            return Err(message);
+        }
+        taken.push(entry.id.clone());
+        written.push(entry.id);
+    }
+    Ok(())
+}
+
+/// Validation, the candidate filter, de-duplication within the reply,
+/// the cap, then de-duplication against the store.
+pub(crate) fn select_drafts(
+    raw: &[Value],
+    snapshot: &MemorySnapshot,
+    kinds: &[MemoryKind],
+    cap: usize,
+    filter: Option<&(dyn Fn(&MemoryEntryDraft) -> bool + Send + Sync)>,
+) -> (Vec<MemoryEntryDraft>, DropCounts) {
+    let mut dropped = DropCounts::default();
+    let mut seen: Vec<String> = Vec::new();
+    let mut kept: Vec<MemoryEntryDraft> = Vec::new();
+    for value in raw {
+        let draft = MemoryEntryDraft::from_value(value)
+            .filter(|d| kinds.contains(&d.kind))
+            .filter(|d| filter.map_or(true, |keep| keep(d)));
+        let Some(draft) = draft else {
+            dropped.invalid += 1;
+            continue;
+        };
+        let k = draft.dedupe_key();
+        if seen.contains(&k) {
+            dropped.repeated += 1;
+            continue;
+        }
+        seen.push(k);
+        kept.push(draft);
+    }
+    if kept.len() > cap {
+        dropped.over_cap = kept.len() - cap;
+        kept.truncate(cap);
+    }
+    let known: Vec<String> = snapshot
+        .entries
+        .iter()
+        .map(|e| dedupe_key(e.kind, &e.name))
+        .collect();
+    let before = kept.len();
+    kept.retain(|d| !known.contains(&d.dedupe_key()));
+    dropped.known = before - kept.len();
+    (kept, dropped)
+}
+
+pub(crate) fn failed(failure: FailureKind, error: impl std::fmt::Display) -> AttemptOutcome {
     AttemptOutcome::Failed {
         failure,
         message: error.to_string(),

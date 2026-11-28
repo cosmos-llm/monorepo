@@ -166,3 +166,174 @@ mod extract_irs {
         check("extraction_attempt", &attempts);
     }
 }
+
+mod connector_irs {
+    use super::check;
+    use cosmos_llm_memory::connector::{
+        plan, ArgHints, ConnectorTool, ExploreBudget, ExplorePlan, ExploreReport, Synthesized,
+        ToolArgSynth,
+    };
+    use serde_json::json;
+
+    fn tools() -> Vec<ConnectorTool> {
+        vec![
+            ConnectorTool::new("linear", "list_issues")
+                .describe("Recent issues assigned to me")
+                .schema(json!({"type": "object",
+                    "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}}}))
+                .read_only(true),
+            ConnectorTool::new("linear", "get_issue")
+                .schema(json!({"type": "object",
+                    "properties": {"issue_id": {"type": "string"}}, "required": ["issue_id"]}))
+                .read_only(true),
+            ConnectorTool::new("linear", "create_issue").read_only(false),
+            ConnectorTool::new("slack", "list_channels").read_only(true),
+            ConnectorTool::new("slack", "post_message"),
+        ]
+    }
+
+    fn hints() -> ArgHints {
+        ArgHints::new()
+            .query("payments")
+            .query("ledger")
+            .limit(20)
+            .since("2026-11-01")
+            .value("workspace_id", "W1")
+    }
+
+    fn the_plan() -> ExplorePlan {
+        plan(
+            &tools(),
+            &ExploreBudget::default(),
+            &hints(),
+            &["list", "recent"],
+        )
+    }
+
+    #[test]
+    fn connector_tool() {
+        check("connector_tool", &tools());
+    }
+
+    #[test]
+    fn arg_hints() {
+        check("arg_hints", &hints());
+    }
+
+    #[test]
+    fn explore_budget() {
+        check("explore_budget", &ExploreBudget::default());
+    }
+
+    #[test]
+    fn synthesized() {
+        let both: Vec<Synthesized> = tools()[..2]
+            .iter()
+            .map(|t| ToolArgSynth::from_schema(&t.input_schema, &hints()))
+            .collect();
+        check("synthesized", &both);
+    }
+
+    #[test]
+    fn explore_plan() {
+        check("explore_plan", &the_plan());
+    }
+
+    #[test]
+    fn explore_report() {
+        let report: ExploreReport = serde_json::from_value(json!({
+            "v": 1,
+            "budget": ExploreBudget::default().chars_total(80),
+            "sources": [{"server": "linear", "tool": "list_issues",
+                         "args": {"query": "payments", "limit": 20},
+                         "text": "PAY-1 Ledger migration\nPAY-2 Refund flow"},
+                        {"server": "slack", "tool": "list_channels", "args": {},
+                         "text": "#payments-eng #ledger-oncall", "truncated": true}],
+            "chars_used": 68,
+            "skipped": serde_json::to_value(the_plan().skipped).unwrap(),
+            "unreached": [{"server": "linear", "tool": "list_issues", "reason": "char_budget"},
+                          {"server": "drive", "reason": "server_budget"}],
+            "failed": [{"server": "notion", "message": "tools/list: connection refused"}],
+            "empty": 1,
+            "off_domain": 0
+        }))
+        .unwrap();
+        check("explore_report", &report);
+    }
+}
+
+#[cfg(feature = "extract")]
+mod distill_irs {
+    use super::check;
+    use cosmos_llm_memory::connector::ConnectorAttempt;
+    use cosmos_llm_memory::distill::{Distillation, DraftSource, FeedbackNote, RuleDraft};
+    use cosmos_llm_observe::Verdict;
+    use serde_json::json;
+
+    fn notes() -> Vec<FeedbackNote> {
+        vec![
+            FeedbackNote::new("n1", "The hero still says lorem ipsum.")
+                .with_verdict(Verdict::Negative),
+            FeedbackNote::new("n2", "Make THIS button green."),
+        ]
+    }
+
+    fn drafts() -> Vec<RuleDraft> {
+        vec![
+            RuleDraft::new(
+                "No placeholder text ships",
+                "No lorem ipsum or TODO copy anywhere in the output.",
+                "lint",
+                DraftSource::Llm,
+            )
+            .from_notes(["n1"]),
+            RuleDraft::new(
+                "Charts need axis labels.",
+                "Verify future artifacts satisfy: Charts need axis labels.",
+                "self-check scorecard",
+                DraftSource::Heuristic,
+            )
+            .from_notes(["n3"]),
+        ]
+    }
+
+    #[test]
+    fn feedback_note() {
+        check("feedback_note", &notes());
+    }
+
+    #[test]
+    fn rule_draft() {
+        check("rule_draft", &drafts());
+    }
+
+    #[test]
+    fn distillation() {
+        let ds: Vec<Distillation> = serde_json::from_value(json!([
+            {"v": 1, "drafts": serde_json::to_value(drafts()).unwrap(),
+             "model": {"status": "succeeded", "drafts": 1, "invalid": 0},
+             "usage": {"prompt_tokens": 310, "completion_tokens": 64},
+             "one_off": ["n2"], "known": 0, "over_cap": 0},
+            {"v": 1, "drafts": serde_json::to_value(&drafts()[1..]).unwrap(),
+             "model": {"status": "failed", "failure": "truncated",
+                       "message": "the model's reply was cut off at the token limit (max_tokens 256)"},
+             "notes_dropped": ["n25"], "known": 1, "over_cap": 0}
+        ]))
+        .unwrap();
+        check("distillation", &ds);
+    }
+
+    #[test]
+    fn connector_attempt() {
+        let a: Vec<ConnectorAttempt> = serde_json::from_value(json!([
+            {"v": 1, "mode": "propose", "sources": 0, "status": "skipped", "reason": "no_sources"},
+            {"v": 1, "mode": "write", "sources": 2, "status": "succeeded",
+             "proposed": [{"type": "reference", "name": "PAY board",
+                           "body": "Payments issues live on the Linear board PAY."}],
+             "written": ["reference_pay_board"],
+             "dropped": {"invalid": 0, "repeated": 0, "over_cap": 0, "known": 1}}
+        ]))
+        .unwrap();
+        check("connector_attempt", &a);
+    }
+}

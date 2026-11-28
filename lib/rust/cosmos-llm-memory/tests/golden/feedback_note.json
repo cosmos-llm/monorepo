@@ -1,0 +1,11 @@
+[
+  {
+    "id": "n1",
+    "text": "The hero still says lorem ipsum.",
+    "verdict": "negative"
+  },
+  {
+    "id": "n2",
+    "text": "Make THIS button green."
+  }
+]

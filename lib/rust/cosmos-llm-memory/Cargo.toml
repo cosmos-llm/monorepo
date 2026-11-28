@@ -25,6 +25,7 @@ extract = [
   "dep:cosmos-llm-signature",
   "dep:cosmos-llm-adapter",
   "dep:cosmos-llm-tool",
+  "dep:cosmos-llm-observe",
   "dep:sha2",
 ]
 
@@ -41,6 +42,8 @@ cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", default-features
 cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false, optional = true }
 # `IdempotencyKeys`, without the tool crate's async runtime or agent loop.
 cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, optional = true }
+# `Feedback` and `Verdict`, which `distill::FeedbackNote` reads. No client.
+cosmos-llm-observe = { path = "../cosmos-llm-observe", default-features = false, optional = true }
 sha2 = { version = "0.10", optional = true }
 regex = "1.9"
 serde = { version = "1", features = ["derive"] }
@@ -56,5 +59,9 @@ cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, features =
 cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", features = ["client"] }
 cosmos-llm-example = { path = "../cosmos-llm-rust-example", default-features = false }
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "macros"] }
+# A real MCP server (`ToolServer`) for `tests/connector_mcp.rs`, served over
+# an in-memory pipe, and the registry it serves.
+cosmos-llm-backend = { path = "../cosmos-llm-backend", default-features = false, features = ["mcp"] }
+cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "io-util"] }
 tokio-test = "0.4"
