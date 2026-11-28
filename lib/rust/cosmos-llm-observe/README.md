@@ -209,12 +209,24 @@ let record = EvalRecord::builder(run_id, Redactor::builtin())
 `cosmos-llm-evaluate`'s `dataset::Dataset::from_records` turns records into
 a devset.
 
+## Run crystallization
+
+`crystallize::SourcePacket` is a finished run compressed for a proposal
+pipeline: the prompt, a summary, and the last 8 messages at 2000 characters
+each (head-truncated), every string masked. `compression` records the
+estimated tokens before and after, how many messages were dropped, and
+`preserved_source_id`, the run whose trace and transcript keep the
+originals. Build one from messages with `SourcePacket::from_messages`, or,
+with `agent`, from a run's events with `crystallize::from_run`, which goes
+through a `Transcript` (so tool payloads follow the payload policy) and
+returns `None` unless the run ended with a successful verdict.
+
 ## Features
 
 | Feature | Default | Adds |
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo` for the IRs |
-| `agent` | no | `events::EventRedactor`, `trace::TraceBuilder`, `transcript`, `recorder::EvalRecorder` (pulls in `cosmos-llm-tool`) |
+| `agent` | no | `events::EventRedactor`, `trace::TraceBuilder`, `transcript`, `recorder::EvalRecorder`, `crystallize::from_run` (pulls in `cosmos-llm-tool`) |
 
 ## License
 

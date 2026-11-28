@@ -4,6 +4,14 @@
 
 ### Added
 
+- `crystallize` module: `SourcePacket` (prompt, summary, the last 8
+  messages at 2000 characters each, all masked) with `Compression`
+  (`before_tokens`, `after_tokens`, `dropped_messages`,
+  `preserved_source_id`) and configurable `CrystallizeCaps`.
+  `crystallize::from_run` (feature `agent`) builds one from a successful
+  run's events through a `Transcript`. JSON and trongo golden files for
+  `SourcePacket`.
+
 - `objects` module: `ObjectStore`, a content-addressed body store over any
   `cosmos-llm-cache` store, keyed by sha256. Bodies are frozen when stored
   (`freeze_file` reads the file once), text bodies are masked before they

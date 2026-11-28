@@ -86,6 +86,14 @@
 //! private ones need an explicit `promote`, and every record left out is
 //! reported with why.
 //!
+//! ## Proposals
+//!
+//! [`proposal`] holds suggested changes (to a memory entry, a skill, or a
+//! signature's instructions or demos) with provenance, a
+//! [`ReviewPolicy`](proposal::ReviewPolicy) that may apply one without a
+//! person (trusted source, or an eval delta from [`proposal::gate`]), and
+//! idempotent application by proposal id.
+//!
 //! ## Command line
 //!
 //! With the `cli` feature this crate builds `cosmos-llm-evaluate`, which
@@ -104,6 +112,7 @@ pub mod lint;
 mod metric;
 pub mod metrics;
 pub mod panel;
+pub mod proposal;
 pub mod ratchet;
 mod report;
 pub mod rubric;

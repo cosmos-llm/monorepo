@@ -4,6 +4,14 @@
 
 ### Added
 
+- `proposal` module: `Proposal` (target, patch, rationale, provenance,
+  confidence, state, latest review) with content-derived ids,
+  `ReviewPolicy` (`manual`, `auto_if_eval_delta`, `auto_if_trusted`),
+  `Review` with both scores for an eval gate, the async `gate` that runs a
+  devset without and with the patch, idempotent `apply_text` /
+  `apply_demos` that write provenance once, and `ProposalBook`. JSON and
+  trongo golden files for `ProposalBook` and `ReviewPolicy`.
+
 - `dataset` module: `Dataset::from_records` builds a devset from
   `cosmos-llm-observe` `EvalRecord`s, with a filter, `require_complete`
   (default on; collisions between records of one run count as incomplete)

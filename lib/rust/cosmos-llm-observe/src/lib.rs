@@ -21,6 +21,8 @@
 //!   [`ObjectRef`](objects::ObjectRef)s frozen in an
 //!   [`ObjectStore`](objects::ObjectStore), and a list of what is missing.
 //!   With `agent`, `recorder::EvalRecorder` builds one from a run's events.
+//! - [`crystallize`] compresses a successful run into a capped, masked
+//!   [`SourcePacket`](crystallize::SourcePacket) for a proposal pipeline.
 //!
 //! ## Redacting text
 //!
@@ -63,6 +65,7 @@
 //! assert_eq!(v, json!("[REDACTED:tool_input:mcp]"));
 //! ```
 
+pub mod crystallize;
 pub mod export;
 pub mod feedback;
 pub mod objects;

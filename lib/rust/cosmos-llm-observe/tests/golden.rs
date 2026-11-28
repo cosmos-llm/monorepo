@@ -311,4 +311,33 @@ mod record_irs {
         ];
         check_value("tests/golden/object_ref", &refs);
     }
+
+    #[test]
+    fn source_packet() {
+        use cosmos_llm_observe::crystallize::{CrystallizeCaps, PacketRole, SourcePacket};
+        let messages = vec![
+            (
+                PacketRole::User,
+                "Rename the flag, then tell bob@example.com".to_owned(),
+            ),
+            (
+                PacketRole::Tool,
+                "call bash {\"command\":\"rg old_flag\"}".to_owned(),
+            ),
+            (PacketRole::Tool, "src/cli.rs:12: old_flag".to_owned()),
+            (
+                PacketRole::Assistant,
+                "Renamed old_flag to new_flag in src/cli.rs.".to_owned(),
+            ),
+        ];
+        let packet = SourcePacket::from_messages(
+            "run-1",
+            Some("Rename the flag"),
+            Some("Renamed old_flag to new_flag."),
+            &messages,
+            CrystallizeCaps::new(3, 20),
+            &Redactor::builtin(),
+        );
+        check_value("tests/golden/source_packet", &packet);
+    }
 }

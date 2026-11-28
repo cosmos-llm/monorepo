@@ -1,0 +1,15 @@
+[
+  {
+    "type": "manual"
+  },
+  {
+    "type": "auto_if_eval_delta",
+    "min_delta": 0.02
+  },
+  {
+    "type": "auto_if_trusted",
+    "sources": [
+      "run-7"
+    ]
+  }
+]
