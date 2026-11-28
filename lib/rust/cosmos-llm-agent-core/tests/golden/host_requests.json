@@ -1,0 +1,19 @@
+[
+  {
+    "cwd": "/repo"
+  },
+  {
+    "cwd": "/repo",
+    "resume": "s-1",
+    "model": "claude-x",
+    "provider": "anthropic",
+    "reasoning_effort": "high",
+    "mcp_servers": [
+      {
+        "args": [],
+        "command": "docs-mcp",
+        "name": "docs"
+      }
+    ]
+  }
+]

@@ -16,9 +16,9 @@ use super::permission::{
     choose_option, NoApprover, PermissionOption, PermissionOutcome, PermissionRecord,
     UnattendedApprover,
 };
-use super::rpc::{self, Incoming, RpcError, METHOD_NOT_FOUND};
 use super::{AcpSettings, PROTOCOL_VERSION};
 use crate::framer::{Frame, JsonLines};
+use crate::jsonrpc::{self as rpc, Incoming, RpcError, METHOD_NOT_FOUND};
 use crate::launch::{Invocation, Posture, ProtocolTurn};
 use crate::normalize::acp::AcpStream;
 use crate::normalize::NormalizeOptions;
@@ -425,13 +425,13 @@ impl Session<'_> {
             .await
         {
             Ok(_) => Ok(()),
-            Err(Halt::Rpc(second)) => Err(Halt::Rpc(RpcError {
-                code: second.code,
-                message: format!(
+            Err(Halt::Rpc(second)) => Err(Halt::Rpc(RpcError::new(
+                second.code,
+                format!(
                     "could not select model {model:?}: set_config_option: {}; set_model: {}",
                     first.message, second.message
                 ),
-            })),
+            ))),
             Err(other) => Err(other),
         }
     }

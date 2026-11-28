@@ -12,8 +12,8 @@
 //!   [`Condition::Steering`](crate::Condition::Steering)). Stdin is closed
 //!   once the backend reports the end of its turn (a `result` frame), never
 //!   on a `tool_use` stop: the model is paused mid-tool and still reading.
-//! - [`Steering::Rpc`]: a JSON-RPC request on the protocol channel, for ACP
-//!   agents that offer one.
+//! - [`Steering::Rpc`]: a request on the protocol channel, for ACP agents
+//!   that offer one and for pi (`{"type": "steer", "message"}`).
 //!
 //! A [`SteerHandle`] passed in [`RunOptions::steer`](crate::RunOptions::steer)
 //! is the one decision point: [`SteerHandle::inject`] delivers or says why
@@ -46,10 +46,12 @@ pub enum Steering {
     ///
     /// [`PromptMethod::Stdin`]: crate::PromptMethod::Stdin
     StdinJsonl,
-    /// A JSON-RPC request with `{"sessionId", "prompt": [text block]}` on the
-    /// protocol channel. Only for [`StreamFormat::AcpJsonRpc`].
+    /// A request on the protocol channel: for [`StreamFormat::AcpJsonRpc`],
+    /// a JSON-RPC request with `{"sessionId", "prompt": [text block]}`; for
+    /// [`StreamFormat::PiRpc`], the pi command `{"type": method, "message"}`.
     ///
     /// [`StreamFormat::AcpJsonRpc`]: crate::StreamFormat::AcpJsonRpc
+    /// [`StreamFormat::PiRpc`]: crate::StreamFormat::PiRpc
     Rpc {
         /// The request's method.
         method: String,

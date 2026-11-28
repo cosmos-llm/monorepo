@@ -13,6 +13,10 @@
 //! - [`input`]: the `ask_user` tool's interactive asker and its answer
 //!   cache in the session log (../TODO/-1134), answered by
 //!   [`Op::RespondInput`].
+//! - [`host`]: the reverse of `cosmos-llm-backend`, so editors and agent
+//!   hosts can drive a core: ACP ([`host::acp::serve_acp`]) and
+//!   open-design's JSONL profile ([`host::profile::serve_profile`]), behind
+//!   `exec --protocol acp|dsh-profile` (../TODO/-1133).
 //! - [`budget`]: how full the window is, before sending (160).
 //! - [`skill`]: `SKILL.md` folders from ordered roots, with shadowing,
 //!   rename aliases, a path preamble and pre-flight reads (1105). One
@@ -59,6 +63,7 @@ pub mod error;
 pub mod eval;
 pub mod exec;
 pub mod hooks;
+pub mod host;
 pub mod input;
 pub mod policy;
 pub mod protocol;
@@ -87,6 +92,7 @@ pub use hooks::{
     HookDecision, HookEvent, HookOutcome, HookPayload, HookResponse, HookRunner, HookSpec,
     HookTrust, LoadedHooks, PayloadFormat, PendingHooks,
 };
+pub use host::{CoreFactory, HostProtocol, HostRequest};
 pub use input::{InteractiveAsker, SessionAnswerCache};
 pub use policy::{
     ApprovalMode, PolicyApprover, PolicyEngine, PolicySpec, PolicyVerdict, Rule, ShellParse,

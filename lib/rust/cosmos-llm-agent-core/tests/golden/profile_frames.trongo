@@ -1,0 +1,35 @@
+[
+  {
+    :capabilities {:session_cancel true :session_resume true :structured_events true}
+    :plugin_version "0.1.0"
+    :protocol_version 1
+    :runtime "open-design"
+    :type "probe"
+    :v 1
+  }
+  {
+    :capabilities {:session_cancel true :session_resume true :structured_events true}
+    :plugin_version "0.1.0"
+    :protocol_version 1
+    :runtime "open-design"
+    :type "ready"
+    :v 1
+  }
+  {:request_id "r1" :resumed false :session_id "s-1" :type "session" :v 1}
+  {:content "Planning" :request_id "r1" :type "thinking" :v 1}
+  {:content "Done" :request_id "r1" :type "text" :v 1}
+  {:arguments "{\"file_path\":\"a.rs\"}" :call_id "c1" :name "read" :request_id "r1" :type "tool_call" :v 1}
+  {:call_id "c1" :is_error false :name "read" :output "fn main() {}" :request_id "r1" :type "tool_result" :v 1}
+  {:cache_read_tokens 100 :input_tokens 120 :model "claude-x" :output_tokens 30 :provider "anthropic" :request_id "r1" :type "usage" :v 1}
+  {:output "Done" :request_id "r1" :resume_rejected false :session_id "s-1" :status "completed" :stop_reason "finished" :type "result" :v 1}
+  {
+    :error {:code "DSH_PROFILE_RESUME_REJECTED" :message "no such session: s-9"}
+    :request_id "r1"
+    :resume_rejected true
+    :session_id "s-9"
+    :status "failed"
+    :type "result"
+    :v 1
+  }
+  {:code "DSH_PROFILE_INVALID_COMMAND" :message "the host sent an invalid profile command" :type "protocol_error" :v 1}
+]

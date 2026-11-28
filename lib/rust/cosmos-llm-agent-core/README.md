@@ -40,6 +40,7 @@ while let Some(ev) = events.recv().await {
 | `compaction` | `CompactionPlan`, the `Compactor` seam, `SummarizingCompactor` (default) and `DropCompactor`, registered by name as `CompactorPlugin`; `compaction` config section |
 | `ag_ui` | `AgUiEncoder`: `AgentEvent` → AG-UI 1.0 events with a per-run `seq`, `frames_after` for resume, `AgUiFrame::to_sse`; optional `EventRedactor` |
 | `exec`, `cli` | headless driver `run_exec` / `ExecResult`; `cli::exec_main()` behind the `cli` feature |
+| `host` | being driven: `host::acp::serve_acp` (the core as an ACP agent) and `host::profile::serve_profile` (open-design's JSONL profile), over any `CoreFactory` |
 | `config`, `eval` | `CoreConfig`, loading `.trongo` / TOML, the sandbox and host builtins |
 | `trongo` | `from_trongo` / `to_trongo` for the IR types |
 
@@ -91,6 +92,28 @@ cost limit, 73 awaiting input, 130 interrupted. Anything the policy would ask
 about is denied with a reason the model sees. With `--ask-user`, a question
 with no default stops the run with exit code 73 and the question as JSON
 (`ExecResult::pending_input`). See `exec` module docs.
+
+### Being driven by a host
+
+`exec --protocol acp` serves the Agent Client Protocol on stdio, so an editor
+can use the core as its agent. `session/new` and `session/load` start a core
+in the cwd the editor names (`session/load` replays the transcript),
+`session/prompt` is `Op::UserInput` and answers with the run's `stopReason`,
+`session/cancel` interrupts, and `session/set_mode` / `session/set_model` are
+`Op::SetMode` / `Op::SetModel`. Events go out as `session/update`s (the
+encoder is `cosmos_llm_backend::acp::server::UpdateEncoder`). Approval
+questions become `session/request_permission` (`allow_once`,
+`allow_always`, `reject_once`), and so do `ask_user` choices and
+confirmations (one option per answer, plus `decline`); a form question gets
+`UserAnswer::Unavailable`.
+
+`exec --protocol dsh-profile` speaks open-design's JSONL agent-host profile:
+a `ready` frame, then one `execute` (or `cancel`, `probe`) and the run as
+`session`, `text`, `thinking`, `tool_call`, `tool_result`, `usage` and a
+final `result` (`completed`, `cancelled`, `failed`). `--probe` prints the
+probe frame and exits. Approvals are denied and questions get their
+defaults, as in plain `exec`. The frames are `host::profile::ProfileFrame`
+and `ProfileCommand` (goldens `profile_frames`, `profile_commands`).
 
 ## Commands, hooks, subagents
 

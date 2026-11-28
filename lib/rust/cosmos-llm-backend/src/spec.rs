@@ -247,27 +247,30 @@ impl BackendSpec {
             .prompt_delivery
             .methods
             .contains(&PromptMethod::Protocol);
-        let acp = self.stream_format == StreamFormat::AcpJsonRpc;
-        if acp && self.prompt_delivery.methods != [PromptMethod::Protocol] {
-            errors.push(
-                "stream_format acp_json_rpc needs prompt_delivery.methods [protocol]".to_owned(),
-            );
-        } else if protocol && !acp {
+        let format = self.stream_format;
+        if format.is_protocol() && self.prompt_delivery.methods != [PromptMethod::Protocol] {
+            errors.push(format!(
+                "stream_format {} needs prompt_delivery.methods [protocol]",
+                format.name()
+            ));
+        } else if protocol && !format.is_protocol() {
             errors.push(format!(
                 "prompt_delivery allows Protocol but stream_format {:?} has no protocol",
                 self.stream_format
             ));
         }
+        let rpc_steering = matches!(format, StreamFormat::AcpJsonRpc | StreamFormat::PiRpc);
         match &self.steering {
             Steering::StdinJsonl
-                if acp || !self.prompt_delivery.methods.contains(&PromptMethod::Stdin) =>
+                if format.is_protocol()
+                    || !self.prompt_delivery.methods.contains(&PromptMethod::Stdin) =>
             {
                 errors.push(
                     "steering stdin_jsonl needs prompt_delivery.methods to allow stdin".to_owned(),
                 );
             }
-            Steering::Rpc { .. } if !acp => {
-                errors.push("steering rpc needs stream_format acp_json_rpc".to_owned());
+            Steering::Rpc { .. } if !rpc_steering => {
+                errors.push("steering rpc needs stream_format acp_json_rpc or pi_rpc".to_owned());
             }
             Steering::Rpc { method } if method.trim().is_empty() => {
                 errors.push("steering rpc has no method".to_owned());
@@ -516,8 +519,9 @@ pub enum PromptMethod {
     /// Written to a temporary file substituted for `{prompt_file}`.
     File,
     /// Sent over the stream protocol once the process is up (ACP
-    /// `session/prompt`). Stdin stays open as the protocol channel. Only
-    /// valid, and required, for [`StreamFormat::AcpJsonRpc`].
+    /// `session/prompt`, Codex `turn/start`, pi `prompt`). Stdin stays open
+    /// as the protocol channel. Only valid, and required, for the formats
+    /// where [`StreamFormat::is_protocol`] holds.
     Protocol,
 }
 
@@ -549,8 +553,43 @@ pub enum StreamFormat {
     GeminiStreamJson,
     /// ACP JSON-RPC over stdio (`-1128`).
     AcpJsonRpc,
+    /// `codex app-server`: Codex's JSON-RPC thread/turn protocol over stdio
+    /// (`-1129`, [`crate::codex_app`]).
+    CodexAppServer,
+    /// `pi --mode rpc`: pi's JSON-lines command/event protocol (`-1129`,
+    /// [`crate::pi_rpc`]).
+    PiRpc,
     /// Plain text.
     Plain,
+}
+
+impl StreamFormat {
+    /// Whether the prompt goes over a protocol the engine speaks with the
+    /// process ([`PromptMethod::Protocol`]) rather than on the command line.
+    ///
+    /// ```
+    /// use cosmos_llm_backend::StreamFormat;
+    ///
+    /// assert!(StreamFormat::PiRpc.is_protocol());
+    /// assert!(!StreamFormat::CodexJson.is_protocol());
+    /// ```
+    pub fn is_protocol(self) -> bool {
+        matches!(self, Self::AcpJsonRpc | Self::CodexAppServer | Self::PiRpc)
+    }
+
+    /// The snake_case name, as in a spec file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ClaudeStreamJson => "claude_stream_json",
+            Self::CodexJson => "codex_json",
+            Self::OpencodeJson => "opencode_json",
+            Self::GeminiStreamJson => "gemini_stream_json",
+            Self::AcpJsonRpc => "acp_json_rpc",
+            Self::CodexAppServer => "codex_app_server",
+            Self::PiRpc => "pi_rpc",
+            Self::Plain => "plain",
+        }
+    }
 }
 
 /// Whether a backend can run without its "don't ask" flags.
@@ -566,7 +605,8 @@ pub enum ApprovalRouting {
     /// Without the flags the CLI's non-interactive mode refuses calls that
     /// need approval. It never hangs, but nobody is asked either.
     Denies,
-    /// The CLI sends approval requests to us (ACP, `-1128`).
+    /// The CLI sends approval requests to us (ACP, `-1128`; the Codex
+    /// app-server, `-1129`).
     Routed,
 }
 

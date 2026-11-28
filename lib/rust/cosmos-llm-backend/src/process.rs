@@ -47,6 +47,9 @@ pub enum SpawnError {
 pub struct ExitInfo {
     /// Exit code; `None` when killed by a signal.
     pub code: Option<i32>,
+    /// The signal that ended it, on Unix (`15` for `SIGTERM`, `9` for
+    /// `SIGKILL`).
+    pub signal: Option<i32>,
     /// The last [`STDERR_TAIL_BYTES`] of stderr.
     pub stderr_tail: String,
 }
@@ -304,9 +307,72 @@ impl BackendProcess {
         };
         Ok(ExitInfo {
             code: status.code(),
+            signal: signal_of(&status),
             stderr_tail,
         })
     }
+
+    /// Ends a process whose stdin is the protocol channel, by the rules the
+    /// protocol drivers follow ([`crate::driver`]): close stdin (the caller
+    /// has dropped its [`take_stdin`](Self::take_stdin) handle), wait `grace`
+    /// for it to exit, then send `SIGTERM` and wait `term_grace`, then kill
+    /// it. Off Unix there is no `SIGTERM` step.
+    ///
+    /// # Errors
+    ///
+    /// An I/O error waiting for the process.
+    pub async fn shutdown(
+        mut self,
+        grace: std::time::Duration,
+        term_grace: std::time::Duration,
+    ) -> std::io::Result<ExitInfo> {
+        self.stdin_pipe = None;
+        self.stdin_lines = None;
+        if tokio::time::timeout(grace, self.child.wait())
+            .await
+            .is_err()
+        {
+            if terminate(self.child.id()) {
+                if tokio::time::timeout(term_grace, self.child.wait())
+                    .await
+                    .is_err()
+                {
+                    let _ = self.child.kill().await;
+                }
+            } else {
+                let _ = self.child.kill().await;
+            }
+        }
+        // Exited by now; this only collects the status and stderr.
+        self.wait_or_kill(None).await
+    }
+}
+
+/// Sends `SIGTERM`. False when there is no process or no such signal.
+#[cfg(unix)]
+fn terminate(pid: Option<u32>) -> bool {
+    let Some(pid) = pid.and_then(|p| libc::pid_t::try_from(p).ok()) else {
+        return false;
+    };
+    // SAFETY: `kill` takes plain integers and has no memory effects; the pid
+    // is our own child's, which has not been reaped (we hold its `Child`).
+    unsafe { libc::kill(pid, libc::SIGTERM) == 0 }
+}
+
+#[cfg(not(unix))]
+fn terminate(_pid: Option<u32>) -> bool {
+    false
+}
+
+#[cfg(unix)]
+fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn signal_of(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
 }
 
 impl Drop for BackendProcess {

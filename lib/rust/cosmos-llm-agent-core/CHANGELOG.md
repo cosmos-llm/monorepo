@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Host protocols (1133): `host::acp::serve_acp` serves the core as an ACP
+  agent (`initialize`, `session/new`, `session/load` with transcript replay,
+  `session/prompt`, `session/cancel`, `session/set_mode`,
+  `session/set_model`, `session/set_config_option`), lowering events with
+  the backend's `acp::server::UpdateEncoder`; approvals and `ask_user`
+  choices and confirmations become `session/request_permission`s answered
+  with `Op::Approve` / `Op::RespondInput`. `host::profile::serve_profile`
+  speaks open-design's JSONL profile (`ProfileCommand`, `ProfileFrame`,
+  `ProfileLine`; goldens `profile_commands`, `profile_frames`). Both start
+  cores through a `CoreFactory` from a `HostRequest` (golden
+  `host_requests`). `exec --protocol acp|dsh-profile` and `--probe` wire
+  them to stdio (the `cli` feature now enables `tokio/io-std`).
 - AG-UI (1135): `ag_ui::AgUiEncoder` lowers `AgentEvent`s into AG-UI 1.0
   events (`AG_UI_PROTOCOL_VERSION`), each an `AgUiFrame` with a per-run
   `seq` that rises by one. Text, reasoning and tool calls are bracketed
