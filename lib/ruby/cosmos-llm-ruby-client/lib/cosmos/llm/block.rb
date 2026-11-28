@@ -165,11 +165,12 @@ module Cosmos
         def to_h = Block.compact('type' => 'image', 'source' => source.to_h, 'cache' => cache&.to_s)
       end
 
-      # A document such as a PDF.
-      Document = Data.define(:source, :mime_type, :cache) do
-        def initialize(source:, mime_type: nil, cache: nil)
+      # A document such as a PDF. +filename+ is optional; OpenAI wants one
+      # for inline file data, and text converters name the file with it.
+      Document = Data.define(:source, :mime_type, :cache, :filename) do
+        def initialize(source:, mime_type: nil, cache: nil, filename: nil)
           super(source: source.is_a?(Hash) ? Source.from_h(source) : source,
-                mime_type: mime_type, cache: Block.cache_hint(cache))
+                mime_type: mime_type, cache: Block.cache_hint(cache), filename: filename)
         end
 
         # @return [String, nil] +mime_type+, or the source's +media_type+
@@ -178,7 +179,7 @@ module Cosmos
         # @return [Hash]
         def to_h
           Block.compact('type' => 'document', 'source' => source.to_h, 'mime_type' => mime_type,
-                        'cache' => cache&.to_s)
+                        'filename' => filename, 'cache' => cache&.to_s)
         end
       end
 
@@ -304,7 +305,8 @@ module Cosmos
         case type
         when 'text' then { text: get[:text], cache: get[:cache] }
         when 'image' then { source: get[:source], cache: get[:cache] }
-        when 'document' then { source: get[:source], mime_type: get[:mime_type], cache: get[:cache] }
+        when 'document'
+          { source: get[:source], mime_type: get[:mime_type], cache: get[:cache], filename: get[:filename] }
         when 'audio' then { source: get[:source], mime_type: get[:mime_type] }
         when 'thinking'
           { text: get[:text] || get[:thinking], signature: get[:signature], origin: get[:origin] }

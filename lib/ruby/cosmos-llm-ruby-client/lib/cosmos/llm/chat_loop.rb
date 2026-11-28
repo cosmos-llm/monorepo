@@ -35,24 +35,33 @@ module Cosmos
       # Appends a user message and runs {#complete}.
       #
       # @param content [String, Array<Block>, Message] a {Message} is added as it is
+      # @param with [Object, Array, nil] attachments: paths, URLs, IOs,
+      #   bytes, hashes or blocks ({Attachment.from}); they go before the
+      #   text
       # @yield [StreamChunk] streams when given
       # @return [Message, nil] as for {#complete}
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are open
-      def ask(content, &)
-        ask_later(content)
+      # @raise [AttachmentError] for an attachment that cannot be read
+      # @example
+      #   chat.ask('What is in this picture?', with: 'shot.png')
+      #   chat.ask('Compare them', with: ['spec.pdf', 'https://example.com/v2.pdf'])
+      def ask(content, with: nil, &)
+        ask_later(content, with: with)
         complete(&)
       end
 
       # Appends a user message and does nothing else.
       #
       # @param content [String, Array<Block>, Message]
+      # @param with [Object, Array, nil] attachments, as for {#ask}
       # @return [self]
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are
       #   open: a user message after them would make the history invalid.
       #   Answer, approve or decline them first.
-      def ask_later(content)
+      def ask_later(content, with: nil)
         refuse_open_calls!('add a user message')
-        add_message(content.is_a?(Message) ? content : Message.user(content))
+        message = content.is_a?(Message) ? content : Message.user(content)
+        add_message(with.nil? ? message : with_attachments(message, with))
       end
 
       # Requests one reply to the history as it stands and appends it. Its
@@ -213,6 +222,14 @@ module Cosmos
         end
 
         messages.reverse_each.find { |m| m.role == :assistant }
+      end
+
+      # +message+ with the blocks for +sources+ before its content. A URL
+      # whose type its name does not tell is fetched through the client.
+      def with_attachments(message, sources)
+        fetcher = @client.respond_to?(:attachment_fetcher) ? @client.attachment_fetcher : nil
+        blocks = Attachment.blocks(sources, fetcher: fetcher)
+        message.with(content: [*blocks, *message.content])
       end
 
       def refuse_open_calls!(action)

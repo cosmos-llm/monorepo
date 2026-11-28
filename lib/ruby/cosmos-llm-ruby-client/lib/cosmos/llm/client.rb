@@ -592,6 +592,20 @@ module Cosmos
         (klass.respond_to?(:slug) ? klass.slug : klass.name.split('::').last.downcase).to_sym
       end
 
+      # Fetches attachment URLs for this client: checked against its egress
+      # policy (the one in force when the fetch happens, route
+      # +:attachment+), with its timeout. Its provider uses it for URLs
+      # the protocol cannot pass on; {Chat#ask} uses it for a URL whose type
+      # its name does not tell.
+      #
+      # @return [Attachment::Fetcher]
+      def attachment_fetcher
+        @attachment_fetcher ||= Attachment::Fetcher.new(
+          policy: -> { @egress_policy }, timeout: -> { @transport_options[:timeout] },
+          max_bytes: Cosmos::Llm.configuration.attachment_max_bytes
+        )
+      end
+
       # Sends a chat request and returns the assistant {Message}, streamed
       # when a block is given. This is the {Message}-returning counterpart
       # of {#completion} and {#stream}, and what {Chat} sends through: the
@@ -754,6 +768,7 @@ module Cosmos
       def apply_transport
         @provider.transport = @transport_options if @provider.respond_to?(:transport=)
         @provider.assume_model_exists = @assume_model_exists if @provider.respond_to?(:assume_model_exists=)
+        @provider.attachment_fetcher = attachment_fetcher if @provider.respond_to?(:attachment_fetcher=)
       end
 
       # Removes +key+ (string and symbol), so it is not passed to the

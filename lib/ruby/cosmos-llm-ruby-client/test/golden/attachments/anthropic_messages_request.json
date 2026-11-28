@@ -1,0 +1,35 @@
+{
+  "model": "claude-sonnet-4-6",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+          }
+        },
+        {
+          "type": "document",
+          "source": {
+            "type": "base64",
+            "media_type": "application/pdf",
+            "data": "JVBERi0xLjQKMSAwIG9iaiA8PCA+PiBlbmRvYmoKdHJhaWxlciA8PCA+PgolJUVPRgo="
+          }
+        },
+        {
+          "type": "text",
+          "text": "<file name=\"notes.md\" mime_type=\"text/markdown\">\n# Notes\n\nShip it.\n</file>"
+        },
+        {
+          "type": "text",
+          "text": "Summarize these."
+        }
+      ]
+    }
+  ],
+  "max_tokens": 1024
+}

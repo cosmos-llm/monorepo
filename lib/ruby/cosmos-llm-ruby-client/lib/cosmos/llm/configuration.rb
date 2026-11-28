@@ -105,6 +105,30 @@ module Cosmos
       #   users that must not see conversations.
       attr_accessor :redact_error_messages
 
+      # Converters that turn an attachment a provider or model cannot take
+      # into text, keyed by MIME type (+"text/csv"+, +"image/*"+, +"*"+);
+      # see {Attachment::Converters}. Starts with the shipped text
+      # converter under +"*"+.
+      #
+      # @example
+      #   config.attachment_converters['application/vnd.openxmlformats-officedocument.wordprocessingml.document'] =
+      #     [->(att) { Docx.to_text(att.data) }]
+      #
+      # @return [Hash{String => Array<#call>}]
+      def attachment_converters
+        @attachment_converters ||= Attachment::Converters.defaults
+      end
+
+      # @param table [Hash{String => Array<#call>}, nil] nil restores the defaults
+      attr_writer :attachment_converters
+
+      # @return [Integer] the largest attachment the client fetches itself
+      #   (bytes); defaults to {Attachment::Fetcher::MAX_BYTES}
+      def attachment_max_bytes = @attachment_max_bytes || Attachment::Fetcher::MAX_BYTES
+
+      # @param bytes [Integer, nil]
+      attr_writer :attachment_max_bytes
+
       # @return [Hash<Symbol, OpenStruct>] Hash of provider configurations keyed by provider name
       attr_reader :providers
 
@@ -133,6 +157,8 @@ module Cosmos
         @log_level = nil
         @log_bodies = nil
         @redact_error_messages = nil
+        @attachment_converters = nil
+        @attachment_max_bytes = nil
         @default_provider = 'openai'
         load_from_env
       end

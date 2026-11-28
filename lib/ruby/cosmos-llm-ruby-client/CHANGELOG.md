@@ -1,5 +1,30 @@
 ## [Unreleased]
 
+- Attachments (1046): `Chat#ask(text, with:)` and `ask_later(text, with:)` take paths,
+  `Pathname`s, IOs, http(s) and `data:` URLs, raw bytes, hashes and blocks.
+  `Cosmos::Llm::Attachment.from(source, mime_type:, filename:)` lowers one to an `Image`,
+  `Document` or `Audio` block, detecting the MIME type from magic bytes, then the extension
+  (`Attachment::MimeType`, no new dependency). Before a request is rendered,
+  `Attachment::Preparer` fits every attachment, in messages and tool results, to the protocol
+  and the model: URLs the API fetches itself are passed through; others (a PDF or audio URL on
+  chat completions) are fetched by the client under its egress policy
+  (`Client#attachment_fetcher`, route `:attachment`, `Egress::Policy#check_fetch`, redirects
+  rechecked, a 20 MiB cap set by `config.attachment_max_bytes`); a type the protocol cannot
+  carry, or one the model registry's `modalities` say the model lacks (skipped with
+  `assume_model_exists`), goes through `config.attachment_converters` (keyed by exact type,
+  `type/*` and `*`; the shipped converter sends text files as a `<file>`-tagged text block),
+  and otherwise raises the new `UnsupportedAttachmentError` (`< InvalidRequestError`, variant
+  `unsupported_attachment`). Unreadable sources raise `AttachmentError` (a `LocalError`).
+  `Block::Document` has an optional `filename`, sent as the chat-completions `file.filename`.
+- **Behaviour changes (1046).** Gemini sends images, documents and audio from tool results as
+  parts after the function responses, with a note in the response text; it used to drop them.
+  Chat completions moves audio out of tool results, as it already moved images and
+  documents. Gemini's legacy hash path lowers `image` / `document` / `audio` and `image_url`
+  hashes and raises for other unknown blocks instead of sending empty text. Every protocol
+  raises `UnsupportedAttachmentError` (an `InvalidRequestError`, as before) for media it cannot
+  carry, now including image types the API rejects (TIFF, SVG, ...) and audio other than
+  WAV/MP3 on chat completions, where it used to send them.
+
 - Reworked the error hierarchy so the classes are the ones actually raised (1053).
   `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,
   `code`, `param`, `provider_message` and `retry_after` (seconds, from `Retry-After`), plus

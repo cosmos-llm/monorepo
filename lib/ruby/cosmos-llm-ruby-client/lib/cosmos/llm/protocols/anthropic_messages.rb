@@ -45,6 +45,20 @@ module Cosmos
         def self.operations = %i[chat stream]
         def self.label = 'Anthropic Messages'
 
+        # Image types the API takes.
+        IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp].freeze
+
+        # Images in those types and PDF documents, inline, by URL or by
+        # file id. No audio, video or other documents (text is converted;
+        # see {Attachment::Converters}).
+        def self.media_support(blk)
+          case blk
+          when Block::Image then media_from(blk, types: IMAGE_TYPES, sources: %i[base64 url file_id])
+          when Block::Document then media_from(blk, types: %w[application/pdf], sources: %i[base64 url file_id])
+          else :unsupported
+          end
+        end
+
         # --- instance seams ------------------------------------------------
 
         # Only +json_schema+: Messages has no schema-free JSON mode.
@@ -310,10 +324,7 @@ module Cosmos
             return nil if blk.text.empty?
 
             cached({ 'type' => 'text', 'text' => blk.text }, blk.cache)
-          when Block::Image then cached({ 'type' => 'image', 'source' => source(blk.source) }, blk.cache)
-          when Block::Document
-            cached({ 'type' => 'document', 'source' => source(blk.source, blk.media_type) }, blk.cache)
-          when Block::Audio then unsupported!('Anthropic', 'audio')
+          when Block::Image, Block::Document, Block::Audio then media(blk)
           when Block::Thinking
             return nil unless blk.signature
 
@@ -322,6 +333,16 @@ module Cosmos
           when Block::ToolUse then { 'type' => 'tool_use', 'id' => blk.id, 'name' => blk.name, 'input' => blk.input }
           when Block::ToolResult then tool_result(blk)
           end
+        end
+
+        # @api private
+        def self.media(blk)
+          unless media_support(blk) == :native
+            unsupported_attachment!('Anthropic', blk, blk.is_a?(Block::Audio) ? 'audio' : 'this attachment')
+          end
+
+          type = blk.is_a?(Block::Image) ? 'image' : 'document'
+          cached({ 'type' => type, 'source' => source(blk.source, Attachment::Preparer.mime_type(blk)) }, blk.cache)
         end
 
         # @api private
