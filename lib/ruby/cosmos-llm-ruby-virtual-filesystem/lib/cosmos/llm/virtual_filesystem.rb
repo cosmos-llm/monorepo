@@ -68,6 +68,8 @@ module Cosmos
   end
 end
 
+require 'cosmos/llm/virtual_filesystem/tree_edits'
 require 'cosmos/llm/virtual_filesystem/filesystem'
+require 'cosmos/llm/virtual_filesystem/store'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

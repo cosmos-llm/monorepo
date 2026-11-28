@@ -2,6 +2,7 @@
 
 require 'json'
 require 'timeout'
+require 'cosmos/llm/human_input'
 
 module Cosmos
   module Llm
@@ -49,9 +50,14 @@ module Cosmos
         # @param tool [Definition]
         # @param params [Hash]
         # @param call [Object, nil]
-        # @return [Outcome]
-        def self.outcome(tool, params = {}, call: nil)
-          value, rescued = invoke(tool, params, call)
+        # A {Cosmos::Llm::ToolTask} the tool returns is passed back as it
+        # is, for a +Chat+ to wait on.
+        #
+        # @return [Outcome, Cosmos::Llm::ToolTask]
+        def self.outcome(tool, params = {}, call: nil, &run)
+          value, rescued = invoke(tool, params, call, &run)
+          return value if value.is_a?(Cosmos::Llm::ToolTask)
+
           rescued && !value.is_a?(Outcome) ? Outcome.from(value, is_error: true) : Outcome.from(value)
         rescue ValidationError => e
           Outcome.error('error' => "Invalid tool arguments: #{e.message}")
@@ -63,15 +69,22 @@ module Cosmos
 
         # Validates, runs the handler under the timeout, and applies
         # +rescue_from+. Returns the value and whether a handler rescued it.
+        # A block runs instead of the handler (a +resume+), given the
+        # validated input. A question the tool asks
+        # (+Cosmos::Llm::InputRequiredError+) is not a failure: it passes
+        # through untouched, so a +Chat+ can pause the call.
         #
         # @api private
-        def self.invoke(tool, params, call)
-          raise NoHandlerError, "Tool '#{tool.name}' has no execution handler" unless tool.handler
+        def self.invoke(tool, params, call, &run)
+          raise NoHandlerError, "Tool '#{tool.name}' has no execution handler" unless tool.handler || run
 
           params = normalize_params(params || {})
           begin
             validated = validate_and_apply_defaults(tool, params)
-            [with_timeout(tool) { HandlerSignature.new(tool.handler).call(validated, call) }, false]
+            run ||= ->(input) { HandlerSignature.new(tool.handler).call(input, call) }
+            [with_timeout(tool) { run.call(validated) }, false]
+          rescue Cosmos::Llm::InputRequiredError
+            raise
           rescue StandardError => e
             rescuer = tool.rescue_handler_for(e)
             raise_unrescued(tool, e) unless rescuer

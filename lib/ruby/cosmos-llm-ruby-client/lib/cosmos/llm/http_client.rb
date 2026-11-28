@@ -9,6 +9,7 @@ require 'json'
 require 'event_stream_parser'
 require 'ostruct'
 require 'cosmos/llm/transport'
+require 'cosmos/llm/instrumentation'
 
 module Cosmos
   module Llm
@@ -53,8 +54,7 @@ module Cosmos
       def initialize(url:, settings: nil, retry_delay: nil, sleeper: nil, clock: nil, random: nil) # rubocop:disable Metrics/ParameterLists
         @base_url = url
         @settings = settings.nil? ? default_settings : Transport::Settings.coerce(settings)
-        @retrier = Transport::Retrier.new(@settings.retry_policy, retry_delay: retry_delay, sleeper: sleeper,
-                                                                  clock: clock, random: random)
+        @retrier = build_retrier(retry_delay: retry_delay, sleeper: sleeper, clock: clock, random: random)
         @conn = Faraday.new(url: url, request: { timeout: @settings.timeout,
                                                  open_timeout: @settings.open_timeout }.compact) do |faraday|
           faraday.request :json
@@ -75,7 +75,9 @@ module Cosmos
         request = Request.new(@conn, path)
         yield request if block_given?
 
-        @retrier.run(idempotent: false) { Response.new(@conn.post(path) { |req| apply(req, request) }) }
+        Instrumentation.logged(path, request) do
+          @retrier.run(idempotent: false) { Response.new(@conn.post(path) { |req| apply(req, request) }) }
+        end
       end
 
       # Performs a POST request with streaming support for Server-Sent Events (SSE).
@@ -110,19 +112,13 @@ module Cosmos
         stream_request = StreamRequest.new(@conn, path)
         yield stream_request if block_given?
 
-        started = false
-        @retrier.run(-> { !started }) do
-          stream_request.options.on_data = sse_handler(stream_request.chunk_handler) { started = true }
-          stream_once(path, stream_request)
-        end
+        Instrumentation.logged(path, stream_request, stream: true) { stream_with_retries(path, stream_request) }
       end
 
       # Checks if this HTTP client supports streaming
       #
       # @return [Boolean] true if streaming is supported
-      def streaming_supported?
-        true
-      end
+      def streaming_supported? = true
 
       # @param path [String]
       # @yield [Request] to set headers
@@ -177,6 +173,23 @@ module Cosmos
       end
 
       private
+
+      # A retrier for this connection that sends a +retry_decided+ event
+      # per failed attempt.
+      def build_retrier(**options)
+        Transport::Retrier.new(@settings.retry_policy, **options).tap do |retrier|
+          retrier.on_attempt = Instrumentation.retry_observer(@base_url)
+        end
+      end
+
+      # Retries a stream only until bytes of a successful response arrive.
+      def stream_with_retries(path, stream_request)
+        started = false
+        @retrier.run(-> { !started }) do
+          stream_request.options.on_data = sse_handler(stream_request.chunk_handler) { started = true }
+          stream_once(path, stream_request)
+        end
+      end
 
       def default_settings
         config = Cosmos::Llm.configuration if Cosmos::Llm.respond_to?(:configuration)

@@ -1,25 +1,31 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/tool'
+require_relative 'workspace'
 
 module Cosmos
   module Llm
     module Tool
       module Preset
-        # Grep (search) preset tool (virtual filesystem)
+        # Grep (search) preset tool
         #
-        # Provides functionality to search for patterns in files within the
-        # virtual filesystem using regular expressions.
+        # Searches file contents with a regular expression. +file_pattern+
+        # limits the files searched, with the same glob syntax as the +glob+
+        # tool ({Preset.path_matcher}). Binary files (holding a NUL byte) are
+        # skipped. A large result is spilled (see {Workspace}).
         #
         # @example Using the grep tool
         #   tool = Cosmos::Llm::Tool::Preset.grep(filesystem)
         #   result = tool.call(pattern: 'TODO', file_pattern: '*.rb')
         #
-        # @param filesystem [Cosmos::Llm::VirtualFilesystem::Filesystem] The virtual filesystem to search
+        # @param filesystem [Workspace, VirtualFilesystem::Store, VirtualFilesystem::Filesystem]
+        #   what to search, coerced with {Workspace.for}
         # @return [Cosmos::Llm::Tool::Definition] A grep search tool
         def self.grep(filesystem)
+          workspace = Workspace.for(filesystem)
           Cosmos::Llm::Tool.define(:grep, register: false) do
             description 'Search for patterns in files using regular expressions within the virtual filesystem'
+            effect :read_only
 
             parameter :pattern,
                       type: :string,
@@ -32,89 +38,51 @@ module Cosmos
                       description: 'File pattern to include in search (e.g., "*.rb", "*.{js,ts}")'
 
             execute do |params|
-              search_pattern = params[:pattern]
-              file_pattern = params[:file_pattern]
+              workspace.deliver(:grep, Preset::Grep.run(workspace, params[:pattern], params[:file_pattern]))
+            end
+          end
+        end
 
-              begin
-                regex = Regexp.new(search_pattern)
+        # The grep tool's implementation.
+        # @api private
+        module Grep
+          # @param workspace [Workspace]
+          # @param pattern [String] a regular expression
+          # @param file_pattern [String, nil] a glob
+          # @return [Hash]
+          def self.run(workspace, pattern, file_pattern)
+            regex = Regexp.new(pattern)
+            files = searchable(workspace, file_pattern)
+            matches = files.flat_map { |entry| matches_in(entry, regex) }
+            { success: true, pattern: pattern, file_pattern: file_pattern, matches: matches,
+              match_count: matches.length, files_searched: files.length,
+              files_with_matches: matches.map { |m| m[:file] }.uniq.length }
+          rescue RegexpError => e
+            { success: false, error: "Invalid regex pattern: #{e.message}", pattern: pattern }
+          rescue StandardError => e
+            { success: false, error: e.message, pattern: pattern }
+          end
 
-                # Get all files
-                all_files = filesystem.all_files
+          # The text files to search: binary files and files without content
+          # are skipped.
+          # @api private
+          def self.searchable(workspace, file_pattern)
+            entries = workspace.entries(file_pattern)
+            if file_pattern
+              matcher = Preset.path_matcher(file_pattern)
+              entries = entries.select { |entry| matcher.call(entry[:path]) }
+            end
+            entries.select do |entry|
+              content = entry[:file].content
+              content && !content.include?("\x00")
+            end
+          end
 
-                # Filter by file pattern if provided
-                files_to_search = if file_pattern
-                                    # Convert glob pattern to regex (simple conversion for search)
-                                    regex_pattern = file_pattern.dup
-                                    regex_pattern = regex_pattern.gsub(/([.+^$|()\[\]])/) do
-                                      "\\#{Regexp.last_match(1)}"
-                                    end
-                                    regex_pattern = regex_pattern.gsub('*', '.*')
-                                    regex_pattern = regex_pattern.gsub('?', '.')
-                                    # Handle {a,b} alternation
-                                    regex_pattern = regex_pattern.gsub(/\{([^}]+)\}/) do
-                                      options = Regexp.last_match(1).split(',')
-                                      "(#{options.join('|')})"
-                                    end
-                                    file_regex = Regexp.new(regex_pattern)
-                                    all_files.select { |file_info| file_regex.match?(file_info[:path]) }
-                                  else
-                                    all_files
-                                  end
-
-                # Search through files
-                matches = []
-                files_searched = 0
-                files_with_matches = 0
-
-                files_to_search.each do |file_info|
-                  file = file_info[:file]
-                  path = file_info[:path]
-                  content = file.content
-
-                  # Skip binary files or files without content
-                  next unless content
-                  next if content.include?("\x00")
-
-                  files_searched += 1
-                  lines = content.lines
-                  file_has_matches = false
-
-                  lines.each_with_index do |line, index|
-                    line.scan(regex) do
-                      file_has_matches = true
-                      matches << {
-                        file: path,
-                        line_number: index + 1,
-                        content: line.chomp,
-                        match: Regexp.last_match[0]
-                      }
-                    end
-                  end
-
-                  files_with_matches += 1 if file_has_matches
-                end
-
-                {
-                  success: true,
-                  pattern: search_pattern,
-                  file_pattern: file_pattern,
-                  matches: matches,
-                  match_count: matches.length,
-                  files_searched: files_searched,
-                  files_with_matches: files_with_matches
-                }
-              rescue RegexpError => e
-                {
-                  success: false,
-                  error: "Invalid regex pattern: #{e.message}",
-                  pattern: search_pattern
-                }
-              rescue StandardError => e
-                {
-                  success: false,
-                  error: e.message,
-                  pattern: search_pattern
-                }
+          # @api private
+          def self.matches_in(entry, regex)
+            entry[:file].content.lines.each_with_index.flat_map do |line, index|
+              line.to_enum(:scan, regex).map do
+                { file: entry[:path], line_number: index + 1, content: line.chomp, match: Regexp.last_match[0] }
               end
             end
           end

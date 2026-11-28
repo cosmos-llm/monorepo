@@ -1,11 +1,54 @@
 ## [Unreleased]
 
+- Added approvals, questions and long-running calls to `Chat` (`Cosmos::Llm::ChatInput`). A
+  call whose handler answers `approval_required?(input, call)` true, or that the chat's
+  `with_approval_policy { |request| ... }` says to ask about, is not run: `complete` stops,
+  `waiting?` is true, `status` is `:waiting`, and `pending_questions` / `pending_approvals`
+  list what it waits on. `approve(id, remember:)`, `decline(id, reason:)`, `answer(id, value)`
+  and `decide(id, decision)` record the answer and the next `complete` carries on. Calls that
+  need nothing still run first. A declined call gets an `is_error` result the model reads; an
+  aborted one ends the turn, every open call getting a result.
+- The waiting state lives in the transcript: decisions, questions, answers and tasks are
+  kept on the assistant message's `meta[:call_state]`, which `ChatState` saves, so a chat
+  saved while waiting and restored elsewhere waits on the same things and runs an approved
+  tool once. `remember: true` grants are read back from the same place.
+- Added `Cosmos::Llm::HumanInput.ask(prompt, choices:/schema:/confirm:)`: a tool asks, the
+  call pauses, and once answered it runs again from the top with the answer. Outside a chat
+  it raises `Cosmos::Llm::InputRequiredError`. A tool can also return a `Cosmos::Llm::ToolTask`;
+  each `complete` hands it to the handler's `resume_outcome` until that returns a result
+  (`pending_tasks`).
+- Added the IRs, in the Rust serde shapes: `ApprovalRequest`, `ApprovalScope`, `Decision`,
+  `ToolHints` (matching the Rust golden files), and `HumanInputRequest` / `UserAnswer` in
+  the shape proposed for the Rust human-input requests (plus a Ruby-only `call_id`).
+- `tool_call` instrumentation events: a denied or aborted call reports `status: :error`
+  (failure `:denied` / `:aborted`); a call that pauses reports nothing until it finishes.
+
 - Fixed the packaged gem: it now ships `data/models.json` and
   `data/provider_error_patterns.json`, copied from the Rust crate by `rake data:sync`, which
   `rake build` and `rake release` run first. Installed outside the repository the gem
   previously had an empty model registry and could not load its failure pattern table. The
   crate's files stay canonical: they are read whenever they exist, and the copies are
   git-ignored. Added `Cosmos::Llm::DataFiles`.
+
+- Added instrumentation events and a logger (`Cosmos::Llm::Instrumentation`).
+  `Cosmos::Llm.subscribe(pattern) { |event| }` receives `request` (one per client
+  call, retries included), `usage`, `retry_decided` (one per failed HTTP attempt),
+  `tool_call` (each tool a `Chat` runs) and `chat` (each `Chat#complete`). Events
+  sent inside a chat carry `chat_id` and `turn` in their context. Each payload is
+  a data-only IR (`RequestEvent`, `UsageEvent`, `RetryEvent`, `ToolCallEvent`,
+  `ChatEvent`, plus `PromptDigestEvent`, which is reserved for the context gem)
+  with `to_h`/`from_h`, and holds metadata only: counts, sizes, statuses,
+  durations, and error class names, never content or error messages. The
+  default instrumenter is a built-in `Bus`, or `ActiveSupport::Notifications`
+  (`request.cosmos_llm`, ...) when it is loaded. `Cosmos::Llm.instrumenter=`
+  replaces it.
+- Added `config.logger`, `config.log_level` (default `:info`) and
+  `config.log_bodies` (default off). The logger writes one metadata line per
+  event. `log_bodies` adds request and response bodies at `debug`, with every
+  credential from the request's headers and query string scrubbed wherever it
+  appears. When `cosmos-llm-observe` is loaded, the bodies also pass through
+  its `Redactor`.
+- `Transport::Retrier#on_attempt=` takes a callback for each failed attempt.
 
 - Added the model registry. `Cosmos::Llm::ModelInfo` mirrors the Rust `ModelInfo` (context
   window, input and output caps, tool, image, reasoning, prompt-cache and structured-output

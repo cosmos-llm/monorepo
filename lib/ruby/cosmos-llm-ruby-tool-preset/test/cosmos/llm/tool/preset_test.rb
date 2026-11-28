@@ -31,6 +31,12 @@ module Cosmos
           @parameters = []
         end
 
+        # The real Definition records the effect for the loop guard
+        def effect(value = nil)
+          @effect = value unless value.nil?
+          @effect
+        end
+
         def description(desc)
           @description = desc
         end
@@ -257,9 +263,9 @@ module Cosmos
                                                        { file: mock_file3, path: 'test/main_test.rb' }
                                                      ])
 
-          # Test ** glob pattern
+          # Test ** glob pattern: `**/` matches zero or more directories, as in the glob tool
           result = @grep_tool.call(pattern: 'content', file_pattern: 'src/**/*.rb')
-          assert_equal 1, result[:files_searched] # src/lib/utils.rb (main.rb is not in a subdirectory)
+          assert_equal 2, result[:files_searched] # src/main.rb and src/lib/utils.rb
 
           # Test alternation
           result = @grep_tool.call(pattern: 'content', file_pattern: '**/*.{rb,js}')
@@ -615,7 +621,7 @@ module Cosmos
       class WriteTest < Minitest::Test
         def setup
           @mock_filesystem = mock('filesystem')
-          @write_tool = Cosmos::Llm::Tool::Preset.write(@mock_filesystem)
+          @write_tool = Cosmos::Llm::Tool::Preset.write(@mock_filesystem, dry_run: true)
         end
 
         def test_write_tool_creation
@@ -938,12 +944,11 @@ module Cosmos
           result = @list_tool.call(pattern: 'src/**/*.rb')
 
           assert result[:success]
-          # list matches with File.fnmatch? without FNM_PATHNAME, where `**/`
-          # needs at least one directory level (see list_test.rb)
-          assert_equal 2, result[:count]
+          # list matches like the glob tool: `**/` matches zero or more directories
+          assert_equal 3, result[:count]
           assert_equal 'src/**/*.rb', result[:pattern]
           paths = result[:files].map { |f| f[:path] }
-          refute_includes paths, 'src/main.rb'
+          assert_includes paths, 'src/main.rb'
           assert_includes paths, 'src/lib/helper.rb'
           assert_includes paths, 'src/lib/sub/deep.rb'
         end

@@ -157,17 +157,23 @@ result[:matches].each do |match|
 end
 puts
 
-# Example 7: Write tool (preparation)
-puts '=== Example 7: Prepare File Write ==='
+# Example 7: Write and edit (tools built from the same fs share one workspace)
+puts '=== Example 7: Write and Edit Files ==='
 write_tool = Cosmos::Llm::Tool::Preset.write(fs)
 result = write_tool.call(
   file_path: 'src/new_file.rb',
   content: 'puts "This is a new file"'
 )
-puts 'Write operation prepared:'
-puts "  File: #{result[:file_path]}"
-puts "  Size: #{result[:size]} bytes"
-puts "  Status: #{result[:created] ? 'Will create new file' : 'Will update existing file'}"
+puts "  Wrote #{result[:file_path]} (#{result[:size]} bytes, #{result[:created] ? 'created' : 'updated'})"
+edit_tool = Cosmos::Llm::Tool::Preset.edit(fs)
+result = edit_tool.call(file_path: 'config/settings.yml', old_string: 'debug: true', new_string: 'debug: false')
+puts "  Edit before reading: #{result[:error]}"
+read_tool.call(file_path: 'config/settings.yml')
+result = edit_tool.call(file_path: 'config/settings.yml', old_string: 'debug: true', new_string: 'debug: false')
+puts "  Edit after reading: #{result[:message]}"
+workspace = Cosmos::Llm::Tool::Preset::Workspace.for(fs)
+puts "  The workspace now holds: #{workspace.store.list.join(', ')}"
+puts '  (fs itself is unchanged; workspace.filesystem is the edited tree)'
 puts
 
 # Example 8: JQ - Query JSON from filesystem
