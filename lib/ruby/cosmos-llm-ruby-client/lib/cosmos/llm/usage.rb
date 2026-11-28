@@ -187,6 +187,9 @@ module Cosmos
       end
 
       def to_json(*args) = to_h.to_json(*args)
+
+      # @return [Integer, nil] {#reasoning_tokens}, by ruby_llm's name
+      def thinking_tokens = reasoning_tokens
     end
 
     Usage::COUNTS = %i[prompt_tokens completion_tokens total_tokens cache_read_tokens cache_write_tokens

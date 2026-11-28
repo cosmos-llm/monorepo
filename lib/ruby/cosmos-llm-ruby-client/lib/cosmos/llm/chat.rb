@@ -225,7 +225,7 @@ module Cosmos
 
       # Sends one request, records the reply and its usage.
       def request(&block)
-        params = completion_request.to_options.transform_keys(&:to_sym)
+        params = completion_request.to_params.merge(settings.reply_options)
         reply = @client.reply(params, before_send: @before_request, &block)
         spent = reply.meta[:usage]
         @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)

@@ -1,5 +1,31 @@
 ## [Unreleased]
 
+- Added reasoning settings. `Cosmos::Llm::Reasoning` mirrors the Rust `Reasoning`
+  (`off`, `effort`, `budget`), plus a Ruby-only `default` (the model's registered default),
+  efforts `xhigh` / `max` and `display: :summarized | :omitted`. `Chat#with_thinking`
+  (sticky, saved in `to_h`) and `Client#with_thinking` (next request) take `true`, `false`,
+  `nil`, an effort name, a token budget or `effort:` / `budget:` / `display:`; the
+  `thinking:` request option carries it (an Anthropic-shaped `thinking` hash is still sent
+  as it is). Anthropic gets adaptive thinking with `output_config.effort` on Claude 4.6 and
+  later and `budget_tokens` before (with `max_tokens` raised above the budget, and
+  `temperature` / `top_p` dropped while thinking); chat completions `reasoning_effort`;
+  OpenRouter `reasoning`; Gemini `thinkingConfig`. Cohere and Hugging Face raise
+  `UnsupportedParameterError`.
+- The setting is fitted to the model registry when each request is sent: a model known not
+  to reason raises `ConfigurationError` before any HTTP, an effort the model lacks moves to
+  the nearest listed one, a budget is clamped to the model's range, and `default` is
+  resolved again after `Chat#with_model`.
+- Gemini thought signatures are kept, also on function-call parts, and replayed on the part
+  that follows them; OpenRouter `reasoning_details` are parsed (also streamed) and replayed.
+  `Message#thinking_blocks`; `Message#thinking` is nil when there is no thinking text.
+  `Usage#thinking_tokens` reads `reasoning_tokens`.
+- Added `split_think_tags: true` (`Client#reply`, `Chat#with_thinking(split_think_tags:)`)
+  and `Cosmos::Llm::ThinkTags`: `<think>...</think>` in reply text becomes thinking, also
+  when a tag is cut across stream chunks.
+- Changed: Gemini's legacy `response.text` / `choices.first.to_s` no longer include
+  thought text, and Gemini empty text parts are no longer parsed into empty text blocks.
+  `Block::Thinking#inspect` / `RedactedThinking#inspect` redact the signature and payload.
+
 - Added the model registry. `Cosmos::Llm::ModelInfo` mirrors the Rust `ModelInfo` (context
   window, input and output caps, tool, image, reasoning, prompt-cache and structured-output
   flags, modalities, reasoning options, pricing) and `Cosmos::Llm.model_registry` holds about

@@ -6,6 +6,7 @@ require 'cosmos/llm/message'
 require 'cosmos/llm/usage'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/response_schema'
+require 'cosmos/llm/reasoning'
 
 module Cosmos
   module Llm
@@ -18,16 +19,22 @@ module Cosmos
     # - +params+: provider fields sent verbatim (+CompletionRequest#extra+).
     # - +schema+: a {ResponseSchema} the replies must match, sent as
     #   +response_format+. A +response_format+ in +params+ wins over it.
+    # - +thinking+: a {Reasoning}, sent as +CompletionRequest#reasoning+.
+    #   It is stored as asked (+:default+ stays +:default+) and fitted to
+    #   the model at each request, so a model switch re-resolves it.
+    # - +split_think_tags+: move +<think>+ spans in replies to thinking
+    #   ({ThinkTags}).
     #
     # @example
     #   Cosmos::Llm::ChatSettings.new(temperature: 0.2).to_h # => { 'temperature' => 0.2 }
     ChatSettings = Data.define(:instructions, :temperature, :max_tokens, :top_p, :stop, :tool_choice, :params,
-                               :schema) do
+                               :schema, :thinking, :split_think_tags) do
       def initialize(instructions: nil, temperature: nil, max_tokens: nil, top_p: nil, stop: nil, # rubocop:disable Metrics/ParameterLists
-                     tool_choice: nil, params: {}, schema: nil)
+                     tool_choice: nil, params: {}, schema: nil, thinking: nil, split_think_tags: nil)
         super(instructions: instructions, temperature: temperature, max_tokens: max_tokens, top_p: top_p,
               stop: stop, tool_choice: tool_choice, params: JSON.parse(JSON.generate(params || {})).freeze,
-              schema: schema && (schema.is_a?(ResponseSchema) ? schema : ResponseSchema.from_h(schema)))
+              schema: schema && (schema.is_a?(ResponseSchema) ? schema : ResponseSchema.from_h(schema)),
+              thinking: Reasoning.coerce(thinking), split_think_tags: split_think_tags ? true : nil)
       end
 
       # @param hash [Hash, nil] string or symbol keys
@@ -42,15 +49,21 @@ module Cosmos
         hash = members.to_h { |m| [m.to_s, public_send(m)] }
         hash.delete('params') if params.empty?
         hash['schema'] = schema&.to_h
+        hash['thinking'] = thinking&.to_h
         JSON.parse(JSON.generate(hash.compact))
       end
+
+      # Options for {Client#reply} that are not request fields.
+      #
+      # @return [Hash{Symbol => Object}]
+      def reply_options = split_think_tags ? { split_think_tags: true } : {}
 
       # The request fields these settings add, symbol keys.
       #
       # @return [Hash]
       def request_fields
         { temperature: temperature, max_tokens: max_tokens, top_p: top_p, stop: stop,
-          tool_choice: tool_choice, response_format: schema&.to_response_format }
+          tool_choice: tool_choice, response_format: schema&.to_response_format, thinking: thinking }
           .compact.merge(params.transform_keys(&:to_sym))
       end
     end

@@ -3,6 +3,7 @@
 require 'json'
 require 'cosmos/llm/protocol'
 require 'cosmos/llm/usage'
+require 'cosmos/llm/protocols/anthropic_request'
 
 module Cosmos
   module Llm
@@ -28,6 +29,10 @@ module Cosmos
       # +output_config.format+, Anthropic's native structured output; the
       # reply's text is then the JSON. Other +response_format+ types raise
       # {UnsupportedParameterError}.
+      #
+      # {CompletionRequest#reasoning} becomes +thinking+ (adaptive on Claude
+      # 4.6 and later, a +budget_tokens+ budget before); see
+      # {AnthropicRequest}.
       class AnthropicMessages < Protocol
         PROVIDER = 'anthropic'
         DEFAULT_MAX_TOKENS = 1024
@@ -40,13 +45,16 @@ module Cosmos
         # Only +json_schema+: Messages has no schema-free JSON mode.
         def accepts_response_format?(format) = format['type'] == 'json_schema'
 
+        def lowers_reasoning? = true
+
         # @return [Hash]
         def render_chat(request, stream: false, **)
           options = request.to_options.except('response_format')
           options['max_tokens'] ||= DEFAULT_MAX_TOKENS
           options['stream'] = true if stream
           body = request.ir_messages? ? ir_body(options) : legacy_body(options, options['messages'])
-          self.class.with_output_format(body, request.schema)
+          body = self.class.with_output_format(body, request.schema)
+          AnthropicRequest.apply_reasoning(body, request.reasoning, request.model)
         end
 
         # Adds +output_config.format+ for +schema+, keeping any other

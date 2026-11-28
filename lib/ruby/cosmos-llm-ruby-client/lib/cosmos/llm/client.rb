@@ -12,6 +12,8 @@ require 'cosmos/llm/protocols/chat_completions'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/egress'
 require 'cosmos/llm/response_schema'
+require 'cosmos/llm/reasoning'
+require 'cosmos/llm/think_tags'
 
 module Cosmos
   module Llm
@@ -551,16 +553,32 @@ module Cosmos
       # @example
       #   reply = client.reply(messages: [Cosmos::Llm::Message.user('hi')])
       #   reply.text # => "Hello!"
+      #
+      # +split_think_tags: true+ moves +<think>...</think>+ spans in the
+      # reply's text to thinking ({ThinkTags}), streamed chunks included.
+      # It is not sent to the provider.
       def reply(params = {}, before_send: nil, **more, &block)
         ensure_provider!
         route = block ? :stream : :completion
-        params = process_params(params.merge(more))
+        params, split = Client.take_split(params.merge(more))
+        params = process_params(params)
         check_egress!(route, params)
         hook = before_send && egress_checked(route, before_send)
         options = hook ? { before_send: hook } : {}
-        return @provider.stream(params, **options, &block) if block
+        return split_stream(params, options, split, &block) if block
 
-        Client.message_from(@provider.completion(params, **options), params)
+        message = Client.message_from(@provider.completion(params, **options), params)
+        split ? ThinkTags.split_message(message) : message
+      end
+
+      # Removes the +split_think_tags+ option, which is ours, not the
+      # provider's.
+      #
+      # @api private
+      # @return [Array(Hash, Boolean)]
+      def self.take_split(params)
+        split = params[:split_think_tags] || params['split_think_tags']
+        [params.except(:split_think_tags, 'split_think_tags'), split ? true : false]
       end
 
       # The assistant {Message} of a response object. A protocol without
@@ -575,7 +593,33 @@ module Cosmos
                     meta: { usage: usage, model: params[:model] }.compact)
       end
 
+      # Sets the reasoning for the next request (fluent interface): anything
+      # {Reasoning.coerce} takes (+:high+, +4096+, +true+ for the model's
+      # default, +false+ for none, +{effort:, budget:, display:}+). It is
+      # fitted to the model's registry entry when sent, and a model known
+      # not to reason raises {ConfigurationError}.
+      #
+      # @param setting [Object]
+      # @return [Client] Returns self for method chaining
+      # @example
+      #   client.with_thinking(effort: :high).reply(messages: [Cosmos::Llm::Message.user('Prove it.')])
+      def with_thinking(setting = :default, **options)
+        @next_thinking = Reasoning.coerce(options.empty? ? setting : options)
+        self
+      end
+
       private
+
+      # Streams, splitting think tags out of the chunks when asked.
+      def split_stream(params, options, split, &block)
+        return @provider.stream(params, **options, &block) unless split
+
+        splitter = ThinkTags::Splitter.new
+        yield_split = ->(chunk) { splitter.push(chunk).each { |c| block.call(c) unless c.empty? } }
+        message = @provider.stream(params, **options, &yield_split)
+        splitter.finish.each(&block)
+        ThinkTags.split_message(message)
+      end
 
       def process_params(opts = {})
         params = default_params.dup.merge(opts)
@@ -589,6 +633,7 @@ module Cosmos
         params[:stop] = @next_stop if @next_stop
         params[:provider] = provider_routing_hash if @next_provider_routing
         params[:response_format] = @next_schema.to_response_format if @next_schema
+        params[:thinking] = @next_thinking if @next_thinking
 
         # Handle system message. With Message values it becomes a leading
         # system message, which every provider can lower.
@@ -608,6 +653,7 @@ module Cosmos
         @next_stop = nil
         @next_provider_routing = nil
         @next_schema = nil
+        @next_thinking = nil
 
         lower_messages(params)
       end
