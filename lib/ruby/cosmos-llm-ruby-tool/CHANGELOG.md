@@ -1,5 +1,19 @@
 ## [Unreleased]
 
+- Added: a per-request usage ledger (`lib/TODO/-1123`, the Ruby half of the Rust `ledger`
+  module). `Loop.run` returns `result[:ledger]`, a `UsageLedger` with one `LedgerEntry` per
+  reply (the provider's response id when the reply carries its body, else the turn number;
+  the turn; the reported `Usage` with its provenance, or nil), closed against the chat's own
+  usage as a `TokenUsage` (the Rust aggregate shape, with `steps`). `reconciles` is `true`,
+  `false` on a mismatch, or nil when a request reported no usage. `first` is the cold first
+  request, `total` the owner's own sum. Usage a subagent reports from a call is recorded as an
+  inherited entry named `"<call id>/<source>"`, left out of `total` (`inherited_usage`,
+  `total_with_inherited` give the rest), and still charged to the chat as before.
+  `UsageLedger#inherit(prefix, child)` and `#append` fold in other ledgers. `UsageLedger`,
+  `LedgerEntry` and `TokenUsage` round-trip the Rust `usage_ledger` golden; `TokenUsage` sums
+  cost only when reported and merges cost statuses (a priced and an unpriced request make
+  `unpriced(partial)`).
+
 - Added: run-level retry that respects side effects (`lib/TODO/-1117`, the Ruby half of the
   Rust `run_retry` module). `Loop.run(run_retry: true | RunRetryPolicy | Hash | RunRetry)`
   recovers from a failed model call only when no side effect would repeat. `RunRetry.decide`

@@ -198,13 +198,16 @@ module Cosmos
         #   result, read by {Outcome.from}: text, a Hash sent as JSON (an
         #   error when it has +error+), content blocks, or an Outcome
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
-        #   loop_detections:, chat:, halted: }+ — the model's final text, turns taken,
+        #   loop_detections:, chat:, halted:, ledger: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
         #   +:loop_detected+, +:aborted+ or +:interrupted+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
-        #   the text of the first {Tool.halt} result (nil when no tool halted).
+        #   the text of the first {Tool.halt} result (nil when no tool halted),
+        #   and +ledger:+, a {UsageLedger} of each request (subagents'
+        #   usage marked inherited and left out of its +total+), closed
+        #   against the chat's own usage.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+

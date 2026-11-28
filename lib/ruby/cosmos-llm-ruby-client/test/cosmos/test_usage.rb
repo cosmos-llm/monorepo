@@ -246,6 +246,15 @@ class TestCost < Minitest::Test
     assert_nil Cosmos::Llm::Cost.for(nil, { input: 1.0, output: 1.0 })
   end
 
+  def test_a_model_with_no_price_is_unpriced_not_free
+    usage = U.new(prompt_tokens: 1_000, completion_tokens: 1_000)
+    unpriced = Cosmos::Llm::ModelInfo.new(id: 'm', provider: 'p')
+
+    assert_nil unpriced.estimate_cost(usage)
+    assert_equal CostStatus.unpriced(:no_pricing), unpriced.estimate_cost_status(usage)
+    assert_equal CostStatus.available, Cosmos::Llm::Cost.status_for({ input: 1.0, output: 1.0 })
+  end
+
   def test_unknown_counts_give_nil_cost
     assert_nil U.new(total_tokens: 15).estimate_cost(input: 1.0, output: 1.0)
   end

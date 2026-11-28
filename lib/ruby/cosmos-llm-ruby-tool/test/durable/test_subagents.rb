@@ -236,6 +236,21 @@ module Cosmos
         assert_equal 5, result[:chat].inherited_usage.prompt_tokens
       end
 
+      def test_loop_ledger_keeps_the_subagent_apart
+        stub_replies(reply(tool_call(:research_agent, task: 'x', workspace: 'ws'), usage: spent(10, 1)),
+                     reply('found', usage: spent(5, 2)), reply('done', usage: spent(10, 1)))
+        ledger = Tool::Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'), tools: [ResearchAgent],
+                                user: 'go')[:ledger]
+
+        inherited = ledger.requests.select(&:inherited)
+        assert_equal 1, inherited.size
+        assert_match %r{/research_agent\z}, inherited.first.request_id
+        assert_equal [20, 5, 25],
+                     [ledger.total.prompt_tokens, ledger.inherited_usage.prompt_tokens,
+                      ledger.total_with_inherited.prompt_tokens]
+        assert ledger.reconciles
+      end
+
       def test_a_subagent_waiting_on_a_task_is_an_error
         builder = Class.new(Agent) do
           agent_name 'builder'

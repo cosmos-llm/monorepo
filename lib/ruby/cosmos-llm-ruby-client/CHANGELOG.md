@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+- Added `ModelInfo#estimate_cost_status` and `Cost.status_for(pricing)` (1123): an estimate for
+  a model with no price is `CostStatus.unpriced(:no_pricing)`, never a zero, as the Rust
+  `ModelInfo::estimate_cost_status`. (The rest of 1123's `Usage` provenance, `accounting`,
+  `source`, `cost_status` and `uncached_input`, was already here.)
+
 - Added `Chat#rewind_to(size)`: keeps the first `size` messages wherever the cut falls (Rust's
   `history.truncate`), and raises `HistoryError` if that would leave a tool call without its
   result; usage keeps what was spent. `Tool::Loop`'s run-level retry uses it to undo a failed

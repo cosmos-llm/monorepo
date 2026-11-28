@@ -126,6 +126,15 @@ module Cosmos
       # @return [Cost, nil] nil when the model has no price
       def estimate_cost(usage) = Cost.for(usage, pricing)
 
+      # How to read {#estimate_cost}, as the Rust
+      # +ModelInfo::estimate_cost_status+: available when the model has a
+      # price, otherwise unpriced (+:no_pricing+). An unpriced model is
+      # unknown, never free.
+      #
+      # @param _usage [Usage, Hash, nil]
+      # @return [CostStatus]
+      def estimate_cost_status(_usage = nil) = Cost.status_for(pricing)
+
       # @return [Boolean] whether this is an embedding model (+kind: "embedding"+)
       def embedding? = kind == 'embedding'
 

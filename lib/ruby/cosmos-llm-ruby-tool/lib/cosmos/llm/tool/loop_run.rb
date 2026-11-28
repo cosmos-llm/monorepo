@@ -6,6 +6,29 @@ module Cosmos
   module Llm
     module Tool
       module Loop
+        # Collects the usage subagents report while a turn's calls run,
+        # by call, from any thread.
+        # @api private
+        class InheritedBuffer
+          # What {Cosmos::Llm::InheritedUsage.charging} charges for one call.
+          Sink = Struct.new(:buffer, :call) do
+            def add_inherited_usage(usage, source:) = buffer.add(call, usage, source)
+          end
+
+          def initialize
+            @lock = Mutex.new
+            @entries = []
+          end
+
+          def for(call) = Sink.new(self, call)
+
+          def add(call, usage, source) = @lock.synchronize { @entries << [call, usage, source] }
+
+          # +[call, usage, source]+ triples, in the order of +calls+.
+          def entries(calls) = @lock.synchronize { @entries.sort_by.with_index { |(c, *), i| [calls.index(c), i] } }
+        end
+        private_constant :InheritedBuffer
+
         # One run of the tool loop, as separate verbs: {#generate} makes one
         # model turn, {#run_tools} runs its calls and checks the guards
         # (session, loop guard, budget, step cap), {#step} does whichever is
@@ -61,6 +84,7 @@ module Cosmos
             @lock = Mutex.new
             @steps_taken = 0
             @steps_before = 0
+            @ledger = UsageLedger.new
             @last_text = ''
             @detections = []
             @halted = nil
@@ -86,6 +110,7 @@ module Cosmos
             reply = @log.model_call do
               Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { under_token { @chat.generate(&@on_chunk) } }
             end
+            record_request(reply)
             read_text(reply)
             finish_text_turn(reply.text.to_s) if reply.tool_calls.empty?
             reply
@@ -136,13 +161,22 @@ module Cosmos
           end
 
           # The run so far: +{ text:, steps_taken:, reason:, usage:,
-          # messages:, loop_detections:, chat:, halted: }+ (see {Loop.run}).
+          # messages:, loop_detections:, chat:, halted:, ledger: }+ (see
+          # {Loop.run}).
           #
           # @return [Hash]
           def result
             { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
-              messages: history, loop_detections: @detections, chat: @chat, halted: @halted }
+              messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger }
           end
+
+          # Each request of the run ({UsageLedger}): the requests the run
+          # made, then those its tools' subagents reported, marked
+          # inherited; closed against the chat's own usage
+          # ({Cosmos::Llm::Chat#own_usage}) and the turns taken.
+          #
+          # @return [UsageLedger]
+          def ledger = @ledger.close(TokenUsage.from_usage(@chat.own_usage, steps: total_steps))
 
           # Starts an attempt for {RunRetry}: the turn count starts again
           # from 1 (so {Tool.classify_run} reads a new attempt, and
@@ -250,6 +284,14 @@ module Cosmos
           end
 
           def total_steps = @steps_before + @steps_taken
+
+          # One ledger entry per reply, under the provider's response id
+          # when the reply carries the body, else the turn.
+          def record_request(reply)
+            raw = reply.meta[:raw]
+            id = raw.is_a?(Hash) ? (raw['id'] || raw[:id]) : nil
+            @ledger = @ledger.record(id&.to_s, @steps_taken, reply.meta[:usage])
+          end
 
           # Runs a chat verb under the run's token, which is not left on the
           # chat: the chat in {#result} can be continued after the run.
@@ -424,12 +466,12 @@ module Cosmos
 
           def run_allowed(calls, decisions)
             runnable = calls.zip(decisions).select { |_, decision| decision&.allowed? }.map(&:first)
-            usage = Cosmos::Llm::ChatInput::UsageBuffer.new
+            usage = InheritedBuffer.new
             ran = Cosmos::Llm::ToolPool.map(runnable, concurrency: @concurrency, workers: @workers,
                                                       exclusive: ->(call) { exclusive?(call) }) do |call|
-              guarded_call(call, usage)
+              guarded_call(call, usage.for(call))
             end
-            usage.charge(@chat)
+            charge_inherited(usage.entries(runnable))
             results = runnable.zip(ran).to_h
             calls.zip(decisions).map { |call, decision| settle(call, decision, results[call]) }
           end
@@ -440,6 +482,16 @@ module Cosmos
 
             @lock.synchronize { @log.tool_started(call) }
             Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
+          end
+
+          # Usage subagents reported for the turn's calls: charged to the
+          # chat ({Cosmos::Llm::InheritedUsage}) and kept in the ledger as
+          # inherited entries named +"<call id>/<source>"+, in call order.
+          def charge_inherited(entries)
+            entries.each do |call, spent, source|
+              @chat.add_inherited_usage(spent, source: source)
+              @ledger = @ledger.record_inherited("#{call.id}/#{source}", @steps_taken, spent)
+            end
           end
 
           def exclusive?(call)
