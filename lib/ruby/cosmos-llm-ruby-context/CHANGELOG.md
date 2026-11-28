@@ -26,6 +26,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PromptPlan#to_messages` and `Builder#to_messages(profile:)` produce
   `Cosmos::Llm::Message` values; each system section is its own text block,
   so a cache hint becomes `cache_control` on exactly that block.
+- Agent Skills (1073, 1105), mirroring the Rust skill registry in
+  `cosmos-llm-agent-core`: `SkillRegistry` (ordered `SkillRoot`s with an
+  origin of `:project`, `:user` or `:builtin`, plus rename aliases),
+  `SkillSpec` and `SkillSet`. `to_h`/`from_h` use the Rust serde shape and
+  round-trip the Rust `skill_registry` and `skill_set` goldens.
+  - `SkillRegistry#load(workspace:)` walks `<root>/<id>/SKILL.md` folders. The
+    first root with an id wins and the losers are recorded in
+    `SkillSet#shadowed`; a `hidden: true` skill is skipped before it claims its
+    id. A skill that does not load is a warning, not an error.
+  - The frontmatter reader is a port of the Rust one (not YAML). `description`
+    is required (at most 1024 characters) and the id is at most 64; a key of
+    the wrong type is rejected with a message naming it. `allowed-tools` is
+    carried, not enforced.
+  - Side files are listed at load time (no hidden files or symlinks, depth 4,
+    at most 200). A skill with side files is lowered with a preamble naming
+    its folder (relative to the workspace, absolute as a fallback); pre-flight
+    reads come from `preflight:` or from the side files the body names, and
+    render as one line at the top.
+  - `SkillSet#resolve` follows one alias hop and returns a `SkillDeprecation`;
+    `#read_side_file` reads only listed side files that still resolve inside
+    the folder, cut at 256 KiB; `#only(*ids)` narrows a set.
+  - `SkillSet#lower(profile)` gives one `PromptSection` of kind `skill`,
+    labelled `skills`: the index (`- id: description` lines and an instruction
+    to call `load_skill`) for a run with tools, every lowered body inline
+    (32 KiB cap) for one without. The text matches Rust's catalog lowering.
 
 ### Changed
 - Depends on `cosmos-llm` (for `Message`) and requires Ruby 3.2 or later.
