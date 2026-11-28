@@ -394,9 +394,23 @@ module Cosmos
 
       def chat_request(options, operation)
         request = prepare_request(CompletionRequest.from_options(options))
+        request = resolve_reasoning(request)
         protocol = protocol_for(request.model, operation: operation)
         protocol.check_options!(operation, request, provider: slug)
         [request, protocol]
+      end
+
+      # Fits the request's reasoning to what the model registry lists for
+      # the model ({Reasoning#resolve}): a model known not to reason raises
+      # {ConfigurationError}, an unlisted effort moves to the nearest listed
+      # one, a budget is clamped, and +:default+ becomes a concrete setting.
+      def resolve_reasoning(request)
+        reasoning = request.reasoning
+        return request if reasoning.nil? || !reasoning.on?
+
+        info = request.model && Cosmos::Llm.model_info(request.model, provider: slug)
+        resolved = reasoning.resolve(info, model: request.model)
+        resolved == reasoning ? request : request.with(reasoning: resolved)
       end
 
       # Posts a streamed request, handing each parsed event to the block.

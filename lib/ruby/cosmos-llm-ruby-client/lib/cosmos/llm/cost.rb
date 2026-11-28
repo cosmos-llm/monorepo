@@ -60,7 +60,24 @@ module Cosmos
         pricing = Pricing.coerce(pricing)
         return nil if pricing.nil? || usage&.prompt_tokens.nil? || usage.completion_tokens.nil?
 
-        new(**pricing.rates.to_h { |part, rate| [part, per_million(usage.public_send(Cost::TOKENS[part]), rate)] })
+        new(**pricing.rates.to_h { |part, rate| [part, part_cost(usage, pricing, part, rate)] })
+      end
+
+      # @api private
+      def self.part_cost(usage, pricing, part, rate)
+        cost = per_million(usage.public_send(Cost::TOKENS[part]), rate)
+        part == :cache_write ? cost + long_write_premium(usage, pricing) : cost
+      end
+
+      # What one-hour cache writes cost above the five-minute write rate:
+      # Anthropic bills them at twice the input price.
+      #
+      # @api private
+      def self.long_write_premium(usage, pricing)
+        long = usage.cache_write_long_tokens.to_i
+        return 0.0 if long.zero?
+
+        per_million(long, (2 * pricing.input) - pricing.rates[:cache_write])
       end
 
       # Prices +usage+ at the list prices the {ModelRegistry} has for

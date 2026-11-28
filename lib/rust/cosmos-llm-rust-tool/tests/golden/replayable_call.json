@@ -1,0 +1,44 @@
+[
+  {
+    "v": 1,
+    "id": "stats",
+    "tool": "repo_stats",
+    "args": {
+      "repo": "a/b"
+    },
+    "effect": "read_only",
+    "mapping": {
+      "paths": [
+        {
+          "from": "/stars",
+          "to": "/value"
+        },
+        {
+          "from": "/repo",
+          "to": "/label"
+        }
+      ],
+      "transform": "metric_summary"
+    }
+  },
+  {
+    "v": 1,
+    "id": "issues",
+    "tool": "issues",
+    "args": {},
+    "effect": "read_only",
+    "mapping": {
+      "transform": "compact_table"
+    }
+  },
+  {
+    "v": 1,
+    "id": "raw",
+    "tool": "repo_stats",
+    "args": null,
+    "effect": "read_only",
+    "mapping": {
+      "transform": "identity"
+    }
+  }
+]

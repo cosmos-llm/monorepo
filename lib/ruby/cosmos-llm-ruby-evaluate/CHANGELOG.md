@@ -1,0 +1,21 @@
+## [Unreleased]
+
+- Added: `Metrics.judge` and `Judge`, an LLM-as-judge metric. One `Predict` call per example grades
+  every criterion as `passed`, `failed`, or `unassessed` with a reason. The graded answer is fenced
+  and treated as data. A judge reply cut off at the token limit or refused is not a verdict: the
+  row is errored (`JudgeSkippedError`) and carries a skipped `Judgment`.
+- Added: `Judgment` and `Verdict` IRs. `Judgment#to_h` matches the Rust `panel::Judgment` shape
+  (`role`, `score`, `dims`, `must_fix`, `notes`) and adds `verdicts` and `skipped`;
+  `Judgment.from_h` reads Rust judgments.
+- Added: `Dataset.load` for JSONL, JSON, and YAML (safe load) dataset files in the Pydantic Evals
+  case shape (`name`, `inputs`, `expected_output`, `metadata`), or flat rows with `inputs:` keys.
+- Added: `repetitions:` on the evaluator. `Result#pass_rate`, `Result#trials`, and the `index` and
+  `trial` of each row.
+- Added: a task / evaluator cost split: `Result#usage` and `Result#cost`. A metric may return a
+  `Score` (value, usage, detail) to report its own usage.
+- Added: `Agreement.measure` (agreement and Cohen's kappa against human labels) and
+  `Agreement.labels`.
+- Added: `Suite`, `CI.run`, and `RakeTask` (`rake cosmos_llm:eval[Name]`), which write a JSON report
+  per suite and exit 1 below the threshold.
+- Changed: `Result::Row` has new members (`index`, `trial`, `task_usage`, `evaluator_usage`,
+  `detail`). The evaluator accepts any devset responding to `to_a`.

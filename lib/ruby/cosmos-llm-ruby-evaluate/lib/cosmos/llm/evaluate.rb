@@ -5,9 +5,16 @@ require 'cosmos/llm/predict'
 require_relative 'evaluate/version'
 require_relative 'evaluate/errors'
 require_relative 'evaluate/evidence'
+require_relative 'evaluate/score'
+require_relative 'evaluate/judgment'
+require_relative 'evaluate/judge'
 require_relative 'evaluate/metrics'
 require_relative 'evaluate/result'
 require_relative 'evaluate/evaluator'
+require_relative 'evaluate/dataset'
+require_relative 'evaluate/agreement'
+require_relative 'evaluate/suite'
+require_relative 'evaluate/ci'
 
 module Cosmos
   module Llm

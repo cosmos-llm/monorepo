@@ -8,6 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `PromptPlan` IR mirroring the Rust `cosmos-llm-context` plan: typed
+  `PromptSection`s with kind, stability tier, position, precedence, cache
+  hint and a `ProfilePredicate`, plus `RunProfile`. `to_h`/`from_h` use the
+  Rust serde shape and round-trip the Rust golden fixtures.
+- `PromptPlan#for_profile`, `#ordered` (cache order: head, static, session,
+  conversation, turn, tail) and `#prepare`; `#render`, `#to_s(:text | :json)`,
+  `#cache_breakpoints`, `#section_sizes` and a chars/4 `#token_estimate`.
+- `PromptPlan#digest`, `PlanDigest#diff` (`CacheDrift`) and
+  `PlanDigest#attribute` (`TokenBlame`). Hashes equal Rust's for the same
+  plan (sha256, first 16 hex digits).
+- `Builder#to_plan(inline_limit:)` lowers the DSL to a plan; block metadata
+  (`role:`, `kind:`, `cache:`, `stability:`, `position:`, `precedence:`,
+  `requires:`, `label:`, `source:`) sets section fields, and
+  `filesystem(cache: true)` marks the file tree. Files over `inline_limit`
+  bytes (32 KiB by default) are listed by path with a read-tool hint.
+- `PromptPlan#to_messages` and `Builder#to_messages(profile:)` produce
+  `Cosmos::Llm::Message` values; each system section is its own text block,
+  so a cache hint becomes `cache_control` on exactly that block.
+
+### Changed
+- Depends on `cosmos-llm` (for `Message`) and requires Ruby 3.2 or later.
+- `Builder#filesystem` accepts section options as keywords.
+
+- `Block#cache_hint`: `block :system, '...', cache: true` (or `'5m'` / `'1h'`) stores a
+  prompt-cache hint (`:ephemeral` / `:ephemeral_long`). An unknown value raises
+  `ValidationError`. The string renderers do not use it yet; a message renderer will.
 - Comprehensive architecture improvements based on Durable Programming coding standards
 - Custom exception hierarchy for better error handling
   - `Error` - Base exception class

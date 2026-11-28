@@ -60,6 +60,8 @@ truncation) are functions IR → IR.
 | `Panel`, `Judgment`, `Round`, `CritiqueReport` | `cosmos-llm-evaluate` | panel files; `Panel::close_round`, `Panel::conclude` | predict's `Critique`, `metrics::critique_*` | ../TODO/-1110 |
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
+| `UntrustedContent`, `Citation` | `cosmos-llm-tool` | tools returning external text (`webfetch`, `web_search`) | `untrusted::render_tool_value` (via `Executor::limit_result`) → keyed blocks in the tool result; grounding checks | ../TODO/-1138 |
+| `SearchRequest`, `SearchResults`, `SearchSource`, `Summary`, `SearchError`, `WebSearchConfig` | `cosmos-llm-tool` | `SearchProvider` impls; config | `web_search` tool → `UntrustedContent` envelopes | ../TODO/-1138 |
 | `StreamWarning`, `MarkerProtocol`, `Marker` | `cosmos-llm` | `integrity` stream filters | loop (`AgentEvent::StreamWarning`, `::Marker`), completion verdict | ../TODO/-1119 |
 | `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
 | `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |
@@ -70,6 +72,10 @@ truncation) are functions IR → IR.
 | `HealthMark` | `cosmos-llm` | `ModelHealth::mark` (conformance, failure classes, manual) | fallback routing (`first_healthy`), persistence (`marks`/`load`) | ../TODO/-1112 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
+| `EvalRecord`, `RecordValue`, `Reason`, `ObjectRef`, `Sensitivity` | `cosmos-llm-observe` | `RecordBuilder`, `EvalRecorder` (from `AgentEvent`s), `ObjectStore::put` (all masking) | evaluate's `Dataset::from_records` | ../TODO/-1114 |
+| `Exclusion`, `ExclusionReason` | `cosmos-llm-evaluate` | `Dataset::build` | callers auditing a devset built from records | ../TODO/-1114 |
+| `SourcePacket`, `PacketMessage`, `Compression`, `CrystallizeCaps` | `cosmos-llm-observe` | `SourcePacket::from_messages`, `crystallize::from_run` (masking) | proposal drafters (predict signatures), `SourceRef` provenance | ../TODO/-1115 |
+| `Proposal`, `ProposalTarget`, `Patch`, `SourceRef`, `ReviewPolicy`, `Review`, `ProposalBook` | `cosmos-llm-evaluate` | drafters; `ReviewPolicy::review*`, `gate` | `Proposal::apply_text` / `apply_demos` → memory, skills, signatures; stores | ../TODO/-1115 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |
 | `MemoryEntryDraft`, `ExtractionInput`, `ExtractionAttempt` | `cosmos-llm-memory` | `Extractor` (from a predict reply and a chat turn) | the store, `extraction.attempt` observers | ../TODO/-1107 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |
@@ -77,6 +83,8 @@ truncation) are functions IR → IR.
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |
 | `AgentSpec`, `CommandSpec`, `HookSpec` | `cosmos-llm-agent-core` | `.trongo` / markdown files | core | 230, 240 |
 | `SkillRegistry`, `SkillRoot`, `SkillSpec`, `SkillSet` | `cosmos-llm-agent-core` | config; `SKILL.md` folders (`SkillRegistry::load`) | `SkillSet::lower` → `PromptSection` (via `Catalog`); `load_skill` tool; core | ../TODO/-1105 |
+| `AgUiFrame`, `AgUiEvent`, `AgUiKind` | `cosmos-llm-agent-core` | `AgUiEncoder` (from `AgentEvent`) | AG-UI frontends over SSE (`exec --output ag-ui`) | ../TODO/-1135 |
+| `ReplayableCall`, `OutputMapping`, `ReplayResult` | `cosmos-llm-tool` | `ReplayableCall::record` from a `ToolOutcome`; stored reports | `replay::refresh` (no model) | ../TODO/-1136 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is

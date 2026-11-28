@@ -33,23 +33,35 @@ module Cosmos
         # @return [Integer, nil] how many failures to tolerate
         attr_reader :max_errors
 
+        # @return [Integer] how many times each example runs
+        attr_reader :repetitions
+
         # Builds an evaluator.
         #
         # @param metric [#call] receives (example, prediction) and returns a number
         # @param threads [Integer] how many examples to run concurrently
         # @param max_errors [Integer, nil] abort after this many failures; nil to
         #   tolerate any number
-        # @param progress [#call, nil] called with (completed, total) after each example
-        # @raise [ConfigurationError] if the metric is missing or threads is invalid
-        def initialize(metric:, threads: DEFAULT_THREADS, max_errors: nil, progress: nil)
+        # @param progress [#call, nil] called with (completed, total) after each
+        #   example (each trial, with repetitions)
+        # @param repetitions [Integer] how many times to run each example; the
+        #   result then holds one row per trial and a {Result#pass_rate}
+        # @raise [ConfigurationError] if the metric is missing, or threads or
+        #   repetitions is invalid
+        def initialize(metric:, threads: DEFAULT_THREADS, max_errors: nil, progress: nil, repetitions: 1)
           raise ConfigurationError, 'Evaluator needs a metric responding to #call' unless metric.respond_to?(:call)
 
           unless threads.is_a?(Integer) && threads.positive?
             raise ConfigurationError, "Evaluator needs a positive thread count, got #{threads.inspect}"
           end
 
+          unless repetitions.is_a?(Integer) && repetitions.positive?
+            raise ConfigurationError, "Evaluator needs a positive repetitions count, got #{repetitions.inspect}"
+          end
+
           @metric = metric
           @threads = threads
+          @repetitions = repetitions
           @max_errors = max_errors
           @progress = progress
         end
@@ -57,19 +69,22 @@ module Cosmos
         # Evaluates a module over a devset.
         #
         # @param program [#call] the module to evaluate
-        # @param devset [Array<Cosmos::Llm::Predict::Example>] the examples
+        # @param devset [Array<Cosmos::Llm::Predict::Example>, Dataset] the examples
         # @return [Result] the scored result
         # @raise [TooManyErrorsError] if failures exceed +max_errors+
         # @example
         #   evaluator.call(program, devset)
         def call(program, devset)
-          rows = Array.new(devset.length)
+          devset = devset.to_a
+          rows = Array.new(devset.length * @repetitions)
           queue = ::Queue.new
-          devset.each_with_index { |example, index| queue << [example, index] }
+          devset.each_with_index do |example, index|
+            @repetitions.times { |trial| queue << [example, index, trial] }
+          end
           state = { completed: 0, failures: [] }
           mutex = ::Mutex.new
 
-          workers = [@threads, devset.length].min
+          workers = [@threads, rows.length].min
           pool = Array.new(workers) { worker(program, queue, rows, state, mutex) }
           pool.each(&:join)
 
@@ -81,7 +96,7 @@ module Cosmos
             )
           end
 
-          Result.new(rows.compact)
+          Result.new(rows.compact, repetitions: @repetitions)
         end
         alias evaluate call
 
@@ -103,7 +118,7 @@ module Cosmos
         # Starts one worker thread draining the queue.
         #
         # @param program [#call] the module to evaluate
-        # @param queue [Queue] pending (example, index) pairs
+        # @param queue [Queue] pending (example, index, trial) triples
         # @param rows [Array] shared output, written by index
         # @param state [Hash] shared counters and failures
         # @param mutex [Mutex] guards +state+
@@ -111,15 +126,16 @@ module Cosmos
         def worker(program, queue, rows, state, mutex)
           ::Thread.new do
             loop do
-              example, index = begin
+              example, index, trial = begin
                 queue.pop(true)
               rescue ::ThreadError
                 break
               end
 
-              rows[index] = evaluate_one(program, example)
+              row = evaluate_one(program, example, index, trial)
+              rows[(index * @repetitions) + trial] = row
               mutex.synchronize do
-                state[:failures] << { example: example, error: rows[index].error } if rows[index].error?
+                state[:failures] << { example: example, error: row.error } if row.error?
                 state[:completed] += 1
                 @progress&.call(state[:completed], rows.length)
               end
@@ -131,16 +147,37 @@ module Cosmos
         #
         # A metric that raises is treated like a module that raises: the row
         # scores zero and carries the error, rather than taking down the run.
+        # Usage a failed call reports (a truncated reply, a judge that gave
+        # no verdict) still lands on its side of the cost split.
         #
         # @param program [#call] the module to evaluate
         # @param example [Cosmos::Llm::Predict::Example] the example
+        # @param index [Integer] the example's devset position
+        # @param trial [Integer] the repetition
         # @return [Result::Row] the scored row
-        def evaluate_one(program, example)
-          prediction = program.call(**inputs_for(example))
-          score = @metric.call(example, prediction).to_f
-          Result::Row.new(example: example, prediction: prediction, score: score)
-        rescue StandardError => e
-          Result::Row.new(example: example, prediction: nil, score: 0.0, error: e)
+        def evaluate_one(program, example, index, trial)
+          row = { example: example, index: index, trial: trial, prediction: nil }
+          begin
+            row[:prediction] = program.call(**inputs_for(example))
+            row[:task_usage] = usage_of(row[:prediction])
+          rescue StandardError => e
+            return Result::Row.new(**row, score: 0.0, task_usage: usage_of(e), error: e)
+          end
+
+          begin
+            scored = @metric.call(example, row[:prediction])
+            Result::Row.new(**row, score: scored.to_f, evaluator_usage: usage_of(scored),
+                                   detail: scored.respond_to?(:detail) ? scored.detail : nil)
+          rescue StandardError => e
+            Result::Row.new(**row, score: 0.0, evaluator_usage: usage_of(e), error: e,
+                                   detail: e.respond_to?(:judgment) ? e.judgment : nil)
+          end
+        end
+
+        # @param value [Object] a prediction, a {Score}, or an error
+        # @return [Cosmos::Llm::Usage, nil] its usage, when it carries one
+        def usage_of(value)
+          value.respond_to?(:usage) ? Cosmos::Llm::Usage.coerce(value.usage) : nil
         end
 
         # Extracts the module's arguments from an example.

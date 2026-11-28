@@ -18,8 +18,14 @@ module Cosmos
       #   the responses joins their turn.
       # - Images, documents and audio become +inlineData+ (base64) or
       #   +fileData+ (URL or uploaded file).
-      # - Thinking is dropped. Replaying Gemini thought signatures is not
-      #   handled yet (-1060).
+      # - Thought text is not sent back, but thought signatures are: a
+      #   signed thinking block from the same model puts its +thoughtSignature+
+      #   on the part that follows it, which is where Gemini put it (Gemini 3
+      #   rejects a function call replayed without it).
+      #
+      # {CompletionRequest#reasoning} becomes +generationConfig.thinkingConfig+:
+      # +thinkingLevel+ for an effort on Gemini 3, +thinkingBudget+ otherwise,
+      # and +includeThoughts: true+ unless +display: :omitted+.
       #
       # Legacy hash messages are translated too: string content, and
       # Anthropic +tool_use+ / +tool_result+ blocks.
@@ -46,6 +52,8 @@ module Cosmos
 
         def accepts_response_format?(format) = %w[json_schema json_object].include?(format['type'])
 
+        def lowers_reasoning? = true
+
         # @return [Hash]
         def render_chat(request, **)
           messages = request.messages
@@ -59,10 +67,20 @@ module Cosmos
           tools = transform_tools(request.tools)
           body[:tools] = tools if tools
 
-          config = { temperature: request.temperature, maxOutputTokens: request.max_tokens, topP: request.top_p,
-                     topK: request.extra['top_k'] }.compact.merge(output_format(request))
+          config = generation_config(request)
           body[:generationConfig] = config unless config.empty?
           body
+        end
+
+        # The request's +generationConfig+: sampling, output format and
+        # thinking.
+        #
+        # @param request [CompletionRequest]
+        # @return [Hash]
+        def generation_config(request)
+          { temperature: request.temperature, maxOutputTokens: request.max_tokens, topP: request.top_p,
+            topK: request.extra['top_k'] }.compact.merge(output_format(request))
+            .merge(thinking_config(request.reasoning, request.model))
         end
 
         # The +generationConfig+ fields for the request's +response_format+.
@@ -79,6 +97,27 @@ module Cosmos
           out
         end
 
+        # The +thinkingConfig+ for +reasoning+, or nothing for none.
+        #
+        # @param reasoning [Reasoning, nil]
+        # @param model [String, nil]
+        # @return [Hash]
+        def thinking_config(reasoning, model)
+          return {} unless reasoning&.on?
+
+          config = if reasoning.type != :budget && model.to_s.match?(/gemini-(\d{2,}|[3-9])/)
+                     { thinkingLevel: THINKING_LEVELS.fetch(reasoning.nearest_effort) }
+                   else
+                     { thinkingBudget: reasoning.budget_tokens }
+                   end
+          config[:includeThoughts] = true unless reasoning.display == :omitted
+          { thinkingConfig: config }
+        end
+
+        # Gemini 3 +thinkingLevel+ for each effort.
+        THINKING_LEVELS = { minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'high',
+                            max: 'high' }.freeze
+
         def chat_path(model, stream: false)
           "/v1beta/models/#{model}:#{stream ? 'streamGenerateContent' : 'generateContent'}"
         end
@@ -93,7 +132,9 @@ module Cosmos
 
         # Each event is a partial +generateContent+ response. Text parts are
         # text, thought parts thinking (index 0, with +thoughtSignature+),
-        # and a +functionCall+ arrives whole, as one tool-call fragment.
+        # and a +functionCall+ arrives whole, as one tool-call fragment. A
+        # signature on a part that is not a thought comes first, as a
+        # thinking block of its own (indices 1, 2, ...), as {.parse} has it.
         # +usageMetadata+ is cumulative; the last one wins.
         #
         # @return [Array<StreamChunk>]
@@ -112,10 +153,15 @@ module Cosmos
         # @api private
         def part_chunks(part, state)
           return [] unless part.is_a?(Hash)
-          return [call_chunk(part['functionCall'], state)] if part['functionCall']
           return thought_chunks(part) if part['thought'] && part['text']
 
-          [StreamChunk.text(part['text'].to_s)].reject(&:empty?)
+          out = []
+          if (signature = part['thoughtSignature'])
+            index = state[:signatures] = state.fetch(:signatures, 0) + 1
+            out << StreamChunk.new(thinking: ThinkingDelta::Signature.new(index: index, signature: signature))
+          end
+          out << (part['functionCall'] ? call_chunk(part['functionCall'], state) : StreamChunk.text(part['text'].to_s))
+          out.reject(&:empty?)
         end
 
         # A +functionCall+ arrives whole: one fragment with all the arguments.
@@ -216,7 +262,7 @@ module Cosmos
         # @api private
         def self.contents(messages, names)
           messages.each_with_object([]) do |msg, wire|
-            parts = msg.content.filter_map { |b| part(b, names, msg.name) }
+            parts = parts_for(msg, names)
             next if parts.empty?
 
             if joins_responses?(wire.last, msg)
@@ -242,13 +288,30 @@ module Cosmos
           msg.tool_result? ? responses.all? : true
         end
 
+        # The parts of one message. A signed thinking block is not a part of
+        # its own: its signature goes on the next part (and is dropped when
+        # nothing follows).
+        #
+        # @api private
+        def self.parts_for(msg, names)
+          signature = nil
+          msg.content.each_with_object([]) do |blk, parts|
+            next signature = blk.signature || signature if blk.is_a?(Block::Thinking)
+            next unless (wire = part(blk, names, msg.name))
+
+            wire['thoughtSignature'] = signature if signature
+            signature = nil
+            parts << wire
+          end
+        end
+
         # @api private
         def self.part(blk, names, fallback_name)
           case blk
           when Block::Text then blk.text.empty? ? nil : { 'text' => blk.text }
           when Block::Image then media(blk.source, blk.source.media_type)
           when Block::Document, Block::Audio then media(blk.source, blk.media_type)
-          when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => blk.input } }
+          when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => Block.canonical(blk.input) } }
           when Block::ToolResult
             name = names[blk.tool_use_id] || fallback_name || blk.tool_use_id
             { 'functionResponse' => { 'name' => name, 'response' => { 'result' => blk.text } } }
@@ -269,28 +332,39 @@ module Cosmos
         # Parses a +generateContent+ response body into an assistant {Message}.
         #
         # Thought parts become thinking blocks (with +thoughtSignature+ as the
-        # signature). Function calls get our own ids; Gemini's id, when it
-        # sends one, is kept as +provider_id+.
+        # signature). A signature on any other part (a function call, text)
+        # becomes a thinking block with no text right before that part's
+        # block, so it can be replayed in place. Empty text parts are left
+        # out. Function calls get our own ids; Gemini's id, when it sends
+        # one, is kept as +provider_id+.
         #
         # @param body [Hash] the parsed response
         # @return [Message]
         def self.parse(body)
           candidate = body.dig('candidates', 0) || {}
           origin = { provider: PROVIDER, model: body['modelVersion'] }
-          content = (candidate.dig('content', 'parts') || []).filter_map do |p|
-            next unless p.is_a?(Hash)
-
-            if (fc = p['functionCall'])
-              Block::ToolUse.new(name: fc['name'], input: fc['args'] || {}, provider_id: fc['id'])
-            elsif p['thought'] && p['text']
-              Block::Thinking.new(text: p['text'], signature: p['thoughtSignature'], origin: origin)
-            elsif p['text']
-              Block::Text.new(text: p['text'])
-            end
-          end
+          content = (candidate.dig('content', 'parts') || []).grep(Hash).flat_map { |p| part_blocks(p, origin) }
           Message.new(role: :assistant, content: content,
                       meta: { finish_reason: candidate['finishReason'], usage: usage(body['usageMetadata']),
                               model: body['modelVersion'], provider: PROVIDER, raw: body }.compact)
+        end
+
+        # @api private
+        def self.part_blocks(part, origin)
+          signature = part['thoughtSignature']
+          thought = ->(text) { Block::Thinking.new(text: text, signature: signature, origin: origin) }
+          return [thought[part['text']]] if part['thought'] && part['text']
+
+          [(thought[''] if signature), content_block(part)].compact
+        end
+
+        # @api private
+        def self.content_block(part)
+          if (fc = part['functionCall'])
+            Block::ToolUse.new(name: fc['name'], input: fc['args'] || {}, provider_id: fc['id'])
+          elsif part['text'].is_a?(String) && !part['text'].empty?
+            Block::Text.new(text: part['text'])
+          end
         end
 
         # Maps +usageMetadata+ to {Usage}.
@@ -357,9 +431,10 @@ module Cosmos
             @to_message ||= Gemini.parse(@raw_response)
           end
 
-          # Provider-neutral assistant text: all text parts joined.
+          # Provider-neutral assistant text: the text parts joined, thought
+          # parts left out ({Message#thinking} has those).
           def text
-            parts.filter_map { |p| p['text'] if p.is_a?(Hash) }.join
+            parts.filter_map { |p| p['text'] if p.is_a?(Hash) && !p['thought'] }.join
           end
 
           # Provider-neutral tool calls: +{ 'id', 'name', 'input' }+ with
@@ -391,13 +466,13 @@ module Cosmos
           end
         end
 
-        # A candidate's text parts, joined.
+        # A candidate's text parts, joined; thought parts are left out.
         class ResponseMessage
           attr_reader :content
 
           def initialize(parts)
             parts = [parts] unless parts.is_a?(Array)
-            @content = parts.filter_map { |p| p.is_a?(Hash) ? p['text'] : nil }.join
+            @content = parts.filter_map { |p| p['text'] if p.is_a?(Hash) && !p['thought'] }.join
           end
 
           def to_s

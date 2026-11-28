@@ -144,11 +144,15 @@ pub mod partial_args;
 pub mod preset;
 pub mod progress;
 pub mod registry;
+pub mod replay;
 pub mod schemas;
+#[cfg(feature = "web-search")]
+pub mod search;
 pub mod session;
 pub mod spec;
 #[cfg(feature = "trongo")]
 pub mod trongo;
+pub mod untrusted;
 
 #[cfg(feature = "agent")]
 pub mod agent;
@@ -186,6 +190,7 @@ pub use progress::Progress;
 pub use registry::Registry;
 pub use session::Session;
 pub use spec::{ToolEffect, ToolHints, ToolSpec};
+pub use untrusted::{Citation, UntrustedContent};
 
 #[cfg(feature = "agent")]
 pub use agent::{

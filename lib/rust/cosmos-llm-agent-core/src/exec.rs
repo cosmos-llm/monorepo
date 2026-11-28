@@ -15,6 +15,12 @@
 //! | `json` | the final [`ExecResult`] as one JSON object | nothing |
 //! | `jsonl` | every [`Event`] as a line, then `{"event":"exec_result",...}` | nothing |
 //! | `trongo` | every event, then the result, as TrongoScript data literals | nothing |
+//! | `ag-ui` | the run as [AG-UI](crate::ag_ui) Server-Sent Events | nothing |
+//!
+//! In `ag-ui`, loop events go through [`AgUiEncoder`]; the core's own events
+//! and the final result are `CUSTOM` events named `cosmos.core.<event>` and
+//! `cosmos.exec_result`, and `RUN_FINISHED` (or `RUN_ERROR`) comes last. The
+//! thread id is the session id.
 //!
 //! `trongo` follows 005 (per-event data literals), which supersedes the
 //! "final object only" wording in 220; `json` is the final-object form.
@@ -40,12 +46,15 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use cosmos_llm_tool::human_input::{HumanInputRequest, UserAnswer};
-use cosmos_llm_tool::{AgentEvent, Completion, Decision, RunVerdict, StopReason, TokenUsage};
+use cosmos_llm_tool::{
+    AgentEvent, ApprovalRequest, Completion, Decision, RunVerdict, StopReason, TokenUsage,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::Receiver;
 use tokio_util::sync::CancellationToken;
 
+use crate::ag_ui::AgUiEncoder;
 use crate::core::CoreHandle;
 use crate::error::{CoreError, Result};
 use crate::protocol::{Event, Op};
@@ -71,6 +80,8 @@ pub enum OutputFormat {
     Jsonl,
     /// Events as TrongoScript data literals.
     Trongo,
+    /// The run as AG-UI Server-Sent Events.
+    AgUi,
 }
 
 impl FromStr for OutputFormat {
@@ -81,8 +92,9 @@ impl FromStr for OutputFormat {
             "json" => Ok(Self::Json),
             "jsonl" => Ok(Self::Jsonl),
             "trongo" => Ok(Self::Trongo),
+            "ag-ui" | "ag_ui" => Ok(Self::AgUi),
             other => Err(format!(
-                "unknown output format '{other}' (text, json, jsonl, trongo)"
+                "unknown output format '{other}' (text, json, jsonl, trongo, ag-ui)"
             )),
         }
     }
@@ -278,6 +290,7 @@ fn short(s: &str, max: usize) -> String {
 
 struct Sink<'a, W: Write, E: Write> {
     format: OutputFormat,
+    ag_ui: Option<AgUiEncoder>,
     out: &'a mut W,
     err: &'a mut E,
 }
@@ -293,6 +306,46 @@ impl<W: Write, E: Write> Sink<'_, W, E> {
             }
             OutputFormat::Json => {}
             OutputFormat::Text => self.text(ev, tools)?,
+            OutputFormat::AgUi => self.ag_ui_event(ev)?,
+        }
+        Ok(())
+    }
+
+    fn ag_ui_event(&mut self, ev: &Event) -> Result<()> {
+        let enc = self.ag_ui.get_or_insert_with(|| {
+            let thread = match ev {
+                Event::SessionConfigured { session_id, .. } => session_id.clone(),
+                _ => "exec".to_owned(),
+            };
+            let run = format!("{thread}-exec");
+            AgUiEncoder::new(thread, run)
+        });
+        let frames = match ev {
+            Event::Agent(e) => enc.encode(e),
+            Event::ApprovalRequested {
+                call_id,
+                tool,
+                input,
+                preview,
+                hints,
+            } => {
+                let mut request = ApprovalRequest::new(call_id, tool, input.clone());
+                request.preview = preview.clone();
+                request.hints = hints.clone();
+                enc.encode(&AgentEvent::ApprovalRequested { request })
+            }
+            other => {
+                let value = serde_json::to_value(other)?;
+                let name = value
+                    .get("event")
+                    .and_then(Value::as_str)
+                    .unwrap_or("event")
+                    .to_owned();
+                enc.custom(format!("cosmos.core.{name}"), value)
+            }
+        };
+        for f in frames {
+            write!(self.out, "{}", f.to_sse()).map_err(io_err)?;
         }
         Ok(())
     }
@@ -349,6 +402,16 @@ impl<W: Write, E: Write> Sink<'_, W, E> {
             OutputFormat::Trongo => {
                 writeln!(self.out, "{}", to_trongo(&r.as_event_value())?.trim_end())
                     .map_err(io_err)?;
+            }
+            OutputFormat::AgUi => {
+                let enc = self
+                    .ag_ui
+                    .get_or_insert_with(|| AgUiEncoder::new("exec", "exec"));
+                let mut frames = enc.custom("cosmos.exec_result", r.as_event_value());
+                frames.extend(enc.finish());
+                for f in frames {
+                    write!(self.out, "{}", f.to_sse()).map_err(io_err)?;
+                }
             }
         }
         self.out.flush().map_err(io_err)
@@ -407,6 +470,7 @@ pub async fn run_exec<W: Write, E: Write>(
 ) -> Result<ExecResult> {
     let mut sink = Sink {
         format: opts.output,
+        ag_ui: None,
         out,
         err,
     };

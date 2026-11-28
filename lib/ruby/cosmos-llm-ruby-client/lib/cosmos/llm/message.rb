@@ -161,11 +161,16 @@ module Cosmos
       # @return [Array<Block::ToolResult>] the tool results this message carries
       def tool_results = content.grep(Block::ToolResult)
 
-      # @return [String, nil] the thinking text joined, or nil when there is none
+      # @return [String, nil] the thinking text joined, or nil when there is
+      #   none (a signature-only block has no text)
       def thinking
-        blocks = content.grep(Block::Thinking)
-        blocks.empty? ? nil : blocks.map(&:text).join
+        text = content.grep(Block::Thinking).map(&:text).join
+        text.empty? ? nil : text
       end
+
+      # @return [Array<Block::Thinking, Block::RedactedThinking>] the
+      #   reasoning blocks, signatures included, in order
+      def thinking_blocks = content.select { |b| b.is_a?(Block::Thinking) || b.is_a?(Block::RedactedThinking) }
 
       # @return [Boolean] whether this message requested tool calls
       def tool_call? = !tool_calls.empty?

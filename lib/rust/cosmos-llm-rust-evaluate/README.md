@@ -230,6 +230,58 @@ match evaluate(&stats, &RatchetPolicy::default(), "2026-11-27") {
   gap in the data cannot hide a breakage.
 - Days are run-weighted: rows on the same date add their runs.
 
+## Devsets from production runs
+
+`dataset::Dataset::from_records` turns `cosmos-llm-observe` eval records
+(already redacted) into a devset: inputs become input fields, outputs become
+labels. Rules, in order: the caller's `filter`; under `require_complete`
+(the default) any completeness reason excludes the record, and records that
+disagree about the same run all collide (`cross_ledger_collision`); records
+at `private` or above need `promote(&record)`. `build()` returns the
+examples, the run ids behind them, and every exclusion with its reason.
+
+```rust
+use cosmos_llm_evaluate::dataset::Dataset;
+
+let built = Dataset::from_records(&records)
+    .filter(|r| r.outcome().is_success())
+    .promote(&reviewed)
+    .build();
+for e in &built.excluded {
+    eprintln!("{}: {:?}", e.run_id, e.reason);
+}
+let report = evaluator.run(&program, &built.examples).await?;
+```
+
+## Proposals
+
+`proposal::Proposal` is a suggested change as data: a target (`memory`,
+`skill`, `instructions` or `demos`), a patch (`replace`, `append`, `demos`),
+a rationale, provenance (`SourceRef`s to packets, runs, records, feedback),
+a confidence, and a state (`pending`, `applied`, `rejected` with a reason).
+Its id is a hash of target and patch unless set, so the same suggestion
+made twice is one proposal.
+
+A `ReviewPolicy` decides who may apply it: `manual`; `auto_if_trusted`
+(any source on a list); or `auto_if_eval_delta`, where `proposal::gate`
+runs the devset with the program as it is and with the patch, and applies
+only when the score rises by at least `min_delta`, recording both scores on
+the `Review`.
+
+```rust
+use cosmos_llm_evaluate::proposal::{gate, ReviewPolicy};
+
+let policy = ReviewPolicy::AutoIfEvalDelta { min_delta: 0.02 };
+let review = gate(&policy, &evaluator, &devset, &current, &patched).await?;
+proposal.decide(review);
+let text = proposal.apply_text(&memory_body)?; // provenance written once
+```
+
+Applying is idempotent by id: `apply_text` appends `Source …:` and
+`Proposal: <id>` lines that are not already present, and returns text that
+already carries the proposal unchanged. `ProposalBook` keeps proposals by id
+for a store to persist.
+
 ## Adding or replacing a metric
 
 Metrics are registered by name through

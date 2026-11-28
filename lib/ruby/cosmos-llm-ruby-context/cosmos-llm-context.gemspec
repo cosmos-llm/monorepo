@@ -14,7 +14,7 @@ Gem::Specification.new do |spec|
                      'and more.'
   spec.homepage = 'https://github.com/cosmos-llm/cosmos-llm-context'
   spec.license = 'MIT'
-  spec.required_ruby_version = '>= 2.6.0'
+  spec.required_ruby_version = '>= 3.2.0'
 
   spec.metadata['allowed_push_host'] = 'https://rubygems.org'
 
@@ -39,6 +39,7 @@ Gem::Specification.new do |spec|
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ['lib']
 
+  spec.add_dependency 'cosmos-llm', '~> 0.1'
   spec.add_dependency 'cosmos-llm-virtual-filesystem', '~> 0.1'
   spec.add_dependency 'zeitwerk', '~> 2.6', '>= 2.6.0'
 

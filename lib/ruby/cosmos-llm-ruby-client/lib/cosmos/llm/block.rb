@@ -53,6 +53,20 @@ module Cosmos
         pairs.compact
       end
 
+      # +value+ with every hash's keys in sorted order, all the way down:
+      # tool-call arguments serialized from it are the same bytes however
+      # the hash was built, which keeps a cached prompt prefix stable.
+      #
+      # @param value [Object]
+      # @return [Object]
+      def self.canonical(value)
+        case value
+        when Hash then value.sort_by { |k, _| k.to_s }.to_h { |k, v| [k, canonical(v)] }
+        when Array then value.map { |v| canonical(v) }
+        else value
+        end
+      end
+
       # Parses a JSON-string tool argument list, as OpenAI sends it.
       # Malformed, empty or non-object arguments become an empty hash.
       #
@@ -181,8 +195,12 @@ module Cosmos
         def to_h = Block.compact('type' => 'audio', 'source' => source.to_h, 'mime_type' => mime_type)
       end
 
-      # Model reasoning. +signature+ makes it replayable to Anthropic;
-      # +origin+ names the model that wrote it.
+      # Model reasoning. +signature+ makes it replayable to Anthropic (and
+      # carries Gemini's +thoughtSignature+); +origin+ names the model that
+      # wrote it. A block may have a signature and no text: Anthropic with
+      # +display: :omitted+, or a Gemini signature on a non-thought part.
+      #
+      # {#inspect} shows the signature's length, not the signature.
       Thinking = Data.define(:text, :signature, :origin) do
         def initialize(text:, signature: nil, origin: nil)
           super(text: text.to_s, signature: signature, origin: Origin.coerce(origin))
@@ -193,9 +211,17 @@ module Cosmos
           Block.compact('type' => 'thinking', 'text' => text, 'signature' => signature,
                         'origin' => origin&.to_h)
         end
+
+        # @return [String] the block with its signature redacted
+        def inspect
+          sig = signature && "[#{signature.to_s.length} chars redacted]"
+          "#<data #{self.class.name} text=#{text.inspect}, signature=#{sig || 'nil'}, origin=#{origin.inspect}>"
+        end
+        alias_method :to_s, :inspect
       end
 
       # Anthropic's +redacted_thinking+: opaque, replayed verbatim.
+      # {#inspect} shows the payload's length, not the payload.
       RedactedThinking = Data.define(:data, :origin) do
         def initialize(data:, origin: nil)
           super(data: data, origin: Origin.coerce(origin))
@@ -203,6 +229,12 @@ module Cosmos
 
         # @return [Hash]
         def to_h = Block.compact('type' => 'redacted_thinking', 'data' => data, 'origin' => origin&.to_h)
+
+        # @return [String] the block with its payload redacted
+        def inspect
+          "#<data #{self.class.name} data=[#{data.to_s.length} chars redacted], origin=#{origin.inspect}>"
+        end
+        alias_method :to_s, :inspect
       end
 
       # A tool call requested by the model.

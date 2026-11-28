@@ -4,7 +4,9 @@ use serde_json::{Map, Value};
 use crate::context::ToolContext;
 use crate::definition::{Handler, ToolDefinition};
 use crate::error::ToolError;
-use crate::output_limit::{limit_output, LimitedOutput, OutputLimit, SpillStore};
+use crate::output_limit::{
+    limit_output, limit_output_keyed, LimitedOutput, OutputLimit, SpillStore,
+};
 
 /// Executes a [`ToolDefinition`] against a set of parameters.
 ///
@@ -78,7 +80,11 @@ impl Executor {
     /// Renders a tool result as the string the model reads, then applies the
     /// tool's [`OutputLimit`] (or `default_limit` when it has none).
     ///
-    /// A JSON string is unwrapped rather than re-quoted. This is the step that
+    /// A JSON string is unwrapped rather than re-quoted. A result that holds
+    /// [`UntrustedContent`](crate::untrusted::UntrustedContent) envelopes is
+    /// rendered by [`render_tool_value`](crate::untrusted::render_tool_value)
+    /// instead, so external text always reaches the model inside a keyed
+    /// block under a warning. This is the step that
     /// keeps one oversized result from entering the history; callers that
     /// stringify results should go through it so no tool can forget the cap.
     /// The UI still gets the unlimited `value`.
@@ -101,15 +107,15 @@ impl Executor {
         default_limit: &OutputLimit,
         spill: Option<&SpillStore>,
     ) -> LimitedOutput {
+        let limit = tool.output_limit.as_ref().unwrap_or(default_limit);
+        if let Some(rendered) = crate::untrusted::render_tool_value(value) {
+            return limit_output_keyed(&rendered.text, limit, spill, Some(&rendered.key));
+        }
         let text = match value {
             Value::String(s) => s.clone(),
             other => other.to_string(),
         };
-        limit_output(
-            &text,
-            tool.output_limit.as_ref().unwrap_or(default_limit),
-            spill,
-        )
+        limit_output(&text, limit, spill)
     }
 
     /// Validates parameters, applies defaults, and calls the tool handler.
@@ -352,6 +358,24 @@ mod tests {
                 let b = p["b"].as_f64().unwrap();
                 Ok(json!(a + b))
             })
+    }
+
+    #[test]
+    fn limit_result_renders_untrusted_envelopes() {
+        use crate::untrusted::{UntrustedContent, UNTRUSTED_WARNING};
+        let tool = ToolDefinition::new("fetch");
+        let value = json!({
+            "status": 200,
+            "content": UntrustedContent::new("https://a", "hello"),
+        });
+        let out = Executor::limit_result(&tool, &value, &OutputLimit::new(), None);
+        assert!(out.text.starts_with(UNTRUSTED_WARNING));
+        assert!(out
+            .text
+            .contains("source=\"https://a\">\nhello\n</untrusted-content key=\""));
+        // Results without envelopes render as before.
+        let plain = Executor::limit_result(&tool, &json!({"a": 1}), &OutputLimit::new(), None);
+        assert_eq!(plain.text, r#"{"a":1}"#);
     }
 
     #[test]

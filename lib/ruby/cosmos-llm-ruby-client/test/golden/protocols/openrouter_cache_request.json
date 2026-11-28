@@ -1,0 +1,82 @@
+{
+  "model": "anthropic/claude-opus-5-5",
+  "messages": [
+    {
+      "role": "system",
+      "content": [
+        {
+          "type": "text",
+          "text": "You are a careful calculator.",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": "What is 3*3?"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_a",
+          "type": "function",
+          "function": {
+            "name": "calc",
+            "arguments": "{\"digits\":2,\"expr\":\"3*3\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_a",
+      "content": [
+        {
+          "type": "text",
+          "text": "9",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "And 4*4?",
+          "cache_control": {
+            "type": "ephemeral"
+          }
+        }
+      ]
+    }
+  ],
+  "max_tokens": 1024,
+  "tools": [
+    {
+      "name": "calc",
+      "description": "Evaluate arithmetic.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "expr": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "note",
+      "description": "Write a note.",
+      "input_schema": {
+        "type": "object"
+      }
+    }
+  ]
+}

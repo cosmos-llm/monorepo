@@ -9,12 +9,12 @@ module Cosmos
       class Filesystem
         attr_reader :name, :files, :children, :attributes
 
-        def initialize(name, &block)
+        def initialize(name, &)
           @name = name
           @files = []
           @children = []
           @attributes = {}
-          instance_eval(&block) if block_given?
+          instance_eval(&) if block_given?
         end
 
         def attr(key, value = nil)
@@ -81,10 +81,10 @@ module Cosmos
           end
         end
 
-        def directory(name, &block)
+        def directory(name, &)
           dir = self.class.new(name)
           @children << dir
-          dir.instance_eval(&block) if block_given?
+          dir.instance_eval(&) if block_given?
           dir
         end
 

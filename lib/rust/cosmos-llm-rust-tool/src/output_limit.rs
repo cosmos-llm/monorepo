@@ -254,6 +254,19 @@ fn note(omitted_lines: usize, omitted_bytes: usize, spill: Option<&Path>) -> Str
 /// assert!(out.text.contains("lines omitted"));
 /// ```
 pub fn limit_output(text: &str, limit: &OutputLimit, spill: Option<&SpillStore>) -> LimitedOutput {
+    limit_output_keyed(text, limit, spill, None)
+}
+
+/// [`limit_output`] for a rendering that holds untrusted-content blocks
+/// keyed by `key`: a block cut by the truncation is closed before the note
+/// and reopened after it, so the note is never inside a block. The repair
+/// can add up to about 100 bytes past `max_bytes`.
+pub(crate) fn limit_output_keyed(
+    text: &str,
+    limit: &OutputLimit,
+    spill: Option<&SpillStore>,
+    key: Option<&str>,
+) -> LimitedOutput {
     let total_lines = text.lines().count();
     if text.len() <= limit.max_bytes && total_lines <= limit.max_lines {
         return LimitedOutput {
@@ -296,14 +309,19 @@ pub fn limit_output(text: &str, limit: &OutputLimit, spill: Option<&SpillStore>)
     let omitted_lines = middle.lines().count().max(usize::from(!middle.is_empty()));
     let n = note(omitted_lines, middle.len(), spill_path.as_deref());
 
+    let (head, tail) = match key {
+        Some(key) => crate::untrusted::repair_cut(key, head, tail),
+        None => (head.to_owned(), tail.to_owned()),
+    };
+
     let mut out = String::with_capacity(head.len() + tail.len() + n.len() + 2);
-    out.push_str(head);
+    out.push_str(&head);
     if !head.is_empty() && !head.ends_with('\n') {
         out.push('\n');
     }
     out.push_str(&n);
     out.push('\n');
-    out.push_str(tail);
+    out.push_str(&tail);
 
     LimitedOutput {
         text: out,

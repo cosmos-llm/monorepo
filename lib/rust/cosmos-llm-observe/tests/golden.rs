@@ -248,3 +248,96 @@ fn transcript() {
     assert!(matches!(lines[0], TranscriptLine::Header { .. }));
     check_value("tests/golden/transcript", &lines);
 }
+
+mod record_irs {
+    use super::check_value;
+    use cosmos_llm_observe::objects::{ObjectStore, Sensitivity};
+    use cosmos_llm_observe::record::{EvalRecord, RecordOutcome, RecordUsage};
+    use cosmos_llm_observe::{Feedback, Redactor};
+    use serde_json::json;
+
+    fn record() -> EvalRecord {
+        let store = ObjectStore::memory();
+        EvalRecord::builder("run-1", Redactor::builtin())
+            .input("question", json!("Summarize the notes for bob@example.com"))
+            .freeze(
+                "notes",
+                &store,
+                b"# Notes\nShip on Friday.\n",
+                "text/markdown",
+                Sensitivity::Internal,
+            )
+            .input_missing("attachment", "could not read /home/eve/report.pdf")
+            .output("answer", json!("Ship on Friday."))
+            .prompt_digest("3f2a9c0d1e2b4a5f")
+            .model("claude-sonnet-4-5")
+            .usage(RecordUsage::new(1200, 80).with_cost(Some(0.0042)))
+            .outcome(RecordOutcome::Success)
+            .traced()
+            .feedback(&Feedback::thumbs(
+                "run-1",
+                true,
+                Some("good, cc carol@example.com".into()),
+            ))
+            .build()
+    }
+
+    #[test]
+    fn eval_record() {
+        check_value("tests/golden/eval_record", &record());
+    }
+
+    #[test]
+    fn object_ref() {
+        let store = ObjectStore::memory();
+        let r = Redactor::builtin();
+        let refs = vec![
+            store
+                .put(
+                    b"key sk-lf-0123456789abcdef0123",
+                    "text/plain",
+                    Sensitivity::Internal,
+                    &r,
+                )
+                .unwrap(),
+            store
+                .put(
+                    &[0x89, b'P', b'N', b'G'],
+                    "image/png",
+                    Sensitivity::Public,
+                    &r,
+                )
+                .unwrap(),
+        ];
+        check_value("tests/golden/object_ref", &refs);
+    }
+
+    #[test]
+    fn source_packet() {
+        use cosmos_llm_observe::crystallize::{CrystallizeCaps, PacketRole, SourcePacket};
+        let messages = vec![
+            (
+                PacketRole::User,
+                "Rename the flag, then tell bob@example.com".to_owned(),
+            ),
+            (
+                PacketRole::Tool,
+                "call bash {\"command\":\"rg old_flag\"}".to_owned(),
+            ),
+            (PacketRole::Tool, "src/cli.rs:12: old_flag".to_owned()),
+            (
+                PacketRole::Assistant,
+                "Renamed old_flag to new_flag in src/cli.rs.".to_owned(),
+            ),
+        ];
+        let packet = SourcePacket::from_messages(
+            "run-1",
+            Some("Rename the flag"),
+            Some("Renamed old_flag to new_flag."),
+            &messages,
+            CrystallizeCaps::new(3, 20),
+            &Redactor::builtin(),
+        );
+        check_value("tests/golden/source_packet", &packet);
+    }
+}

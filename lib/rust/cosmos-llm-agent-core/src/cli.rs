@@ -58,7 +58,7 @@ pub struct ExecArgs {
     /// Approval mode. There is no `ask`: nobody is there to answer.
     #[arg(long, value_parser = parse_mode)]
     pub mode: Option<ApprovalMode>,
-    /// What to print: text, json, jsonl or trongo.
+    /// What to print: text, json, jsonl, trongo or ag-ui.
     #[arg(long, default_value = "text")]
     pub output: OutputFormat,
     /// Model turns allowed before stopping with exit code 2.

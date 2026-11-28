@@ -172,12 +172,14 @@ class TestProtocols < Minitest::Test
     assert_kind_of Cosmos::Llm::InvalidRequestError, error
   end
 
-  def test_ir_fields_no_protocol_lowers_yet_raise
+  def test_reasoning_raises_on_a_protocol_that_cannot_lower_it
     error = assert_raises(Cosmos::Llm::UnsupportedParameterError) do
-      P::ChatCompletions.new.check_options!(:chat, R.new(model: 'm', reasoning: { 'type' => 'budget' }))
+      P::CohereChat.new.check_options!(:chat, R.new(model: 'm', reasoning: { 'type' => 'budget', 'tokens' => 10 }))
     end
 
     assert_equal 'reasoning', error.parameter
+    assert_nil P::CohereChat.new.check_options!(:chat, R.new(model: 'm', reasoning: :off))
+    assert_nil P::CohereChat.new.check_options!(:chat, R.new(model: 'm', cache_tools: :ephemeral))
   end
 
   def test_accepted_options_pass_the_check

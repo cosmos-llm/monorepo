@@ -1,0 +1,52 @@
+{
+  "model": "gpt-5",
+  "messages": [
+    {
+      "role": "system",
+      "content": "Be brief."
+    },
+    {
+      "role": "user",
+      "content": "What is 3*3?"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_a",
+          "type": "function",
+          "function": {
+            "name": "calc",
+            "arguments": "{\"expr\":\"3*3\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_a",
+      "content": "9"
+    }
+  ],
+  "temperature": 0.5,
+  "max_tokens": 4096,
+  "tools": [
+    {
+      "name": "calc",
+      "description": "Evaluate arithmetic.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "expr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expr"
+        ]
+      }
+    }
+  ],
+  "reasoning_effort": "high"
+}

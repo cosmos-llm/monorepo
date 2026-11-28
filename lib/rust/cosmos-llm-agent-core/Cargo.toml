@@ -24,6 +24,8 @@ cosmos-llm-context = { path = "../cosmos-llm-rust-context" }
 cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
 # `ResumeRecord`, stored in the session log for each foreign backend (-1130).
 cosmos-llm-backend = { path = "../cosmos-llm-backend", default-features = false }
+# `EventRedactor`, which `ag_ui::AgUiEncoder::with_redactor` runs before encoding.
+cosmos-llm-observe = { path = "../cosmos-llm-observe", default-features = false, features = ["agent"] }
 # The core owns config evaluation, the sandbox and the host builtins (005), so
 # unlike the library crates it takes the evaluator unconditionally.
 trongoscript = "0.1"

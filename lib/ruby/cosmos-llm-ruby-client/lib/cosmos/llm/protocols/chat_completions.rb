@@ -5,6 +5,7 @@ require 'cosmos/llm/protocol'
 require 'cosmos/llm/usage'
 require 'cosmos/llm/embedding'
 require 'cosmos/llm/providers/chat_completions_response'
+require 'cosmos/llm/protocols/anthropic_messages'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -23,6 +24,14 @@ module Cosmos
       #   +function.arguments+ as a JSON string; with no text, +content+ is
       #   +null+, as OpenAI returns it.
       # - Thinking is dropped: chat completions has nothing to replay it into.
+      #   The OpenRouter flavor (+reasoning: :openrouter+) replays signed and
+      #   encrypted thinking as +reasoning_details+ to the model that wrote
+      #   it.
+      #
+      # {CompletionRequest#reasoning} becomes +reasoning_effort+ (the
+      # nearest effort, for a budget). OpenRouter takes +reasoning:
+      # {effort:}+ or +{max_tokens:}+, with +exclude: true+ for
+      # +display: :omitted+. A field of the same name in +extra+ wins.
       #
       # Legacy hash messages and every option the IR does not name are sent
       # as they are. That includes +response_format+, which is already in this
@@ -35,12 +44,19 @@ module Cosmos
         def self.operations = %i[chat stream embed models]
         def self.label = PROTOCOL
 
+        # Reasoning flavors: how a request asks for reasoning.
+        REASONING_FLAVORS = %i[openai openrouter].freeze
+
         # @param stream_usage [Boolean] whether a stream asks for usage on its
         #   last chunk (+stream_options: { include_usage: true }+). Mistral
         #   rejects the option, so it turns this off.
-        def initialize(stream_usage: true, **options)
+        # @param reasoning [Symbol] +:openai+ (+reasoning_effort+) or
+        #   +:openrouter+ (+reasoning+, and +reasoning_details+ replay)
+        def initialize(stream_usage: true, reasoning: :openai, **options)
           super(**options)
           @stream_usage = stream_usage
+          @reasoning = REASONING_FLAVORS.find { |f| f == reasoning } ||
+                       raise(ArgumentError, "unknown reasoning flavor #{reasoning.inspect}")
         end
 
         # --- instance seams ------------------------------------------------
@@ -49,12 +65,12 @@ module Cosmos
         # +json_object+, or a provider's own type).
         def accepts_response_format?(_format) = true
 
+        def lowers_reasoning? = true
+
         # @return [Hash]
         def render_chat(request, provider:, stream: false)
-          body = request.to_options
-          if request.ir_messages?
-            body['messages'] = self.class.render(request.messages, provider: provider, model: request.model)
-          end
+          body = apply_reasoning(request.to_options, request.reasoning)
+          body['messages'] = render_messages(request, provider) if request.ir_messages?
           return body unless stream
 
           body['stream'] = true
@@ -64,6 +80,49 @@ module Cosmos
         end
 
         def chat_path(_model, **) = 'chat/completions'
+
+        # @api private
+        def render_messages(request, provider)
+          openrouter = @reasoning == :openrouter
+          self.class.render(request.messages, provider: provider, model: request.model,
+                                              reasoning_details: openrouter, cache_parts: openrouter)
+        end
+
+        # Adds the reasoning field for +reasoning+ unless +extra+ set one.
+        #
+        # @param body [Hash]
+        # @param reasoning [Reasoning, nil]
+        # @return [Hash] +body+
+        def apply_reasoning(body, reasoning)
+          return body unless reasoning&.on?
+
+          if @reasoning == :openrouter
+            body['reasoning'] ||= self.class.openrouter_reasoning(reasoning)
+          else
+            body['reasoning_effort'] ||= reasoning.nearest_effort.to_s
+          end
+          body
+        end
+
+        # OpenRouter's +reasoning+ object for a setting.
+        #
+        # @param reasoning [Reasoning]
+        # @return [Hash]
+        def self.openrouter_reasoning(reasoning)
+          out = if reasoning.type == :budget
+                  { 'max_tokens' => reasoning.tokens }
+                else
+                  { 'effort' => openrouter_effort(reasoning) }
+                end
+          out['exclude'] = true if reasoning.display == :omitted
+          out
+        end
+
+        # @api private
+        def self.openrouter_effort(reasoning)
+          level = reasoning.nearest_effort
+          level == :max ? 'xhigh' : level.to_s
+        end
 
         # @return [Response]
         def wrap_chat(body, provider:)
@@ -85,16 +144,19 @@ module Cosmos
           choice = Array(event['choices']).first
           return usage ? [StreamChunk.new(usage: usage)] : [] unless choice
 
-          [choice_chunk(choice, usage, state)]
+          choice_chunk(choice, usage, state)
         end
 
         # @api private
         def choice_chunk(choice, usage, state)
           delta = choice['delta'] || {}
           content = delta['content']
-          StreamChunk.new(delta: content.is_a?(String) ? content : '', finish_reason: choice['finish_reason'],
-                          usage: usage, tool_calls: tool_call_deltas(delta['tool_calls'], state),
-                          thinking: reasoning_delta(delta))
+          details = detail_deltas(delta['reasoning_details'])
+          thinking = details.empty? ? reasoning_delta(delta) : details.shift
+          main = StreamChunk.new(delta: content.is_a?(String) ? content : '', finish_reason: choice['finish_reason'],
+                                 usage: usage, tool_calls: tool_call_deltas(delta['tool_calls'], state),
+                                 thinking: thinking)
+          [main, *details.map { |d| StreamChunk.new(thinking: d) }]
         end
 
         # +dimensions:+ and any other option go into the body as they are.
@@ -126,6 +188,32 @@ module Cosmos
           ThinkingDelta::Text.new(index: 0, text: text) if text.is_a?(String) && !text.empty?
         end
 
+        # OpenRouter's streamed +reasoning_details+ entries as thinking
+        # deltas: text and signature for +reasoning.text+, the payload for
+        # +reasoning.encrypted+. Each entry's +index+ (default 0) names its
+        # block.
+        #
+        # @api private
+        def detail_deltas(details)
+          Array(details).grep(Hash).flat_map do |d|
+            index = d['index'] || 0
+            case d['type']
+            when 'reasoning.encrypted' then [ThinkingDelta::Redacted.new(index: index, data: d['data'])]
+            when 'reasoning.text', 'reasoning.summary' then detail_text_deltas(d, index)
+            else []
+            end
+          end
+        end
+
+        # @api private
+        def detail_text_deltas(detail, index)
+          text = detail['text'] || detail['summary']
+          out = []
+          out << ThinkingDelta::Text.new(index: index, text: text) unless text.to_s.empty?
+          out << ThinkingDelta::Signature.new(index: index, signature: detail['signature']) if detail['signature']
+          out
+        end
+
         # --- lowering ------------------------------------------------------
 
         # Renders a conversation as chat-completions +messages+.
@@ -133,13 +221,36 @@ module Cosmos
         # @param messages [Array<Message, Hash>]
         # @param provider [String] the provider slug the request goes to
         # @param model [String, nil]
+        # @param reasoning_details [Boolean] replay signed and encrypted
+        #   thinking as OpenRouter +reasoning_details+
+        # @param cache_parts [Boolean] send a message's cache hint as
+        #   +cache_control+ on its last text part, which OpenRouter passes on
+        #   to Anthropic models
         # @return [Array<Hash>]
-        def self.render(messages, provider: 'openai', model: nil)
-          prepare(messages, provider: provider, model: model).flat_map { |msg| render_message(msg) }
+        def self.render(messages, provider: 'openai', model: nil, reasoning_details: false, cache_parts: false)
+          prepare(messages, provider: provider, model: model).flat_map do |msg|
+            wires = render_message(msg, reasoning_details: reasoning_details)
+            add_cache_control(wires.last, msg.cache) if cache_parts && msg.cache
+            wires
+          end
+        end
+
+        # Puts +cache_control+ on the last text part of +wire+, turning
+        # string content into one text part first.
+        #
+        # @api private
+        def self.add_cache_control(wire, hint)
+          content = wire['content']
+          content = [{ 'type' => 'text', 'text' => content }] if content.is_a?(String) && !content.empty?
+          return unless content.is_a?(Array)
+
+          target = content.reverse.find { |p| p['type'] == 'text' }
+          target&.store('cache_control', AnthropicMessages.cache_control(hint))
+          wire['content'] = content
         end
 
         # @return [Array<Hash>] one or more wire messages for +msg+
-        def self.render_message(msg)
+        def self.render_message(msg, reasoning_details: false)
           if msg.tool_result?
             rest = msg.content.reject { |b| b.is_a?(Block::ToolResult) || thinking?(b) }
             return tool_messages(msg) + (rest.empty? ? [] : render_message(msg.with(role: :user, content: rest)))
@@ -153,7 +264,25 @@ module Cosmos
             wire['content'] = nil if ['', []].include?(wire['content'])
             wire['tool_calls'] = calls.map { |c| tool_call(c) }
           end
+          add_reasoning_details(wire, msg) if reasoning_details
           [wire]
+        end
+
+        # Adds OpenRouter +reasoning_details+ for the signed and encrypted
+        # thinking of an assistant message, in order.
+        #
+        # @api private
+        def self.add_reasoning_details(wire, msg)
+          return unless msg.role == :assistant
+
+          details = msg.content.filter_map do |b|
+            case b
+            when Block::RedactedThinking then { 'type' => 'reasoning.encrypted', 'data' => b.data }
+            when Block::Thinking
+              { 'type' => 'reasoning.text', 'text' => b.text, 'signature' => b.signature } if b.signature
+            end
+          end
+          wire['reasoning_details'] = details unless details.empty?
         end
 
         # A plain string when the blocks are all text, else content parts.
@@ -212,7 +341,7 @@ module Cosmos
         # @api private
         def self.tool_call(call)
           { 'id' => call.id, 'type' => 'function',
-            'function' => { 'name' => call.name, 'arguments' => JSON.generate(call.input) } }
+            'function' => { 'name' => call.name, 'arguments' => JSON.generate(Block.canonical(call.input)) } }
         end
 
         # The +tool+ messages for a result message, plus a +user+ message
@@ -268,10 +397,11 @@ module Cosmos
         def self.parse(body, provider: nil)
           choice = body.dig('choices', 0) || {}
           message = choice['message'] || {}
-          content = []
+          origin = { provider: provider, model: body['model'] }
+          content = details_blocks(message['reasoning_details'], origin)
           reasoning = message['reasoning_content'] || message['reasoning']
-          if reasoning.is_a?(String) && !reasoning.empty?
-            content << Block::Thinking.new(text: reasoning, origin: { provider: provider, model: body['model'] })
+          if content.empty? && reasoning.is_a?(String) && !reasoning.empty?
+            content << Block::Thinking.new(text: reasoning, origin: origin)
           end
           text = message['content']
           content << Block::Text.new(text: text) if text.is_a?(String) && !text.empty?
@@ -283,6 +413,22 @@ module Cosmos
           Message.new(role: :assistant, content: content,
                       meta: { finish_reason: choice['finish_reason'], usage: usage(body['usage']), model: body['model'],
                               provider: provider, raw: body }.compact)
+        end
+
+        # Thinking blocks from OpenRouter's +reasoning_details+:
+        # +reasoning.text+ (with its signature) and +reasoning.summary+ are
+        # thinking, +reasoning.encrypted+ is redacted thinking. Other entries
+        # are left out.
+        #
+        # @api private
+        def self.details_blocks(details, origin)
+          Array(details).grep(Hash).filter_map do |d|
+            case d['type']
+            when 'reasoning.encrypted' then Block::RedactedThinking.new(data: d['data'], origin: origin)
+            when 'reasoning.text', 'reasoning.summary'
+              Block::Thinking.new(text: d['text'] || d['summary'], signature: d['signature'], origin: origin)
+            end
+          end
         end
 
         # Maps a chat-completions +usage+ block to {Usage}.
