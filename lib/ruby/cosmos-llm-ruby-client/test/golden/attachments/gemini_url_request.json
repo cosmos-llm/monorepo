@@ -1,0 +1,24 @@
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "fileData": {
+            "fileUri": "https://cdn.example.com/a/shot.png",
+            "mimeType": "image/png"
+          }
+        },
+        {
+          "fileData": {
+            "fileUri": "https://cdn.example.com/a/spec.pdf",
+            "mimeType": "application/pdf"
+          }
+        },
+        {
+          "text": "Compare."
+        }
+      ]
+    }
+  ]
+}

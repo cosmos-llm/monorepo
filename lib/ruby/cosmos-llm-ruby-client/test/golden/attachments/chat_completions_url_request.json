@@ -1,0 +1,27 @@
+{
+  "model": "gpt-4o",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "https://cdn.example.com/a/shot.png"
+          }
+        },
+        {
+          "type": "file",
+          "file": {
+            "file_data": "data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iaiA8PCA+PiBlbmRvYmoKdHJhaWxlciA8PCA+PgolJUVPRgo=",
+            "filename": "spec.pdf"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Compare."
+        }
+      ]
+    }
+  ]
+}

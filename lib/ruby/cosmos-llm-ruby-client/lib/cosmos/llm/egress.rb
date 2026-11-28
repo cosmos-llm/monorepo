@@ -39,8 +39,9 @@ module Cosmos
       MODES = %i[enabled disabled allowlist].freeze
 
       # The kinds of request checked. +:embedding+ is Ruby-only for now: the
-      # Rust client has no embeddings call.
-      ROUTES = %i[completion stream models embedding].freeze
+      # Rust client has no embeddings call. +:attachment+ (Ruby-only) is the
+      # client fetching an attachment URL itself ({Policy#check_fetch}).
+      ROUTES = %i[completion stream models embedding attachment].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.
@@ -183,6 +184,23 @@ module Cosmos
         # @return [Boolean] whether {#check} allows the request
         def allows?(route, base_url, model) = check(route, base_url, model).nil?
 
+        # Decides whether the client may fetch +url+ itself (an attachment
+        # the provider cannot fetch). In +:allowlist+ mode the +:attachment+
+        # route must not be denied, and the URL, normalized, must be one of
+        # +base_urls+ or lie under one (+https://cdn.example.com/assets+
+        # allows +https://cdn.example.com/assets/a.png+). Models are not
+        # checked.
+        #
+        # @param url [String]
+        # @return [Denial, nil]
+        def check_fetch(url)
+          case mode
+          when :enabled then nil
+          when :disabled then Denial.new(type: :disabled)
+          else route_denial(:attachment) || fetch_denial(url)
+          end
+        end
+
         private
 
         def route_denial(route)
@@ -196,6 +214,17 @@ module Cosmos
           return nil if base_urls.any? { |allowed| Egress.normalize_base_url(allowed) == normalized }
 
           Denial.new(type: :base_url_not_allowed, base_url: normalized)
+        end
+
+        def fetch_denial(url)
+          normalized = Egress.normalize_base_url(url)
+          # A dot segment could climb out of an allowed prefix.
+          dotted = normalized.split('/').drop(3).any? { |seg| %w[. ..].include?(seg) || seg.match?(/\A%2e/i) }
+          allowed = !dotted && base_urls.any? do |base|
+            base = Egress.normalize_base_url(base)
+            normalized == base || normalized.start_with?("#{base}/")
+          end
+          allowed ? nil : Denial.new(type: :base_url_not_allowed, base_url: normalized)
         end
 
         def model_denial(model)
@@ -253,6 +282,17 @@ module Cosmos
         return conn.base_url.to_s if conn.respond_to?(:base_url) && conn.base_url
 
         provider.class.const_get(:BASE_URL).to_s if provider.class.const_defined?(:BASE_URL)
+      end
+
+      # Checks +policy+ before the client fetches +url+ itself.
+      #
+      # @param policy [Policy]
+      # @param url [String]
+      # @return [void]
+      # @raise [DeniedError] (provider +"attachment"+) when the policy refuses
+      def self.check_fetch!(policy, url)
+        denial = policy.check_fetch(url)
+        raise DeniedError.new('attachment', denial) if denial
       end
 
       # Checks +policy+ for one request to +provider+.

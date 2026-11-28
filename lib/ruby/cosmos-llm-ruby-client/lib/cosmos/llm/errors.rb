@@ -277,6 +277,39 @@ module Cosmos
       end
     end
 
+    # Raised before any request is sent when a message holds an attachment
+    # (an image, document or audio block) that the provider's wire format,
+    # or the model, cannot take, and no attachment converter turned it into
+    # text ({Attachment::Converters}). The attachment is never dropped.
+    #
+    # An {InvalidRequestError}, like {UnsupportedParameterError}: the
+    # provider would reject the request anyway.
+    #
+    # @example
+    #   begin
+    #     chat.ask('Transcribe this', with: 'memo.mp3') # Anthropic takes no audio
+    #   rescue Cosmos::Llm::UnsupportedAttachmentError => e
+    #     [e.provider, e.mime_type] # => ["anthropic", "audio/mpeg"]
+    #   end
+    class UnsupportedAttachmentError < InvalidRequestError
+      # @return [String, nil] the attachment's MIME type, when known
+      attr_reader :mime_type
+      # @return [String, nil] the model, when the model is the reason
+      attr_reader :model
+
+      # @param mime_type [String, nil]
+      # @param provider [String, Symbol, nil]
+      # @param model [String, nil]
+      # @param reason [String, nil] appended to the message
+      def initialize(mime_type = nil, provider: nil, model: nil, reason: nil)
+        @mime_type = mime_type&.to_s
+        @model = model&.to_s
+        target = [provider&.to_s, model && "model #{model}"].compact.join(' ')
+        head = "attachment #{@mime_type || '(type unknown)'} cannot be sent#{" to #{target}" unless target.empty?}"
+        super([head, reason].compact.join(': '), provider: provider)
+      end
+    end
+
     # The provider failed on its side (5xx). Retryable. Rust: +Server+.
     class ServerError < Error; end
 
@@ -340,6 +373,11 @@ module Cosmos
     # A configuration value is missing or invalid. Rust: +Configuration+.
     # A {LocalError}: +rescue Cosmos::Llm::Error+ no longer catches it.
     class ConfigurationError < LocalError; end
+
+    # An attachment could not be read: a missing file, a fetch that failed
+    # or was too large, a type that could not be told. A {LocalError}: no
+    # provider was asked. Egress refusals raise {Egress::DeniedError}.
+    class AttachmentError < LocalError; end
 
     # The provider name is not recognised. Rust: +UnsupportedProvider+.
     # A {LocalError}.

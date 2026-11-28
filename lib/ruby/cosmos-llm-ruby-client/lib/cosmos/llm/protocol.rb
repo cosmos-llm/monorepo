@@ -326,6 +326,56 @@ module Cosmos
         raise InvalidRequestError, "#{protocol} cannot carry #{what}"
       end
 
+      # Whether this protocol can send an image, document or audio block as
+      # it is ({Attachment::Preparer} reads it before rendering):
+      #
+      # - +:native+: it can;
+      # - +:fetch+: it could if the bytes were inline (a URL the API does
+      #   not fetch), so the client fetches it;
+      # - +:unsupported+: it cannot, whatever the source; converters may
+      #   turn it into text.
+      #
+      # The default is +:native+: a protocol that says nothing renders what
+      # it can and raises for the rest.
+      #
+      # @param _block [Block::Image, Block::Document, Block::Audio]
+      # @return [Symbol]
+      def self.media_support(_block) = :native
+
+      # The answer {.media_support} gives for +block+ from a table of the
+      # MIME types the API takes and the source kinds it reads.
+      #
+      # @param block [Block::Image, Block::Document, Block::Audio]
+      # @param types [Array<String>, Proc] MIME types taken (a +nil+ type is
+      #   taken only from a file id or a URL when +untyped+ is true)
+      # @param sources [Array<Symbol>] source kinds read as they are
+      # @param inline [Boolean] whether base64 would do when the source is a URL
+      # @param untyped [Boolean] whether a URL or file id with no type is taken
+      # @return [Symbol]
+      # @api private
+      def self.media_from(block, types:, sources:, inline: true, untyped: true)
+        src = block.source
+        mime = Attachment::MimeType.normalize(Attachment::Preparer.mime_type(block))
+        known = mime && (types.respond_to?(:call) ? types.call(mime) : types.include?(mime))
+        return :unsupported if known == false
+        return :native if sources.include?(src.kind) && (known || (untyped && src.kind != :base64))
+        return :fetch if src.kind == :url && inline && sources.include?(:base64)
+
+        :unsupported
+      end
+
+      # Raises {UnsupportedAttachmentError} for a block +protocol+ cannot
+      # carry.
+      #
+      # @param protocol [String] the protocol's label
+      # @param block [Object]
+      # @param what [String] what is missing
+      # @raise [UnsupportedAttachmentError]
+      def self.unsupported_attachment!(protocol, block, what)
+        mime = block.respond_to?(:source) ? Attachment::Preparer.mime_type(block) : nil
+        raise UnsupportedAttachmentError.new(mime, reason: "#{protocol} cannot carry #{what}")
+      end
+
       private
 
       def unsupported!(operation)

@@ -141,6 +141,45 @@ end
 - Thinking blocks record the model that wrote them and are replayed only to
   that model.
 
+### Attachments
+
+`Chat#ask(text, with:)` sends images, PDFs, audio and text files with a
+message. Each attachment can be a path, a `Pathname`, an IO, an http(s) URL,
+a `data:` URL, raw bytes (a binary String), a hash (`path:`, `url:`, `data:`
+or `file_id:`, plus `mime_type:` and `filename:`) or a block.
+
+```ruby
+chat.ask('What is in this screenshot?', with: 'shot.png')
+chat.ask('Compare the two specs', with: ['v1.pdf', 'https://example.com/v2.pdf'])
+chat.ask('Transcribe this', with: { data: recording, mime_type: 'audio/mpeg' })
+
+# Without a chat
+Cosmos::Llm::Message.user([Cosmos::Llm::Attachment.from('chart.png'), 'Describe it'])
+```
+
+- The MIME type comes from the bytes, then the file name (`mime_type:`
+  overrides both). Images become `Block::Image`, audio `Block::Audio`, and
+  everything else `Block::Document`.
+- URLs stay URLs where the API fetches them itself (Anthropic images and
+  PDFs, OpenAI images, Gemini). Where it does not (a PDF or audio URL on
+  chat completions), the client fetches it under its egress policy (route
+  `:attachment`; in allowlist mode the URL must lie under an allowed base
+  URL) and sends the bytes.
+- Text files (Markdown, CSV, JSON, source code, ...) are sent as text in a
+  `<file name="..." mime_type="...">` tag.
+- An attachment the provider or the model cannot take (audio on Anthropic,
+  an image for a model the registry lists as text-only) goes through
+  `config.attachment_converters[mime_type]`; a converter returns text, or nil
+  to pass to the next. With no text from any of them the request raises
+  `Cosmos::Llm::UnsupportedAttachmentError` before anything is sent. Nothing
+  is dropped. `assume_model_exists: true` skips the registry check.
+
+```ruby
+Cosmos::Llm.configure do |config|
+  config.attachment_converters['image/*'] = [->(att) { MyOcr.read(att.data) }]
+end
+```
+
 ### Structured Output
 
 `with_schema` asks for a reply that matches a JSON Schema. It takes a schema

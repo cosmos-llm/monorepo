@@ -18,8 +18,9 @@ module Cosmos
       # Lowering of {Message} values:
       #
       # - A tool result becomes a +role: 'tool'+ message with +tool_call_id+.
-      #   Tool messages take text only, so an image or document in a result
-      #   is replaced by a note and follows in an extra +user+ message.
+      #   Tool messages take text only, so an image, document or audio clip
+      #   in a result is replaced by a note and follows in an extra +user+
+      #   message.
       # - An assistant turn's tool calls go in +tool_calls+, with
       #   +function.arguments+ as a JSON string; with no text, +content+ is
       #   +null+, as OpenAI returns it.
@@ -43,6 +44,25 @@ module Cosmos
 
         def self.operations = %i[chat stream embed models]
         def self.label = PROTOCOL
+
+        # Image types OpenAI takes.
+        IMAGE_TYPES = %w[image/png image/jpeg image/webp image/gif].freeze
+
+        # Audio types +input_audio+ takes, and the +format+ each is sent as.
+        AUDIO_FORMATS = { 'audio/wav' => 'wav', 'audio/mpeg' => 'mp3' }.freeze
+
+        # What OpenAI's chat completions take: images inline or by URL; PDF
+        # documents inline or by file id (a PDF URL is fetched by the
+        # client); WAV and MP3 audio inline (a URL is fetched). Other
+        # documents, video and other audio are converted or refused.
+        # Compatible hosts are held to the same rules.
+        def self.media_support(blk)
+          case blk
+          when Block::Image then media_from(blk, types: IMAGE_TYPES, sources: %i[base64 url])
+          when Block::Document then media_from(blk, types: %w[application/pdf], sources: %i[base64 file_id])
+          else media_from(blk, types: AUDIO_FORMATS.keys, sources: %i[base64], untyped: false)
+          end
+        end
 
         # Reasoning flavors: how a request asks for reasoning.
         REASONING_FLAVORS = %i[openai openrouter].freeze
@@ -319,7 +339,7 @@ module Cosmos
         # @api private
         def self.part(blk)
           case blk
-          when Block::Image then { 'type' => 'image_url', 'image_url' => { 'url' => image_url(blk.source) } }
+          when Block::Image then image_part(blk)
           when Block::Document then file_part(blk)
           when Block::Audio then audio_part(blk)
           else unsupported!(PROTOCOL, "a #{blk.class.name.split('::').last} block here")
@@ -327,29 +347,38 @@ module Cosmos
         end
 
         # @api private
-        def self.image_url(src)
-          case src.kind
-          when :base64 then data_url(src.media_type, src.data)
-          when :url then src.url
-          else unsupported!(PROTOCOL, 'an image by file id')
-          end
+        def self.image_part(blk)
+          src = blk.source
+          unsupported_attachment!(PROTOCOL, blk, 'an image by file id') if src.kind == :file_id
+          unsupported_attachment!(PROTOCOL, blk, "a #{src.media_type} image") if media_support(blk) == :unsupported
+
+          url = src.kind == :base64 ? data_url(src.media_type, src.data) : src.url
+          { 'type' => 'image_url', 'image_url' => { 'url' => url } }
         end
 
         # @api private
         def self.file_part(blk)
           src = blk.source
-          case src.kind
-          when :base64 then { 'type' => 'file', 'file' => { 'file_data' => data_url(blk.media_type, src.data) } }
-          when :file_id then { 'type' => 'file', 'file' => { 'file_id' => src.file_id } }
-          else unsupported!(PROTOCOL, 'a document by URL')
+          case media_support(blk)
+          when :fetch then unsupported_attachment!(PROTOCOL, blk, 'a document by URL')
+          when :unsupported then unsupported_attachment!(PROTOCOL, blk, "a #{blk.media_type} document")
           end
+
+          file = if src.kind == :base64
+                   { 'file_data' => data_url(blk.media_type, src.data) }
+                 else
+                   { 'file_id' => src.file_id }
+                 end
+          file['filename'] = blk.filename if blk.filename
+          { 'type' => 'file', 'file' => file }
         end
 
         # @api private
         def self.audio_part(blk)
-          unsupported!(PROTOCOL, 'audio that is not inline base64') unless blk.source.kind == :base64
+          unsupported_attachment!(PROTOCOL, blk, 'audio that is not inline base64') unless blk.source.kind == :base64
+          format = AUDIO_FORMATS[Attachment::MimeType.normalize(blk.media_type)]
+          unsupported_attachment!(PROTOCOL, blk, "#{blk.media_type || 'untyped'} audio") unless format
 
-          format = blk.media_type.to_s.split('/').last.to_s.sub('mpeg', 'mp3')
           { 'type' => 'input_audio', 'input_audio' => { 'data' => blk.source.data, 'format' => format } }
         end
 
@@ -378,12 +407,12 @@ module Cosmos
           out + [{ 'role' => 'user', 'content' => [{ 'type' => 'text', 'text' => lead }, *moved.map { |b| part(b) }] }]
         end
 
-        # The images and documents in a result, which a +tool+ message
-        # cannot hold.
+        # The images, documents and audio in a result, which a +tool+
+        # message cannot hold.
         #
         # @api private
         def self.attachments(result)
-          result.content.select { |b| b.is_a?(Block::Image) || b.is_a?(Block::Document) }
+          result.content.select { |b| Attachment::Preparer.media?(b) }
         end
 
         # One +tool+ message: the result's text, with a note when its
