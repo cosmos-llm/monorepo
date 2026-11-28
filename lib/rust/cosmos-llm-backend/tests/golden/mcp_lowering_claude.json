@@ -1,0 +1,25 @@
+{
+  "files": [
+    {
+      "path": ".mcp.json",
+      "contents": {
+        "mcpServers": {
+          "cosmos": {
+            "type": "stdio",
+            "command": "/usr/local/bin/cosmos-llm-mcp-relay",
+            "args": [],
+            "env": {
+              "COSMOS_MCP_ADDR": "127.0.0.1:41000",
+              "COSMOS_MCP_TOKEN": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "docs": {
+            "type": "http",
+            "url": "https://docs.example/mcp",
+            "headers": {"Authorization": "Bearer x"}
+          }
+        }
+      }
+    }
+  ]
+}

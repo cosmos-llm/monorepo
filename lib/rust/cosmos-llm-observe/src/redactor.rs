@@ -195,6 +195,31 @@ impl Redactor {
             .clone()
     }
 
+    /// Adds a rule, ahead of all others, that replaces every occurrence of
+    /// the literal `secret` with `[REDACTED:<kind>]`: for a value known
+    /// only at run time, such as the per-run bearer token of an MCP tool
+    /// server. An empty secret adds nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cosmos_llm_observe::Redactor;
+    ///
+    /// let r = Redactor::builtin().with_secret("mcp_token", "tok.3f9a+");
+    /// assert_eq!(r.redact("auth tok.3f9a+ ok").0, "auth [REDACTED:mcp_token] ok");
+    /// assert_eq!(r.redact("tok-3f9a").0, "tok-3f9a");
+    /// ```
+    #[must_use]
+    pub fn with_secret(mut self, kind: impl Into<String>, secret: &str) -> Self {
+        if secret.is_empty() {
+            return self;
+        }
+        let spec = RuleSpec::new(kind, regex::escape(secret));
+        let rule = Rule::compile(spec).expect("an escaped literal always compiles");
+        self.rules.insert(0, rule);
+        self
+    }
+
     /// Redacts `text` with the lexical rules.
     ///
     /// Returns the redacted text and per-kind counts. Kinds with no matches

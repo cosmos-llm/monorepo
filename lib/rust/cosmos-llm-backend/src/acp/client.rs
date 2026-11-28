@@ -307,7 +307,7 @@ impl Session<'_> {
             let r = self
                 .call(
                     "session/load",
-                    json!({"sessionId": id, "cwd": cwd_text, "mcpServers": []}),
+                    json!({"sessionId": id, "cwd": cwd_text, "mcpServers": turn.mcp_servers}),
                     true,
                 )
                 .await;
@@ -329,7 +329,7 @@ impl Session<'_> {
             let r = self
                 .call(
                     "session/new",
-                    json!({"cwd": cwd_text, "mcpServers": []}),
+                    json!({"cwd": cwd_text, "mcpServers": turn.mcp_servers}),
                     true,
                 )
                 .await?;

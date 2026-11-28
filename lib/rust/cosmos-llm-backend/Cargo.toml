@@ -20,6 +20,10 @@ trongo = ["dep:trongoscript"]
 # The ACP client (`acp`): drive any Agent Client Protocol agent over stdio,
 # with its permission requests routed to a `cosmos_llm_tool::Approver`.
 acp = []
+# The MCP tool server (`mcp::ToolServer`): our registry served to a foreign
+# agent, every call approved by our approver, reached through a loopback
+# relay (`cosmos-llm-mcp-relay`). Bundles and their lowering need no feature.
+mcp = ["tokio/net", "tokio/io-std", "dep:getrandom"]
 
 [dependencies]
 # `AgentEvent`, the stream every normalizer produces, and the client crate's
@@ -27,6 +31,8 @@ acp = []
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false }
 cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"] }
 futures-util = "0.3"
+# The tool server's per-run bearer token.
+getrandom = { version = "0.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Digests of session handles, so diagnostics never carry the handle itself.
@@ -36,8 +42,20 @@ tokio = { version = "1", features = ["process", "io-util", "time", "rt", "sync",
 trongoscript = { version = "0.1", optional = true }
 
 [dev-dependencies]
+# Exports the served-tool events in `tests/mcp_fake.rs`, to check the token is redacted.
+cosmos-llm-observe = { path = "../cosmos-llm-observe", features = ["agent"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "fs"] }
+
+[[bin]]
+name = "cosmos-llm-mcp-relay"
+path = "src/bin/cosmos-llm-mcp-relay.rs"
+required-features = ["mcp"]
+
+[[test]]
+name = "mcp_fake"
+harness = false
+required-features = ["acp", "mcp"]
 
 [[test]]
 name = "acp_fake"

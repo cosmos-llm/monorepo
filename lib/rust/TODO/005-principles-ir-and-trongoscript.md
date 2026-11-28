@@ -85,6 +85,7 @@ truncation) are functions IR → IR.
 | `SkillRegistry`, `SkillRoot`, `SkillSpec`, `SkillSet` | `cosmos-llm-agent-core` | config; `SKILL.md` folders (`SkillRegistry::load`) | `SkillSet::lower` → `PromptSection` (via `Catalog`); `load_skill` tool; core | ../TODO/-1105 |
 | `AgUiFrame`, `AgUiEvent`, `AgUiKind` | `cosmos-llm-agent-core` | `AgUiEncoder` (from `AgentEvent`) | AG-UI frontends over SSE (`exec --output ag-ui`) | ../TODO/-1135 |
 | `ReplayableCall`, `OutputMapping`, `ReplayResult` | `cosmos-llm-tool` | `ReplayableCall::record` from a `ToolOutcome`; stored reports | `replay::refresh` (no model) | ../TODO/-1136 |
+| `ToolBundle`, `McpServerSpec`, `McpTransport`, `McpLowering`, `InjectedFile` | `cosmos-llm-backend` | host (`Turn::tools`, `ServerHandle::bundle`); `mcp::lower` per `McpInjection` | `plan` → `Invocation` (files, env, `{mcp_arg}`, ACP `mcpServers`) | ../TODO/-1132 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is

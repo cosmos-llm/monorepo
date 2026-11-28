@@ -72,12 +72,14 @@
         {"args": ["--add-dir", "{dir}"], "when": [{"type": "capability", "name": "add_dir"}]},
         {"args": ["--image", "{image}"]},
         {"args": ["--dangerously-bypass-approvals-and-sandbox"], "when": [{"type": "unattended"}]},
+        {"args": ["{mcp_arg}"]},
         {"args": ["{resume_id}"], "when": [{"type": "resuming"}]},
         {"args": ["{prompt}"]}
       ],
       "prompt_delivery": {"methods": ["stdin", "arg"], "stdin_format": "text"},
       "stream_format": "codex_json",
       "approvals": "denies",
+      "mcp_injection": "codex_config_args",
       "resume": {"mode": "capture", "rejected_patterns": ["no rollout found for thread id"]}
     },
     {

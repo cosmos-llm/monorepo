@@ -4,6 +4,13 @@
 
 ### Added
 
+- `Redactor::with_secret(kind, secret)`: a literal rule, ahead of the
+  others, for a secret known only at run time (an MCP tool server's per-run
+  bearer token).
+
+- `EventRedactor` has an explicit arm for `ToolOrigin::Served`: the backend
+  id passes, as for `ToolOrigin::Backend`.
+
 - `crystallize` module: `SourcePacket` (prompt, summary, the last 8
   messages at 2000 characters each, all masked) with `Compression`
   (`before_tokens`, `after_tokens`, `dropped_messages`,

@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### Tool bundles and MCP injection
+
+- `mcp::ToolBundle { mcp_servers, local_tools }` with `McpServerSpec`
+  (`name`, `transport`: `stdio { command, args, env }` or
+  `http { url, headers }`, `host`) on `Turn::tools`. `ToolBundle::checked`
+  sanitizes names, merges identical duplicates and refuses conflicting
+  ones, and refuses local tools with no host server. JSON and trongo
+  goldens.
+- `mcp::lower(bundle, injection) -> McpLowering { files, env, args,
+  protocol_fields }`, pure, one case per `McpInjection`: Claude Code gets
+  `.mcp.json`, ACP gets `mcpServers` on `session/new`/`session/load` (no
+  longer always empty), OpenCode gets `OPENCODE_CONFIG_CONTENT`, and Codex
+  gets `-c mcp_servers.<name>.…` overrides through the new repeating
+  `{mcp_arg}` placeholder (new `McpInjection::CodexConfigArgs`, now on the
+  built-in Codex spec). `plan` folds the lowering into the `Invocation`
+  (new `Invocation::files`, `ProtocolTurn::mcp_servers`) and refuses a
+  bundle for a backend without injection (`LaunchError::Mcp`).
+- `spawn` writes `Invocation::files` (merging into a `.mcp.json` already
+  there, refusing to touch one that is not a JSON object) and puts them
+  back byte for byte when the process is dropped (`mcp::write_files`,
+  `WrittenFiles`, `SpawnError::Injected`).
+- Feature `mcp`: `mcp::ToolServer` serves a `cosmos_llm_tool::Registry`
+  over MCP (`initialize`, `tools/list` with read-only, destructive,
+  idempotent and billable annotations, `tools/call`, `ping`). Each call goes
+  through our `Approver`, with `ToolCallReady`/`ApprovalRequested`/
+  `ApprovalResolved`/`ToolStarted`/`ToolFinished` events under
+  `ToolOrigin::Served`; `AllowAlways` grants are remembered, `Abort` refuses
+  the rest and fires `cancel_on_abort`. `ToolServer::listen` binds a
+  loopback port guarded by a per-run bearer token; the agent starts the
+  `cosmos-llm-mcp-relay` binary (or `mcp::relay_from_env` in the host's own
+  executable), which presents the token and relays stdio.
+  `ServerHandle::bundle` builds the bundle entry; `ServerHandle::token` is
+  for `cosmos_llm_observe::Redactor::with_secret`.
+- `Turn` is no longer `Eq` (its bundle holds `ToolSpec`s, which are not).
+
 ### Mid-turn steering
 
 - `Steering` (`none`, `stdin_jsonl`, `rpc { method }`) on

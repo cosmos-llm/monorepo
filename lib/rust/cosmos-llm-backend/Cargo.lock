@@ -134,8 +134,10 @@ name = "cosmos-llm-backend"
 version = "0.1.0"
 dependencies = [
  "cosmos-llm",
+ "cosmos-llm-observe",
  "cosmos-llm-tool",
  "futures-util",
+ "getrandom 0.2.17",
  "serde",
  "serde_json",
  "sha2",
@@ -143,6 +145,39 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "trongoscript",
+]
+
+[[package]]
+name = "cosmos-llm-cache"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm-registry",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "cosmos-llm-observe"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm",
+ "cosmos-llm-cache",
+ "cosmos-llm-tool",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "trongoscript",
+]
+
+[[package]]
+name = "cosmos-llm-registry"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
