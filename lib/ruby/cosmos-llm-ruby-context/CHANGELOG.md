@@ -81,6 +81,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     reading anything; an unknown id is a `CatalogError` listing the valid ids.
   - `BodySources.coerce` reads bodies from a Hash (store keys), a virtual
     filesystem or VFS store (vfs paths), a Proc, or an Array of these.
+- Rule packs (1104), mirroring Rust's `rule_pack.rs`: `RulePack`, `CheckRef`,
+  `RuleSet`, `RuleRequest`, `ResolvedRules` and `RuleError`. `to_h`/`from_h`
+  round-trip the Rust `rule_set`, `rule_request` and `resolved_rules` goldens.
+  - `RuleSet#resolve(request, mode:)` computes `(requires ∪ applies ∪
+    invariants) − exemptions`, normalising slugs (`^[a-z0-9][a-z0-9-]*$`
+    after trimming and lowercasing) and keeping first occurrences. Packs come
+    from memory, then `<root>/<slug>.md` in root order (optional `checks:`
+    frontmatter).
+  - `mode: :lenient` (the default) reports `missing`, `exempted` and
+    `invalid`; `mode: :strict` raises a `RuleError` listing every missing slug
+    not in `future` and every malformed one, for a repository lint.
+  - `ResolvedRules#to_section` gives one static `rule_pack` section labelled
+    `rule-packs`, `### slug` blocks joined by `---`, with a precedence
+    sentence (`Rules::DEFAULT_PRECEDENCE` unless `precedence:` is given).
+  - The request builders are `with_requires`, `with_applies`,
+    `with_invariants` and `exempt` (Rust's `requires`, `applies`,
+    `invariants`, `exempt`; the plain names are the Ruby readers).
 
 ### Changed
 - `SkillSet#lower` is built on `SkillSet#catalog` (a `Catalog` named

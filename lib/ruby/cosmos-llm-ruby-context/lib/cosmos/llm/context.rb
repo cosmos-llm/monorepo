@@ -101,6 +101,7 @@ require 'cosmos/llm/context/digest'
 require 'cosmos/llm/context/plan_lowering'
 require 'cosmos/llm/context/signal'
 require 'cosmos/llm/context/catalog'
+require 'cosmos/llm/context/rule_pack'
 require 'cosmos/llm/context/skill'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

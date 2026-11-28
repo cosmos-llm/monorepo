@@ -286,6 +286,22 @@ tools, and every body inline (under a byte cap) for one without. The
 (`Preset.with_catalogs(chat, catalogs, bodies: fs)`). `SkillSet#lower` is a
 catalog named `skills`.
 
+### Rule Packs
+
+A `RulePack` is a reusable rule fragment (`typography`, `contrast`) kept in
+memory or in `<root>/<slug>.md`. A `RuleRequest` names the packs a run wants,
+and `RuleSet#resolve` returns `(requires ∪ applies ∪ invariants) −
+exemptions`, lowered by `ResolvedRules#to_section` to one `rule_pack`
+section:
+
+```ruby
+set = Cosmos::Llm::Context::RuleSet.new.with_root('.cosmos/rules')
+req = Cosmos::Llm::Context::RuleRequest.new.with_requires('typography').with_applies('contrast')
+resolved = set.resolve(req)          # missing packs are reported in resolved.missing
+set.resolve(req, mode: :strict)      # raises RuleError naming every missing slug (for CI)
+plan = plan.with_section(resolved.to_section)
+```
+
 The string renderers above (`context.render(:anthropic)` and friends) are
 unchanged.
 
