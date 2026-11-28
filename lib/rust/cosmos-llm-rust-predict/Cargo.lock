@@ -251,6 +251,7 @@ name = "cosmos-llm-evaluate"
 version = "0.1.0"
 dependencies = [
  "cosmos-llm-example",
+ "cosmos-llm-observe",
  "cosmos-llm-registry",
  "futures-util",
  "regex",
@@ -268,6 +269,18 @@ dependencies = [
  "cosmos-llm-registry",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "cosmos-llm-observe"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm-cache",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 

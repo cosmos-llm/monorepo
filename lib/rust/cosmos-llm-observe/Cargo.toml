@@ -28,6 +28,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 sha2 = "0.10"
+# The content-addressed store behind `objects::ObjectStore`.
+cosmos-llm-cache = { path = "../cosmos-llm-rust-cache" }
 trongoscript = { version = "0.1", optional = true }
 cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"], optional = true }
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }

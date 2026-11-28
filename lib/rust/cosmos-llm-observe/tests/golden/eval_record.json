@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "run_id": "run-1",
+  "inputs": {
+    "attachment": {
+      "type": "missing",
+      "detail": "could not read [REDACTED:local_path]"
+    },
+    "notes": {
+      "type": "object",
+      "sha256": "7831d3ccea72139cdb2927d466c481628643ddfd72e0483a65f41ee5a3b873f5",
+      "size": 24,
+      "media_type": "text/markdown",
+      "storage": "memory",
+      "sensitivity": "internal",
+      "redacted": true
+    },
+    "question": {
+      "type": "inline",
+      "value": "Summarize the notes for [REDACTED:email]"
+    }
+  },
+  "outputs": {
+    "answer": "Ship on Friday."
+  },
+  "prompt_digest": "3f2a9c0d1e2b4a5f",
+  "model": "claude-sonnet-4-5",
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 80,
+    "total_tokens": 1280,
+    "cost": 0.0042
+  },
+  "outcome": "success",
+  "sensitivity": "internal",
+  "labels": [
+    {
+      "run_id": "run-1",
+      "name": "user_rating",
+      "verdict": "positive",
+      "value": 1.0,
+      "reason": "good, cc [REDACTED:email]"
+    }
+  ],
+  "completeness": [
+    "snapshot_incomplete"
+  ]
+}
