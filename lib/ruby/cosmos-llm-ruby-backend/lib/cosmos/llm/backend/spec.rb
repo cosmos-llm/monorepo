@@ -496,7 +496,7 @@ module Cosmos
       # A file of backend specs: the top-level shape of +data/backends.json+
       # and of user config.
       BackendSet = Data.define(:v, :backends) do
-        def initialize(backends:, v: BACKEND_SET_V) # rubocop:disable Naming/MethodParameterName
+        def initialize(backends:, v: BACKEND_SET_V)
           super(v: Integer(v), backends: backends.freeze)
         end
 

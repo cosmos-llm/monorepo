@@ -18,7 +18,7 @@ class TestPackaging < Minitest::Test
   def test_gemspec_ships_every_data_file
     missing = DataFiles.gem_files - gemspec.files
     assert_empty missing, "the gem would ship without #{missing.join(', ')}"
-    assert_equal %w[data/backends.json], DataFiles.gem_files
+    assert_equal %w[data/backends.json data/tool_names.json], DataFiles.gem_files
   end
 
   def test_every_data_file_has_a_canonical_copy

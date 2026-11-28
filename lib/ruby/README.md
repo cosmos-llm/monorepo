@@ -99,6 +99,7 @@ Rust crate reads.
 
 - Parallel detection of version, login state, optional flags and models, with a timeout per probe
 - Exact command lines planned as data, supervised by default, with large prompts sent on stdin
+- Each CLI's stream normalized into `AgentEvent`s, checked against the Rust crate's recorded fixtures
 
 ```ruby
 require 'cosmos/llm/backend'

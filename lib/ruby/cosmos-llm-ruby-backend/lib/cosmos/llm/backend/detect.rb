@@ -83,7 +83,7 @@ module Cosmos
         # the probe.
         #
         # @return [Detected]
-        def with_capability(capability, on) = with(capabilities: capabilities.merge(capability.to_s => on))
+        def with_capability(capability, enabled) = with(capabilities: capabilities.merge(capability.to_s => enabled))
 
         # @return [Hash] the serde shape
         def to_h

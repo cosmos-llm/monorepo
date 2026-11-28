@@ -5,7 +5,8 @@ Gemini CLI) instead of running our own loop.
 
 This is the Ruby half of the Rust crate
 [cosmos-llm-backend](../../rust/cosmos-llm-backend). Both read the same
-`data/backends.json` and produce the same IRs.
+`data/backends.json` and `data/tool_names.json`, produce the same IRs, and
+normalize the same recorded streams to the same events.
 
 ## Installation
 
@@ -80,6 +81,7 @@ a "don't ask" flag for that. Those flags are off by default. A `Turn` is
 ```ruby
 codex = reg['codex']
 found_codex = found.find { |d| d.id == 'codex' }
+found_claude = found.find { |d| d.id == 'claude' }
 turn = B::Turn.new(prompt: 'make the tests pass', cwd: '/src/app')
 B.plan(codex, found_codex, turn) # raises PostureRefused
 
@@ -92,7 +94,46 @@ Approvals from a routed backend go through the client gem's approval layer.
 `Approvals.decide` reads the approver's answer as a `Cosmos::Llm::Decision`
 the same way the tool loop does. The protocol drivers that ask (ACP, the
 Codex app-server) are not in this gem yet, so a routed backend can be planned
-but not run.
+but not run (`UnsupportedFormat`).
+
+## Running a turn and reading its events
+
+`Backend.run` plans, spawns and reads one turn. Each CLI's stream becomes
+the same events, Hashes in the Rust `AgentEvent` serde shape. That is the
+shape `Cosmos::Llm::Tool::Loop.run(events:)` writes, so a frontend can read
+a foreign agent's run like one of ours.
+
+```ruby
+outcome = B.run(reg['claude'], found_claude, turn.with(posture: :unattended)) do |event|
+  print event['text'] if event['type'] == 'text_delta'
+end
+outcome.session_id # => "sess-1"
+outcome.failed?    # => false
+```
+
+- `JsonLines` splits stdout into frames. A frame pretty-printed across lines
+  is reassembled, up to 256 lines or 128 kB. If reassembly fails, each line
+  is replayed on its own, so a valid frame is never lost.
+- There is one normalizer each for Claude Code stream-json, Codex
+  `exec --json`, OpenCode `run --format json`, Gemini CLI stream-json and
+  plain text. They share an emitter that keeps the loop's event order. A turn
+  runs from `turn_started` to `turn_finished`. A tool call runs from
+  `tool_call_started` through `tool_call_ready` and `tool_started` to
+  `tool_finished`. `usage` comes before the last `turn_finished`.
+- Claude Code frames from a sub-agent never end the parent's turn. Its
+  `stop_reason` is used once, whichever frame carries it.
+- Tool names are mapped onto ours (`Bash` and `run_shell_command` both become
+  `bash`) by `ToolNameMap`, using the crate's `data/tool_names.json`. The
+  backend's own name stays on the event's `origin`.
+- `PartialArgsFieldExtractor` reports a write's `file_path` as a
+  `tool_call_target` as soon as its closing quote streams in.
+- A crash, or an exit without a result, ends the run with an `error` event
+  that carries the stderr tail. A `Cosmos::Llm::CancelToken` passed as
+  `cancel:` kills the process and ends the turn as `interrupted`.
+
+The Rust crate's recorded streams (`tests/fixtures/<backend>/*.jsonl`) are
+replayed against their expected `*.events.json` here too, so both languages
+normalize the same way.
 
 ## Development
 

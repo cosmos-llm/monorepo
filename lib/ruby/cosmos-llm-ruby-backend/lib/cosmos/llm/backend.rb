@@ -12,12 +12,22 @@ require_relative 'backend/detect'
 require_relative 'backend/launch'
 require_relative 'backend/process'
 require_relative 'backend/approvals'
+require_relative 'backend/framer'
+require_relative 'backend/tool_names'
+require_relative 'backend/partial_args'
+require_relative 'backend/normalize'
+require_relative 'backend/normalize/claude'
+require_relative 'backend/normalize/codex'
+require_relative 'backend/normalize/opencode'
+require_relative 'backend/normalize/gemini'
+require_relative 'backend/normalize/plain'
+require_relative 'backend/run'
 
 module Cosmos
   module Llm
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
     # OpenCode, Gemini CLI) instead of running our own loop. The Ruby half
-    # of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126).
+    # of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126, -1127).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -32,6 +42,10 @@ module Cosmos
     #   {Invocation}: the exact command line, with the prompt on stdin when
     #   it is too big for the arguments.
     # - {BackendProcess.spawn} starts it.
+    # - {Runner.run} plans, spawns and reads one turn. {JsonLines} splits
+    #   stdout into frames, and one {Normalizer} per stream format turns
+    #   them into AgentEvents (Hashes in the Rust serde shape), with tool
+    #   names mapped by a {ToolNameMap} (the crate's +data/tool_names.json+).
     #
     # == Posture
     #
@@ -66,6 +80,11 @@ module Cosmos
       #
       # @return [BackendProcess]
       def self.spawn(invocation) = BackendProcess.spawn(invocation)
+
+      # See {Runner.run}.
+      #
+      # @return [RunOutcome]
+      def self.run(spec, detected, turn, **, &) = Runner.run(spec, detected, turn, **, &)
     end
   end
 end

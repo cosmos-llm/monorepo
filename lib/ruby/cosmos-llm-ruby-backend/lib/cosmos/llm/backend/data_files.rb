@@ -29,8 +29,8 @@ module Cosmos
         # Where a packaged gem keeps its copies.
         BUNDLED_DIR = File.join(GEM_ROOT, 'data')
 
-        # The shared files: the built-in backend specs.
-        NAMES = %w[backends.json].freeze
+        # The shared files: the built-in backend specs and the tool-name map.
+        NAMES = %w[backends.json tool_names.json].freeze
 
         # @param name [String] one of {NAMES}
         # @return [String] the canonical file in the Rust crate
