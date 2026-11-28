@@ -74,9 +74,10 @@ module Cosmos
       # fails raises {NotConvergedError}. Score it with
       # +Evaluate::Metrics.critique_composite+ and +critique_no_blockers+.
       #
-      # Not ported: the one-combined-call path (a model playing the whole
-      # panel in one tagged reply, re-scored by the host), which needs the
-      # streaming tagged-output parser that has no Ruby port yet.
+      # The other way to run a panel is one combined call: a model plays the
+      # whole panel in a single tagged reply ({.critique_grammar}), and
+      # {.parse_transcript} reads it and re-scores every round on the host
+      # (see +critique_transcript.rb+).
       #
       # @example
       #   panel = Cosmos::Llm::Evaluate::Panel.new(judges: [{ 'role' => 'critic', 'weight' => 0.6 },

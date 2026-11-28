@@ -238,6 +238,23 @@ critique.call(brief: 'a build tool').critique  # the chosen draft, with the repo
 
 An `Evaluate::Judge` can be seated directly.
 
+The other way to run a panel is one combined call: a model plays every judge
+in a single tagged reply (`Critique.critique_grammar(panel)`, the open-design
+critique v1 format), and the host reads it and re-scores every round itself.
+
+```ruby
+transcript = Cosmos::Llm::Predict::Critique.parse_transcript(panel, reply)
+transcript.report.status.type  # decided by the host, whatever the model claimed
+transcript.final_artifact      # the chosen round's artifact
+```
+
+A round counts only once its `ROUND_END` closes it, and a repeated round
+number is ignored whole. A claimed composite that is off by more than 0.01 is
+a `composite_mismatch` warning, and a `SHIP` for a round that never closed is
+dropped with `round_not_open`. To read a reply as it streams, feed it to a
+`Tagged::StreamParser` built on the grammar and pass the events to
+`Critique.lower_transcript`.
+
 ## Development
 
 ```

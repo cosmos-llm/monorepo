@@ -20,6 +20,7 @@ require_relative 'predict/chain_of_thought'
 require_relative 'predict/best_of_n'
 require_relative 'predict/refine'
 require_relative 'predict/critique'
+require_relative 'predict/critique_transcript'
 
 module Cosmos
   module Llm
