@@ -4,6 +4,13 @@
 
 ### Added
 
+- `Redactor::with_secret(kind, secret)`: a literal rule, ahead of the
+  others, for a secret known only at run time (an MCP tool server's per-run
+  bearer token).
+
+- `EventRedactor` has an explicit arm for `ToolOrigin::Served`: the backend
+  id passes, as for `ToolOrigin::Backend`.
+
 - `EventRedactor` passes `AgentEvent::DeadlineReached` through: it carries
   only which limit passed and its length.
 

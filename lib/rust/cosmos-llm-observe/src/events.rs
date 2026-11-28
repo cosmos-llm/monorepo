@@ -223,11 +223,17 @@ impl EventRedactor {
 
     /// A backend's own tool name is as untrusted as ours.
     fn origin(&self, origin: &mut ToolOrigin) {
-        if let ToolOrigin::Backend {
-            tool: Some(tool), ..
-        } = origin
-        {
-            *tool = self.policy.safe_tool_name(tool);
+        match origin {
+            ToolOrigin::Backend {
+                tool: Some(tool), ..
+            } => *tool = self.policy.safe_tool_name(tool),
+            // The backend id is ours, from its spec; a served call's tool
+            // name is on the event itself, under the policy.
+            ToolOrigin::Native
+            | ToolOrigin::Backend { tool: None, .. }
+            | ToolOrigin::Served { .. } => {}
+            // An origin added later: no free text known to be in it.
+            _ => {}
         }
     }
 
@@ -518,5 +524,28 @@ mod tests {
         assert_eq!(out["text"], "mail [REDACTED:email]");
         let turn = json!({"type": "turn_started", "turn": 1});
         assert_eq!(redact(&mut r, turn.clone()), turn);
+    }
+
+    #[test]
+    fn served_calls_keep_their_origin_and_secrets_are_redacted() {
+        let token = "f00dfeedcafe0123456789abcdef";
+        let mut r = EventRedactor::new(
+            Redactor::builtin().with_secret("mcp_token", token),
+            PayloadPolicy::builtin().with_tool("read", PayloadAction::Mask),
+        );
+        let ready = redact(
+            &mut r,
+            json!({"type": "tool_call_ready", "call_id": "mcp_1", "name": "read",
+                   "input": {"path": format!("x{token}y")},
+                   "origin": {"type": "served", "id": "claude"}}),
+        );
+        assert_eq!(ready["origin"], json!({"type": "served", "id": "claude"}));
+        assert_eq!(ready["input"]["path"], "x[REDACTED:mcp_token]y");
+        let text = redact(
+            &mut r,
+            json!({"type": "text_delta", "text": format!("token={token}")}),
+        );
+        assert_eq!(text["text"], "token=[REDACTED:mcp_token]");
+        assert_eq!(r.counts()["mcp_token"], 2);
     }
 }
