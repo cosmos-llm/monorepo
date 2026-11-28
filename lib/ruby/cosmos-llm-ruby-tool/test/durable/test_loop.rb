@@ -280,10 +280,11 @@ module Cosmos
           events = []
           run_loop(on_event: ->(kind, payload) { events << [kind, payload] })
 
-          assert_equal %i[tool text], events.map(&:first)
+          assert_equal %i[tool text run_verdict], events.map(&:first)
           assert_equal :echo, events[0][1][:name]
           assert_equal 'echoed:hello', events[0][1][:result]
           assert_equal 'all done', events[1][1]
+          assert_equal :done, events[2][1].completion.type
         end
 
         def test_messages_and_the_chat_are_returned

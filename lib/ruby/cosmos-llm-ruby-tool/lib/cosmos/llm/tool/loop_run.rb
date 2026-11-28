@@ -70,7 +70,8 @@ module Cosmos
           def initialize(client:, tools:, user:, system:, max_steps:, options:, &dispatch)
             @registry = Run.registry_of(tools)
             @dispatch = dispatch || ->(call) { registry_dispatch(call) }
-            @chat = new_chat(client, system)
+            @done_marker = Loop.done_marker(options[:done_marker])
+            @chat = new_chat(client, marked(system))
             @chat.add_message(Cosmos::Llm::Message.user(user))
             @max_steps = max_steps
             @session, @budget, @on_event, @cancel = options.values_at(:session, :budget, :on_event, :cancel)
@@ -89,6 +90,7 @@ module Cosmos
             @last_text = ''
             @detections = []
             @halted = nil
+            setup_verdict(options)
           end
 
           # Whether the run has ended ({#reason} is set).
@@ -113,7 +115,7 @@ module Cosmos
           def generate
             @steps_taken += 1
             @log.turn_started(@steps_taken)
-            @output = OutputFilter.for(@role_guard, nil)
+            @output = OutputFilter.for(@role_guard, @done_marker)
             reply = @log.model_call do
               Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { under_token { @chat.generate(&@on_chunk) } }
             end
@@ -168,13 +170,14 @@ module Cosmos
           end
 
           # The run so far: +{ text:, steps_taken:, reason:, usage:,
-          # messages:, loop_detections:, chat:, halted:, ledger: }+ (see
-          # {Loop.run}).
+          # messages:, loop_detections:, chat:, halted:, ledger:,
+          # finish_reason:, verdict: }+ (see {Loop.run}).
           #
           # @return [Hash]
           def result
             { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
-              messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger }
+              messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger,
+              finish_reason: @final[:finish_reason], verdict: verdict }
           end
 
           # Each request of the run ({UsageLedger}): the requests the run
@@ -196,6 +199,7 @@ module Cosmos
             @steps_before += @steps_taken
             @steps_taken = 0
             @reason = nil
+            @verdict = nil
             @interrupted = nil
             @chat.messages.size
           end
@@ -298,8 +302,12 @@ module Cosmos
             @on_event&.call(:delta, chunk)
           end
 
-          # What the filters found in a chunk: a warning.
+          # What the filters found in a chunk: markers, a warning.
           def report_filtered(chunk)
+            chunk.markers.each do |marker|
+              @log.marker(marker)
+              @on_event&.call(:marker, marker)
+            end
             return unless chunk.warning
 
             @log.stream_warning(chunk.warning)
@@ -311,6 +319,7 @@ module Cosmos
           # role guard rejected it.
           def screened(reply)
             reply = filter_reply(reply)
+            record_final(reply, reply.meta[:finish_reason])
             read_text(reply)
             return rejected if @output&.tripped? && @role_guard == :abort
 
@@ -347,19 +356,20 @@ module Cosmos
           # kept.
           def rejected
             @log.turn_finished(@steps_taken, :output_rejected)
-            @reason = :output_rejected
-            @chat.messages.last if @chat.messages.last&.role == :assistant
+            last = @chat.messages.last
+            stop!(:output_rejected)
+            last if last&.role == :assistant
           end
 
           # A cancel during the turn. The text kept from a cancelled stream
           # is what the filters had let through, the held tail left out.
           def cancelled_turn
-            interrupted
             last = @chat.messages.last
-            return nil unless last&.cancelled?
-            return last unless @output
-
-            replace_last(@output.rebuild(last, text_only: true))
+            last = nil unless last&.cancelled?
+            last = replace_last(@output.rebuild(last, text_only: true)) if last && @output
+            record_final(last, nil)
+            interrupted
+            last
           end
 
           def total_steps = @steps_before + @steps_taken
@@ -387,29 +397,30 @@ module Cosmos
           # +StopReason::Interrupted+).
           def interrupted
             @log.turn_finished(@steps_taken, :interrupted)
-            @reason = :interrupted
+            stop!(:interrupted)
           end
 
           def finish_text_turn(text)
             @on_event&.call(:text, text)
             @log.turn_finished(@steps_taken, :end_turn)
-            @reason = :finished
+            stop!(:finished)
           end
 
           # The checks after a tool turn. A tool that called +finish!+ (or
           # halted) ends the run here rather than at the next model turn, so
           # a +done+ call does not cost an extra request.
           def after_tools(calls, outcomes, aborted)
+            note_writes(calls, outcomes)
             warnings, halt = watch_loop(calls, outcomes.map(&:failed?))
             @detections.concat(warnings)
             @detections << halt if halt
             stop = stop_reason(aborted, halt)
             report_loop(warnings, stop == :loop_detected ? halt : nil)
             @log.turn_finished(@steps_taken, stop || (@steps_taken >= @max_steps ? :steps : :tool_use))
-            return @reason = stop if stop
+            return stop!(stop) if stop
 
             @chat.add_message(reminder(warnings)) unless warnings.empty?
-            @reason = :steps if @steps_taken >= @max_steps
+            stop!(:steps) if @steps_taken >= @max_steps
           end
 
           def stop_reason(aborted, halt)

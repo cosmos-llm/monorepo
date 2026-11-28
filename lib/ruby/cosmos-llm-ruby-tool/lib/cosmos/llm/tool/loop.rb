@@ -158,7 +158,7 @@ module Cosmos
         #   Rust serde shape (string-keyed hashes: +turn_started+,
         #   +text_delta+, +tool_call_ready+, +tool_output_delta+ (a tool's
         #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
-        #   +loop_halted+, +stream_warning+, +turn_finished+, and +error+ when the model call
+        #   +loop_halted+, +stream_warning+, +marker+, +turn_finished+, +run_verdict+, and +error+ when the model call
         #   raises), for {Tool.classify_run} or a session log. A call that
         #   runs adds +tool_started+; a streamed turn logs a +text_delta+
         #   (and +thinking_delta+) per chunk, as Rust does, instead of one
@@ -194,6 +194,22 @@ module Cosmos
         #   +on_event+; a +stream_warning+ event and an +on_event+
         #   +:stream_warning+ (a +Cosmos::Llm::Integrity::StreamWarning+)
         #   report it. A streamed reply is read to its end either way.
+        # @param done_marker [Cosmos::Llm::Integrity::MarkerProtocol, true, nil]
+        #   ask the model to write a nonce-keyed done marker when it has
+        #   finished (+true+ is +MarkerProtocol.done+): its prompt section
+        #   is added to the system prompt, and every reply's markers are
+        #   stripped from its text and reported as +marker+ events (and
+        #   +on_event+ +:marker+). The verdict's completion is then
+        #   +done_authenticated+ only for an authenticated marker outside a
+        #   code fence and followed by text, and +no_signal+ without one.
+        # @param output_contract [OutputContract, Hash, String, nil] a file
+        #   the run must produce; checked against +output_fs:+ and the
+        #   paths the run's successful writing calls named (a call whose
+        #   {CallTraits} write, with a +file_path+ or +path+ argument)
+        # @param output_fs [Object] where the contract's file is read: a
+        #   preset +Workspace+, a +VirtualFilesystem::Store+, a directory
+        #   path or a Hash of path => content ({ContractFs.coerce});
+        #   required with +output_contract:+
         # @param run_retry [RunRetry, RunRetryPolicy, Hash, true, nil]
         #   recover from a failed model call when no side effect would
         #   repeat ({RunRetry}): retry the run from where the attempt began,
@@ -220,7 +236,10 @@ module Cosmos
         #   the text of the first {Tool.halt} result (nil when no tool halted),
         #   and +ledger:+, a {UsageLedger} of each request (subagents'
         #   usage marked inherited and left out of its +total+), closed
-        #   against the chat's own usage.
+        #   against the chat's own usage; +finish_reason:+, the last
+        #   reply's, and +verdict:+, a {RunVerdict}: the {Completion} and
+        #   the contract's {DeliverableCheck}, also sent as a +run_verdict+
+        #   event when the run ends.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -255,7 +274,7 @@ module Cosmos
         # The options {.start} takes besides the client, tools, user
         # message, system prompt and step cap (see {.run}).
         START_OPTIONS = %i[session budget on_event loop_guard events stream approver cancel tool_options
-                           context_budget role_guard].freeze
+                           context_budget role_guard done_marker output_contract output_fs].freeze
 
         # Sends each event to the retry's log and to the caller's sink.
         # @api private
@@ -364,6 +383,16 @@ module Cosmos
           # A stream filter removed something from a reply.
           def stream_warning(warning)
             emit('type' => 'stream_warning', 'warning' => warning.to_h)
+          end
+
+          # A marker a stream filter stripped from a reply.
+          def marker(marker)
+            emit('type' => 'marker', 'marker' => marker.to_h)
+          end
+
+          # The run's verdict, once it ends.
+          def run_verdict(verdict)
+            emit('type' => 'run_verdict', 'verdict' => verdict.to_h)
           end
 
           def turn_finished(turn, stop)

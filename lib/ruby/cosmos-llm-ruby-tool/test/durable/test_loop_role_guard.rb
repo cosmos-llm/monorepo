@@ -63,7 +63,7 @@ module Cosmos
           refute_includes shown(events), '## user'
           refute(seen.any? { |kind, chunk| kind == :delta && chunk.text.include?('## user') })
           assert_equal 1, warnings(events)
-          assert_equal({ 'type' => 'output_rejected' }, events.last['stop'])
+          assert_equal({ 'type' => 'output_rejected' }, events.reverse.find { |e| e['stop'] }['stop'])
           assert(seen.any? { |kind, _| kind == :stream_warning })
           failure = Tool.classify_run(events)
 

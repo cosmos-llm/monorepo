@@ -120,7 +120,8 @@ module Cosmos
           finished = events.find { |e| e['type'] == 'tool_finished' }
           assert_equal({ 'content' => [{ 'type' => 'text', 'text' => 'fn main() {}' }], 'is_error' => false },
                        finished['result'])
-          assert_equal({ 'type' => 'turn_finished', 'turn' => 2, 'stop' => { 'type' => 'end_turn' } }, events.last)
+          assert_equal({ 'type' => 'turn_finished', 'turn' => 2, 'stop' => { 'type' => 'end_turn' } }, events[-2])
+          assert_equal({ 'type' => 'run_verdict', 'verdict' => { 'completion' => { 'type' => 'done' } } }, events.last)
         end
       end
     end

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- `Failure::CATEGORIES` gained `output_contract` (1120): a run that finished without
+  delivering the file it declared, as in the Rust `FailureCategory`.
+
 - Added `Cosmos::Llm::Integrity` (1119, the Ruby half of the Rust `integrity` module):
   output-integrity filters for a stream of model text, all built on one `HoldbackScanner`
   (hold any tail that could still become a match, cap the hold, release it as prose on

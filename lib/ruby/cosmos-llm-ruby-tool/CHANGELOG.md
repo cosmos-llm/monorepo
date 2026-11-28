@@ -1,5 +1,29 @@
 ## [Unreleased]
 
+- Added: completion verdicts and output contracts (`lib/TODO/-1120`, the Ruby half of the
+  Rust `completion` and `contract` modules). `Completion.assess(CompletionEvidence)` is pure:
+  `truncated` when the final reply stopped for length however complete the text looks,
+  `no_signal` when the run stopped for another reason or an expected done marker is missing,
+  `unfinished` with open todos, `done_authenticated` for an authenticated done marker outside
+  a code fence and followed by text, `asked_user` when the last line of prose is a question,
+  else `done`. `CompletionEvidence.from_events` reads the final turn. `OutputContract { path,
+  media_type, must_be_written_this_run }#check(succeeded, fs, RunWrites)` returns a
+  `DeliverableCheck` (`valid`, `not_succeeded`, `no_artifact`, `entry_missing`,
+  `entry_not_touched`, `entry_unreadable`, `type_mismatch`, `invalid_path` for an absolute or
+  `..` path) against a Hash, a directory or anything with `find` (`ContractFs`).
+  `RunWrites.from_events` takes the writing calls' traits from a block. `Completion`,
+  `CompletionEvidence`, `RunVerdict`, `OutputContract` and `DeliverableCheck` round-trip the
+  Rust goldens.
+- Added: `Loop.run(done_marker:)` puts a `MarkerProtocol`'s section in the system prompt and
+  strips its markers from every reply into `marker` events (`on_event` `:marker`);
+  `output_contract:` with `output_fs:` checks a contract against the paths the run's
+  successful writing calls named. Every run ends with a `run_verdict` event (`on_event`
+  `:run_verdict`, a `RunVerdict`) after its last `turn_finished`, and its result has
+  `finish_reason:` and `verdict:`. **Behaviour change:** `events:` sinks and `on_event`
+  callbacks get that extra event at the end of every run. `Tool.classify_run` reads a failed
+  contract as the new `output_contract` category (code `contract.<status>`,
+  `client_product`, not retryable).
+
 - Added: the role guard (`lib/TODO/-1119`). Every reply of a `Loop` run goes through
   `Cosmos::Llm::Integrity::RoleSpoofGuard`, streamed or not: a fabricated `## user` /
   `## assistant` / `## system` line and the text after it reach neither the history nor

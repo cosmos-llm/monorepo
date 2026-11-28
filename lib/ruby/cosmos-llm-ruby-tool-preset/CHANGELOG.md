@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Added: a write log on `Workspace` for output contracts (`lib/TODO/-1120`, the Ruby side of
+  the Rust `FileTracker::run_writes`). `write_all` logs the paths it writes, and so do the
+  `exec` presets for the files a command wrote; `write_mark`, `run_writes(since:)` (a
+  `Tool::RunWrites`) and `check_output_contract(contract, succeeded:, since:)` check that a
+  run wrote its declared file, so a file left over from an earlier run is
+  `entry_not_touched`. A workspace is also an `output_fs:` for `Loop.run(output_contract:)`.
+
 - Added: the `catalog_fetch` preset (1103, Rust's `catalog_fetch_tool`):
   `Preset.catalog_fetch(catalogs, bodies:)` reads one `Context::Catalog` entry by
   `catalog` (optional with one catalog) and `id`. Only the entry's own body ref is read,
