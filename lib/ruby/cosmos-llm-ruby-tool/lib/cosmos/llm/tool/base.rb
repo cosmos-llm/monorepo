@@ -271,6 +271,12 @@ module Cosmos
         # @return [Boolean, nil]
         def confirm(prompt, **) = Tool.confirm(prompt, **)
 
+        # Ends the turn with +result+ (see {Tool.halt}); return it from
+        # +execute+.
+        #
+        # @return [Halt]
+        def halt(result = '') = Tool.halt(result)
+
         # Reports progress from inside +execute+ (see {Tool.progress}).
         #
         # @param message [String]

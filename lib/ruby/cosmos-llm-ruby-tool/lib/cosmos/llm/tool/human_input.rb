@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/human_input'
+require 'cosmos/llm/tool_halt'
 
 module Cosmos
   module Llm
@@ -16,6 +17,8 @@ module Cosmos
       UserAnswer = Cosmos::Llm::UserAnswer
       # What a tool returns to finish later ({Approvals#resume}).
       Task = Cosmos::Llm::ToolTask
+      # What a tool returns to end the turn with its own result ({Tool.halt}).
+      Halt = Cosmos::Llm::ToolHalt
       InputRequiredError = Cosmos::Llm::InputRequiredError
 
       # What an approval policy may be: never ask, or always ask.
@@ -38,6 +41,19 @@ module Cosmos
         #
         # @return [Boolean, nil]
         def confirm(prompt, **) = Cosmos::Llm::HumanInput.ask(prompt, confirm: true, **)
+
+        # Ends the turn with +result+: return it from the tool. The call is
+        # answered with +result+, and once the turn's other calls have
+        # theirs, a +Chat+ stops without asking the model again
+        # (+Chat#halted?+) and {Loop.run} ends with reason +:finished+, as
+        # +Session#finish!+ does.
+        #
+        # @param result [String, Hash, Array, Outcome] what the tool would
+        #   otherwise return
+        # @return [Halt]
+        # @example
+        #   execute { |input| Cosmos::Llm::Tool.halt("Filed #{Tickets.open(input[:summary]).id}") }
+        def halt(result = '') = Halt.new(content: result)
 
         # Coerces an approval setting: +:never+, +:always+, +true+, +false+ or
         # a callable.
