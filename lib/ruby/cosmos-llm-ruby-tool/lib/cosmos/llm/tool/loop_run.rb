@@ -77,8 +77,9 @@ module Cosmos
             @on_chunk = options[:stream] ? ->(chunk) { streamed(chunk) } : nil
             @client = client
             @guard = LoopGuard.new(options[:loop_guard])
-            @log = EventLog.new(options[:events])
-            @approvals = LoopApprovals.new(options[:approver], @registry)
+            @timeline = options[:timeline] || RunTimeline::Recorder.new
+            @log = EventLog.new(options[:events], timeline: @timeline)
+            @approvals = LoopApprovals.new(options[:approver], @registry, log: @log)
             apply_tool_options(options[:tool_options] || {})
             @chat.with_context_budget(options[:context_budget]) if options[:context_budget]
             @lock = Mutex.new
@@ -112,12 +113,15 @@ module Cosmos
             end
             record_request(reply)
             read_text(reply)
+            @log.calls_started(reply.tool_calls)
             finish_text_turn(reply.text.to_s) if reply.tool_calls.empty?
             reply
           rescue Cosmos::Llm::CancelledError
             interrupted
             last = @chat.messages.last
             last if last&.cancelled?
+          ensure
+            seal_if_done
           end
 
           # Runs the open calls of the last reply (approvals first), adds
@@ -131,16 +135,19 @@ module Cosmos
             return [] if calls.empty?
 
             @log.calls_ready(calls)
+            @finished_ids = []
             # The client's context is current while the tools run, so a
             # subagent or client a tool builds is made for the same tenant.
             outcomes, aborted = @chat.context.use do
               Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
             end
-            @log.tool_results(calls, outcomes)
+            @log.tool_results(calls, outcomes, @finished_ids)
             add_results(calls, outcomes, aborted)
             ran = calls.size - capped_count(calls)
             @interrupted ? interrupted : after_tools(calls.first(ran), outcomes.first(ran), aborted)
             outcomes
+          ensure
+            seal_if_done
           end
 
           # The next move: {#run_tools} when calls are open, else
@@ -165,13 +172,31 @@ module Cosmos
           end
 
           # The run so far: +{ text:, steps_taken:, reason:, usage:,
-          # messages:, loop_detections:, chat:, halted:, ledger: }+ (see
-          # {Loop.run}).
+          # messages:, loop_detections:, chat:, halted:, ledger:, timeline: }+
+          # (see {Loop.run}).
           #
           # @return [Hash]
           def result
             { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
-              messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger }
+              messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger,
+              timeline: timeline }
+          end
+
+          # The run's lifecycle marks and phases: sealed once the run is
+          # done (or {Loop.run} raised), the run so far before that.
+          #
+          # @return [RunTimeline]
+          def timeline = @timeline.timeline
+
+          # Runs the block; when it raises, seals the timeline first (a
+          # +timeline+ event after the +error+), as a Rust run does.
+          #
+          # @api private
+          def finishing
+            yield
+          rescue StandardError
+            finish_timeline
+            raise
           end
 
           # Each request of the run ({UsageLedger}): the requests the run
@@ -288,6 +313,20 @@ module Cosmos
           end
 
           def total_steps = @steps_before + @steps_taken
+
+          def seal_if_done
+            finish_timeline if done?
+          end
+
+          # Seals the timeline once: the +timeline+ event, then the
+          # instrumentation event.
+          def finish_timeline
+            return if @timeline.respond_to?(:sealed?) && @timeline.sealed?
+
+            sealed = @timeline.finish
+            @log.timeline(sealed)
+            Cosmos::Llm::Instrumentation::TimelineEvent.emit(sealed)
+          end
 
           # One ledger entry per reply, under the provider's response id
           # when the reply carries the body, else the turn.
@@ -485,7 +524,12 @@ module Cosmos
             return [Outcome.error('error' => INTERRUPTED), :interrupted] if @cancel&.cancelled?
 
             @lock.synchronize { @log.tool_started(call) }
-            Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
+            result = Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
+            @lock.synchronize do
+              @log.tool_finished(call, result.first)
+              @finished_ids << call.id
+            end
+            result
           end
 
           # Usage subagents reported for the turn's calls: charged to the

@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- Added `Cosmos::Llm::RunTimeline` (1124), the Rust `RunTimeline` IR: lifecycle marks
+  (`model_call_start`, `first_model_event`, `first_token`, `first_visible_output`,
+  `first_tool_call`, `first_tool_start`, `first_tool_result`, `finalize_start`, `run_end`) and
+  tool and approval intervals, in microseconds since the run started, filled from events in
+  the Rust `AgentEvent` shape. Empty reasoning frames are a model event, not a token or
+  visible output. `phases` (versioned by `RUN_PHASE_SCHEMA_VERSION`, 1), `bottleneck`,
+  `last_phase`, `time_to_first_token` and `tool_occupancy`, an interval union clipped to the
+  active window that carries its `method`. A producer's start time wins over arrival for a
+  tool reported after it ended. Round-trips the Rust `run_timeline.json` golden.
+  `RunTimeline::Recorder` holds the clock (injectable, monotonic microseconds) and is
+  thread-safe. `Chat#with_timeline(recorder)` feeds one from the chat's requests, stream
+  chunks and tool runs. New `timeline` instrumentation event (`TimelineEvent`).
+
 - Added `ModelInfo#estimate_cost_status` and `Cost.status_for(pricing)` (1123): an estimate for
   a model with no price is `CostStatus.unpriced(:no_pricing)`, never a zero, as the Rust
   `ModelInfo::estimate_cost_status`. (The rest of 1123's `Usage` provenance, `accounting`,

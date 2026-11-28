@@ -15,6 +15,7 @@ require 'cosmos/llm/chat_context_budget'
 require 'cosmos/llm/chat_request'
 require 'cosmos/llm/chat_fallbacks'
 require 'cosmos/llm/chat_cancel'
+require 'cosmos/llm/chat_timeline'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -72,6 +73,7 @@ module Cosmos
       include ChatFallbacks
       include ChatCancel
       include ChatInstructions
+      include ChatTimeline
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -280,7 +282,7 @@ module Cosmos
       def request_on(route, chat_settings, &block)
         CancelToken.check!
         seen = block && StreamAccumulator.new
-        reply = send_request(route, chat_settings, &guarded_stream(block, seen))
+        reply = timeline_request(guarded_stream(block, seen)) { |stream| send_request(route, chat_settings, &stream) }
         spend(reply.meta[:usage])
         CancelToken.check!
         @state = @state.with(messages: [*messages, reply])

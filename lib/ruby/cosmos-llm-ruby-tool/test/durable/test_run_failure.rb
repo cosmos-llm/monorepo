@@ -86,8 +86,8 @@ module Cosmos
             Loop.run(client: client, tools: [read_tool], user: 'look', events: events)
           end
 
-          assert_equal(%w[turn_started text_delta tool_call_ready tool_started tool_finished turn_finished turn_started
-                          error],
+          assert_equal(%w[turn_started text_delta tool_call_started tool_call_ready tool_started tool_finished
+                          turn_finished turn_started error timeline],
                        events.map { |e| e['type'] })
           verdict = Tool.classify_run(events, error)
           assert_equal :timeout, verdict.category
@@ -120,7 +120,8 @@ module Cosmos
           finished = events.find { |e| e['type'] == 'tool_finished' }
           assert_equal({ 'content' => [{ 'type' => 'text', 'text' => 'fn main() {}' }], 'is_error' => false },
                        finished['result'])
-          assert_equal({ 'type' => 'turn_finished', 'turn' => 2, 'stop' => { 'type' => 'end_turn' } }, events.last)
+          assert_equal({ 'type' => 'turn_finished', 'turn' => 2, 'stop' => { 'type' => 'end_turn' } }, events[-2])
+          assert_equal 'timeline', events.last['type']
         end
       end
     end

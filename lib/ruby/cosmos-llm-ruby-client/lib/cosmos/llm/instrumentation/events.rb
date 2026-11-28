@@ -248,6 +248,29 @@ module Cosmos
       McpServerEvent = payload(:server, :transport, :status, :tools, :error, :retry_in_ms, :duration_ms,
                                symbols: %i[transport status])
 
+      # A run's lifecycle marks and phases ({RunTimeline}), sent once as a
+      # +Tool::Loop+ run ends, a failed one included (the Rust
+      # +AgentEvent::Timeline+). Times and call ids only, no content.
+      #
+      # @!attribute [r] timeline
+      #   @return [RunTimeline]
+      TimelineEvent = payload(:timeline) do
+        def self.from_h(hash)
+          timeline = Instrumentation.fetch(hash, :timeline)
+          new(timeline: timeline.is_a?(Hash) ? RunTimeline.from_h(timeline) : timeline)
+        end
+
+        # @return [Hash] the timeline in its serde shape
+        def to_h = { 'timeline' => timeline&.to_h }.compact
+
+        # Sends the event.
+        #
+        # @api private
+        # @param timeline [RunTimeline]
+        # @return [Event, nil]
+        def self.emit(timeline) = Instrumentation.emit('timeline') { new(timeline: timeline) }
+      end
+
       # Event names and their payload IRs.
       PAYLOADS = {
         'request' => RequestEvent,
@@ -260,7 +283,8 @@ module Cosmos
         'fallback' => FallbackEvent,
         'cancelled' => CancelledEvent,
         'prompt_digest' => PromptDigestEvent,
-        'mcp_server' => McpServerEvent
+        'mcp_server' => McpServerEvent,
+        'timeline' => TimelineEvent
       }.freeze
 
       # Version of the {Event#to_h} envelope.
