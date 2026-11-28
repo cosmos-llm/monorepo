@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm/errors'
+require 'cosmos/llm/protocol_errors'
 require 'cosmos/llm/message'
 require 'cosmos/llm/completion_request'
 require 'cosmos/llm/response_schema'
@@ -41,6 +42,7 @@ module Cosmos
     #   end
     class Protocol
       include ResponseSchema::ProtocolSupport
+      include ProtocolErrors
 
       # @return [Array<Symbol>] the operations this protocol serves
       def self.operations = []
@@ -71,11 +73,22 @@ module Cosmos
       def supports?(operation) = self.class.operations.include?(operation)
 
       # Options of +operation+ this wire format cannot carry. They raise
-      # {UnsupportedParameterError} instead of being dropped.
+      # {UnsupportedParameterError} before anything is sent, instead of
+      # being dropped or sent to a provider that rejects them.
       #
       # @param _operation [Symbol]
       # @return [Array<String>]
       def rejected_options(_operation) = []
+
+      # For a protocol that sends only the options it knows, the full list
+      # of them for +operation+: every other option in the request raises
+      # {UnsupportedParameterError}, since it would be dropped. nil (the
+      # default) means options the protocol does not know are sent as they
+      # are.
+      #
+      # @param _operation [Symbol]
+      # @return [Array<String>, nil]
+      def accepted_options(_operation) = nil
 
       # Whether this protocol lowers {CompletionRequest#reasoning}. One that
       # does not raises for any reasoning but {Reasoning.off}, rather than
@@ -93,10 +106,21 @@ module Cosmos
       # @raise [UnsupportedParameterError]
       # @return [void]
       def check_options!(operation, request, provider: nil)
-        bad = (rejected_options(operation) & request.to_options.keys).first
+        bad = unsendable_option(operation, request.to_options.keys)
         bad ||= rejected_response_format(request)
         bad ||= 'reasoning' if request.reasoning&.on? && !lowers_reasoning?
         raise UnsupportedParameterError.new(bad, provider: provider, operation: operation) if bad
+      end
+
+      # The first of +keys+ that {#rejected_options} lists, or that
+      # {#accepted_options} leaves out.
+      #
+      # @param operation [Symbol]
+      # @param keys [Array<String>]
+      # @return [String, nil]
+      def unsendable_option(operation, keys)
+        accepted = accepted_options(operation)
+        (rejected_options(operation) & keys).first || (accepted && (keys - accepted).first)
       end
 
       # --- chat ---------------------------------------------------------
@@ -224,29 +248,6 @@ module Cosmos
       def parse_models(_body)
         unsupported!(:models)
       end
-
-      # --- errors ---------------------------------------------------------
-
-      # The message for a failed response: +"<status> Error: <text>"+.
-      #
-      # @param response [#status, #body]
-      # @return [String]
-      def error_message(response)
-        body = response.body
-        if body.is_a?(String)
-          body = begin
-            JSON.parse(body)
-          rescue JSON::ParserError
-            nil
-          end
-        end
-        text = (body.is_a?(Hash) && error_text(body)) || response.body
-        "#{response.status} Error: #{text}"
-      end
-
-      # @param body [Hash] a parsed error body
-      # @return [String, nil]
-      def error_text(body) = body.dig('error', 'message')
 
       # --- shared lowering rules -----------------------------------------
 

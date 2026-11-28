@@ -168,7 +168,7 @@ class TestProviderAnthropic < Minitest::Test
   end
 
   def test_embedding_not_implemented
-    assert_raises NotImplementedError do
+    assert_raises Cosmos::Llm::UnsupportedOperationError do
       @provider.embedding(model: 'claude-2.1', input: 'test')
     end
   end

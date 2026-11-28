@@ -84,7 +84,7 @@ module Cosmos
 
       # Raised by {Client} when its policy refuses a request. Nothing was
       # sent. Not retryable: the same request meets the same policy.
-      class DeniedError < Cosmos::Llm::Error
+      class DeniedError < Cosmos::Llm::LocalError
         # @return [String] the provider the request was for
         attr_reader :provider
         # @return [Denial] which check failed

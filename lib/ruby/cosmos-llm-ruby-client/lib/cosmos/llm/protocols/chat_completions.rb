@@ -65,6 +65,21 @@ module Cosmos
         # +json_object+, or a provider's own type).
         def accepts_response_format?(_format) = true
 
+        # Options are sent as they are, apart from a top-level +system+
+        # (the Anthropic field), which chat completions has no place for:
+        # the system prompt is a +system+ message.
+        def rejected_options(operation) = %i[chat stream].include?(operation) ? %w[system] : []
+
+        # OpenAI's error codes (+error.code+) and the class each one means.
+        ERROR_CLASSES = {
+          'insufficient_quota' => InsufficientQuotaError, 'billing_hard_limit_reached' => InsufficientQuotaError,
+          'context_length_exceeded' => ContextLengthExceededError, 'content_filter' => ContentFilterError,
+          'content_policy_violation' => ContentFilterError, 'model_not_found' => ModelNotFoundError,
+          'invalid_api_key' => AuthenticationError
+        }.freeze
+
+        def error_classes = ERROR_CLASSES
+
         def lowers_reasoning? = true
 
         # @return [Hash]

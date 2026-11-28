@@ -30,9 +30,10 @@ module Cosmos
       # Legacy hash messages are translated too: string content, and
       # Anthropic +tool_use+ / +tool_result+ blocks.
       # Tools become +functionDeclarations+ with the schema trimmed to the
-      # keys Gemini accepts; sampling options go in +generationConfig+. Other
-      # options are not sent, and +stop+ and +tool_choice+, which the
-      # request has no field for here, raise {UnsupportedParameterError}.
+      # keys Gemini accepts; sampling options (+stop+ as +stopSequences+) go
+      # in +generationConfig+. Any option not lowered ({CHAT_OPTIONS}), such
+      # as +tool_choice+, raises {UnsupportedParameterError} rather than
+      # being dropped.
       #
       # A +response_format+ becomes +generationConfig.responseMimeType+
       # (+application/json+) plus, for +json_schema+, +responseSchema+, with
@@ -44,9 +45,22 @@ module Cosmos
         def self.operations = %i[chat stream embed]
         def self.label = 'Gemini'
 
-        def rejected_options(operation)
-          %i[chat stream].include?(operation) ? %w[stop tool_choice] : []
-        end
+        # The options a chat request lowers. Gemini's body is built field by
+        # field, so any other option (+tool_choice+, +system+,
+        # +frequency_penalty+, ...) would be dropped: it raises instead.
+        CHAT_OPTIONS = %w[model messages temperature max_tokens top_p top_k stop tools response_format].freeze
+
+        def accepted_options(operation) = %i[chat stream].include?(operation) ? CHAT_OPTIONS : nil
+
+        # Gemini's error statuses (+error.status+) and the class each one
+        # means.
+        ERROR_CLASSES = {
+          'RESOURCE_EXHAUSTED' => RateLimitError, 'UNAUTHENTICATED' => AuthenticationError,
+          'PERMISSION_DENIED' => AuthenticationError, 'NOT_FOUND' => ResourceNotFoundError,
+          'UNAVAILABLE' => ServiceUnavailableError, 'INTERNAL' => ServerError
+        }.freeze
+
+        def error_classes = ERROR_CLASSES
 
         # --- instance seams ------------------------------------------------
 
@@ -79,7 +93,8 @@ module Cosmos
         # @return [Hash]
         def generation_config(request)
           { temperature: request.temperature, maxOutputTokens: request.max_tokens, topP: request.top_p,
-            topK: request.extra['top_k'] }.compact.merge(output_format(request))
+            topK: request.extra['top_k'], stopSequences: request.stop && Array(request.stop) }
+            .compact.merge(output_format(request))
             .merge(thinking_config(request.reasoning, request.model))
         end
 

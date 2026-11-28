@@ -129,6 +129,9 @@ module Cosmos
           warn "Rate limit exceeded: #{e.message}"
           warn "\nPlease wait a moment and try again."
           exit 1
+        rescue Cosmos::Llm::LocalError => e
+          warn "Error: #{e.message}"
+          exit 1
         rescue Cosmos::Llm::Error => e
           warn "API request failed: #{e.message}"
           warn "\nIf this persists, try:"
@@ -237,6 +240,9 @@ module Cosmos
           rescue Cosmos::Llm::RateLimitError => e
             cli.say("Rate limit exceeded: #{e.message}")
             cli.say("Please wait a moment before sending another message.")
+            next
+          rescue Cosmos::Llm::LocalError => e
+            cli.say("Error: #{e.message}")
             next
           rescue Cosmos::Llm::Error => e
             cli.say("API request failed: #{e.message}")

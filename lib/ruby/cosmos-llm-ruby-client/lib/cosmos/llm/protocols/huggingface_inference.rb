@@ -30,8 +30,15 @@ module Cosmos
         def wrap_stream_event(event) = StreamResponse.new(event)
 
         # The feature-extraction endpoint has no way to ask for fewer
-        # dimensions.
-        def rejected_options(operation) = operation == :embed ? %w[dimensions] : []
+        # dimensions, and the text-generation one takes no tools and no
+        # top-level system prompt.
+        def rejected_options(operation)
+          case operation
+          when :embed then %w[dimensions]
+          when :chat, :stream then %w[tools tool_choice system]
+          else []
+          end
+        end
 
         def render_embed(input:, **options) = { inputs: input, **options.except(:model) }
 

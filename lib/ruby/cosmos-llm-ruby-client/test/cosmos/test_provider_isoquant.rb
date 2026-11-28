@@ -92,7 +92,7 @@ class TestProviderIsoquant < Minitest::Test
   end
 
   def test_embedding_not_supported
-    assert_raises(NotImplementedError) { @provider.embedding(model: MODEL, input: 'x') }
+    assert_raises(Cosmos::Llm::UnsupportedOperationError) { @provider.embedding(model: MODEL, input: 'x') }
   end
 
   def test_stream

@@ -136,7 +136,7 @@ class TestClient < Minitest::Test
 
     @mock_provider.expects(:embedding).with(**params).raises(NotImplementedError)
 
-    error = assert_raises(NotImplementedError) do
+    error = assert_raises(Cosmos::Llm::UnsupportedOperationError) do
       @client.embed(params)
     end
     assert_match(/does not support embeddings/, error.message)

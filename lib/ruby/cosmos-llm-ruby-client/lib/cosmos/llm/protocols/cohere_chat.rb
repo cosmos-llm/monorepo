@@ -8,19 +8,30 @@ module Cosmos
     module Protocols
       # Cohere v2 +chat+ and +embed+.
       #
-      # The request body is the options as given; {Message} values are
-      # lowered to chat-completions hashes by the client first
+      # The request body is the options as given, with +top_p+, +top_k+ and
+      # +stop+ renamed to v2's +p+, +k+ and +stop_sequences+; {Message}
+      # values are lowered to chat-completions hashes by the client first
       # ({.renders_messages?} is false), which v2 chat accepts.
       class CohereChat < Protocol
         def self.operations = %i[chat stream embed models]
         def self.renders_messages? = false
         def self.label = 'Cohere chat'
 
+        # Chat-completions names v2 chat spells differently.
+        RENAMED_OPTIONS = { 'top_p' => 'p', 'top_k' => 'k', 'stop' => 'stop_sequences' }.freeze
+
         def render_chat(request, stream: false, **)
           body = request.to_options
+          RENAMED_OPTIONS.each do |from, to|
+            value = body.delete(from)
+            body[to] ||= to == 'stop_sequences' ? Array(value) : value unless value.nil?
+          end
           body['stream'] = true if stream
           body
         end
+
+        # v2 chat takes the system prompt as a +system+ message only.
+        def rejected_options(operation) = %i[chat stream].include?(operation) ? %w[system] : []
 
         def chat_path(_model, **) = 'chat'
 

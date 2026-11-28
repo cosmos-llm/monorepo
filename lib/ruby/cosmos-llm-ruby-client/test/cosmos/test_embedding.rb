@@ -186,7 +186,8 @@ class TestEmbeddingChecks < Minitest::Test
 
     assert_equal ['anthropic', :embed], [error.provider, error.operation]
     assert_match(/\Aanthropic does not support embed/, error.message)
-    assert_kind_of NotImplementedError, error
+    assert_kind_of Cosmos::Llm::InvalidRequestError, error
+    assert_kind_of StandardError, error
   end
 
   def test_a_provider_without_the_operation_raises_the_same_error

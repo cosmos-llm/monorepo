@@ -169,9 +169,10 @@ class TestEgressClient < Minitest::Test
     refute c.provider.respond_to?(:egress_policy)
   end
 
-  def test_denied_error_is_a_cosmos_error
+  def test_denied_error_is_a_local_error
     err = Egress::DeniedError.new('openai', Egress::Denial.new(type: :disabled))
-    assert_kind_of Cosmos::Llm::Error, err
+    assert_kind_of Cosmos::Llm::LocalError, err
+    refute_kind_of Cosmos::Llm::Error, err
     assert_equal 'openai egress denied: egress is disabled', err.message
   end
 end

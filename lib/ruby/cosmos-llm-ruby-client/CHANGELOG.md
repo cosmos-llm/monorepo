@@ -1,5 +1,38 @@
 ## [Unreleased]
 
+- Reworked the error hierarchy so the classes are the ones actually raised (1053).
+  `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,
+  `code`, `param`, `provider_message` and `retry_after` (seconds, from `Retry-After`), plus
+  `retryable?`, `retry_after_ms` and `to_h`. New classes: `ContextLengthExceededError`,
+  `ContentFilterError` (both `< InvalidRequestError`), `ServiceUnavailableError` (503) and
+  `OverloadedError` (529) (`< ServerError`), `Cosmos::Llm::LocalError` and the
+  `Cosmos::Llm::AnyError` module that both roots include. The class comes from the
+  provider's error code or type (OpenAI `error.code`, Anthropic `error.type`, Gemini
+  `error.status`), else the status, then the shared provider error pattern table refines a
+  generic one exactly as `Failure.classify_error` does. `ErrorDetail` is the IR a protocol
+  reads from an error response.
+- **Behaviour changes.** `ConfigurationError`, `UnsupportedProviderError`, `HistoryError`,
+  `InputRequiredError`, `Egress::DeniedError` and the scripted provider's errors are
+  `LocalError`s now, so `rescue Cosmos::Llm::Error` no longer catches them (rescue
+  `Cosmos::Llm::AnyError` for both). 403 raises `AuthenticationError` (was
+  `InvalidRequestError`), 402 `InsufficientQuotaError`, 404 `ResourceNotFoundError` (still an
+  `InvalidRequestError`), and an OpenAI 429 with `insufficient_quota` raises
+  `InsufficientQuotaError` instead of `RateLimitError`. `UnsupportedOperationError` is an
+  `InvalidRequestError` (a `StandardError`) rather than a `NotImplementedError`.
+- Errors never keep the request or a response object, and the credentials the request
+  carried are scrubbed from their text. `config.redact_error_messages = true` reduces the
+  message to status, provider and code and leaves `provider_message` nil.
+- Every protocol now refuses options it cannot carry with `UnsupportedParameterError`
+  before sending: a top-level `system` on chat completions, Cohere and Hugging Face;
+  OpenAI-only sampling options (`seed`, `n`, `frequency_penalty`, ...) on Anthropic; `tools`
+  on Hugging Face; and on Gemini, any option it does not lower (`tool_choice`, `system`,
+  `safety_settings`, ...), which it used to drop. `stop` is lowered instead of refused or sent
+  as is: `stop_sequences` on Anthropic and Cohere, `stopSequences` on Gemini; Cohere gets
+  `top_p` / `top_k` as `p` / `k`.
+- `Client#with_system` with hash messages prepends a system message instead of sending a
+  top-level `system:` that only Anthropic understands. Anthropic hoists every leading
+  system message into `system`.
+
 - Added `Providers::OpenAICompatible` (`:openai_compatible`): chat, streaming, embeddings and
   the model list against any chat-completions server at `base_url:` (required), with an
   optional `api_key:` (no `Authorization` header without one), extra `headers:` and
