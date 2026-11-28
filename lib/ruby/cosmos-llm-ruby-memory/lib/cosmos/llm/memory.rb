@@ -16,6 +16,9 @@ require_relative 'memory/files'
 require_relative 'memory/markdown_store'
 require_relative 'memory/extract'
 require_relative 'memory/rubric'
+require_relative 'memory/proposal'
+require_relative 'memory/distill'
+require_relative 'memory/connector'
 
 module Cosmos
   module Llm
@@ -42,6 +45,12 @@ module Cosmos
     # - {Extract::Extractor} proposes (or writes) entries from a chat turn
     #   through a +cosmos-llm-predict+ signature, with a cap,
     #   de-duplication, and a turn key recorded only after success.
+    # - {Distill::RuleDistiller} drafts verified rules from feedback notes
+    #   (a heuristic pass always, a model pass when it can) and hands them
+    #   out as evaluate proposals; {Memory.apply_proposal} writes the
+    #   approved ones.
+    # - {Connector::Explore} reads read-only MCP tools under a budget, and
+    #   {Connector::ConnectorMemory} extracts entries from what it read.
     #
     # @example
     #   store = Cosmos::Llm::Memory::MarkdownStore.in_memory('memory')

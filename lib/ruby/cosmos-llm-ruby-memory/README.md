@@ -166,6 +166,63 @@ section = Cosmos::Llm::Memory.rubric_section(rubric)  # nil when no rule is acti
 Cosmos::Llm::Evaluate::RubricCoverage.check_output(rubric, reply).status  # => "pass", "fail", "missing", ...
 ```
 
+## Rules from feedback
+
+`Distill::RuleDistiller` turns feedback notes into rule drafts. A heuristic
+pass always runs (one draft per note: "Verify future artifacts satisfy:
+..."). A model pass (the `DistillRules` signature) generalizes related notes
+and names the one-off tweaks ("make THIS button green"), which get no rule.
+Model drafts win over heuristic drafts with the same assertion or the same
+notes. It reads at most 24 notes and returns at most 8 drafts, and drops rules
+already in memory. If the model call fails, is refused or is cut off, the
+heuristic drafts come back alone, with the failure on the `Distillation`.
+
+Nothing is written. Each draft is a pending evaluate `Proposal`, and
+`Memory.apply_proposal` writes an approved one as an active `rule` entry, once.
+
+Every note is masked with the observe `Redactor` before either pass reads it,
+so a secret in a feedback reason reaches neither the model nor a draft. Pass
+`redactor: nil` to turn this off. The Rust crate does not mask notes.
+
+```ruby
+notes = feedbacks.filter_map { |f| Cosmos::Llm::Memory::Distill::FeedbackNote.from_feedback(f) }
+d = Cosmos::Llm::Memory::Distill::RuleDistiller.new(client: client).distill(store.snapshot, notes)
+d.proposals.each do |p|
+  p.decide(policy.review(p))
+  Cosmos::Llm::Memory.apply_proposal(store, p) if p.review.decision == :apply
+end
+```
+
+## Memory from connected tools
+
+`Connector::Explore` reads a little from each connected MCP server under an
+`ExploreBudget` (5 servers, 14 reads per server, 4 per tool, 6000 characters
+per source, 24,000 in all). Pass `Cosmos::Llm::MCP::Server`s directly. The
+tools come from `tool_infos`, and every call goes through `Server#call`. Any
+object with `id`, `list_tools` and `call_tool(tool, args)` also works.
+
+- Only tools with `readOnlyHint: true` are called. A tool without the hint is
+  skipped.
+- `ToolArgSynth.from_schema` fills arguments from the JSON Schema and
+  `ArgHints` (queries, limit, dates, values by name), or skips a tool whose
+  required id it cannot guess.
+- Tools are ranked by keyword (-25 per required id-like field) and called
+  round-robin across servers.
+- Meta lines ("Found 12 items") and off-domain sources are dropped. Tool text
+  is masked with the observe `Redactor` (the Rust crate keeps it as returned).
+- The `ExploreReport` lists what was skipped, what was not reached and why,
+  and what failed.
+
+`Connector::ConnectorMemory` sends the report's sources to an extraction
+signature, each in a `Tool::Untrusted` block, and proposes (or, in `:write`
+mode with `write` on, writes) entries with source `connector`.
+
+```ruby
+report = Cosmos::Llm::Memory::Connector::Explore.new([linear, slack]).run
+attempt = Cosmos::Llm::Memory::Connector::ConnectorMemory.new(client: client).extract(store, report)
+attempt.proposed.map(&:name)
+```
+
 ## IRs
 
 | IR | Shape |
@@ -178,6 +235,16 @@ Cosmos::Llm::Evaluate::RubricCoverage.check_output(rubric, reply).status  # => "
 | `Extract::MemoryEntryDraft` | `{type, name, description?, body}` |
 | `Extract::ExtractionInput` | `{conversation_id?, user_message, assistant_reply?}` |
 | `Extract::ExtractionAttempt` | `{v, key?, conversation_id?, mode, user_preview, usage?, status, ...}` |
+| `Distill::FeedbackNote` | `{id, text, verdict?}` |
+| `Distill::RuleDraft` | `{assertion, check, verified_by, source, notes?}` |
+| `Distill::Distillation` | `{v, drafts, model: {status, ...}, usage?, notes_dropped?, one_off?, known, over_cap}` |
+| `Connector::ConnectorTool` | `{server, name, description?, input_schema, read_only?}` |
+| `Connector::ArgHints` | `{queries?, limit?, since?, until?, values?}` |
+| `Connector::Synthesized` | `{type: "args", args, uses_query?}` or `{type: "skip", field, reason}` |
+| `Connector::ExploreBudget` | `{servers, reads_per_server, reads_per_tool, chars_per_source, chars_total}` |
+| `Connector::ExplorePlan` | `{calls, skipped?, unreached?}` |
+| `Connector::ExploreReport` | `{v, budget, sources?, chars_used, skipped?, unreached?, failed?, empty, off_domain}` |
+| `Connector::ConnectorAttempt` | `{v, mode, sources, usage?, status, ...}` |
 
 Each has `to_h`, `to_json` and `from_h`. The tests load the Rust crate's
 JSON golden files (`lib/rust/cosmos-llm-memory/tests/golden/`) and its
