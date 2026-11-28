@@ -163,6 +163,102 @@ Cosmos::Llm::Tool::Loop.run(
 events.counts # => { "email" => 2, "tool_input" => 1, ... }
 ```
 
+## Trace export
+
+`Loop.run(events:)` writes the run's events in the Rust `AgentEvent` shape.
+`TraceBuilder` turns them into redacted `TraceEvent`s: every event goes
+through an `AgentEventRedactor` (the Rust `EventRedactor`), adjacent deltas
+are merged first so a secret split across two of them is still caught, and
+each event gets a stable id,
+`sha256("cosmos-llm-observe/event/v1\n{purpose}\n{type}\n{run_id}/{seq}")`,
+the same bytes Rust computes. Exporting a run twice repeats every id.
+
+```ruby
+Observe = Cosmos::Llm::Observe
+
+trace = Observe::TraceBuilder.new('run-1')
+result = Cosmos::Llm::Tool::Loop.run(client: client, tools: tools, user: msg, events: trace)
+
+hub = Observe::ExportHub.new
+                        .with(Observe::JsonlExporter.append('traces.jsonl'))
+                        .with(Observe::Langfuse::Exporter.new(my_transport))
+hub.export(trace.take_batch) # => [["jsonl", [Delivery, ...]], ["langfuse", [...]]]
+hub.record_feedback(Observe::Feedback.thumbs('run-1', false, 'edited the wrong file'))
+```
+
+- An `ExportBatch` is only built by a redacting path (`TraceBuilder`,
+  `Feedback#to_batch`, `BusTrace`, or `ExportBatch.masked`).
+- An exporter's `export(batch)` returns one `Delivery` per event, delivered
+  or dropped with a typed `DropReason`, and never raises into the run;
+  `DeliveryState` (`{idempotency_key, status, attempts}` per id) skips what
+  was already delivered and can be saved and reloaded.
+- `JsonlExporter` writes a `{"type":"header","schema":"cosmos-llm-trace","v":1}`
+  line, then one event per line. `MemoryExporter` keeps events in process.
+- `Langfuse::Exporter` holds the network-free half of Langfuse ingestion
+  (`event-create` / `score-create` mapping, per-event errors in a 207,
+  retries only on 429 and 5xx) and sends through a transport you provide:
+  any object with `post_json(path, body)` returning a `Langfuse::Response`.
+- `Shadow.new(primary, candidate)` sends through the primary and, in `:dual`
+  mode, compares the candidate's locally built payload (`matched` or
+  `mismatch` with JSON-pointer paths) without sending it.
+- `ExportHub#subscribe(Cosmos::Llm, run_id:)` exports the instrumentation
+  bus's events (which carry no content) as they arrive.
+- `Feedback` is a score event with one id per run and name, and a
+  `FeedbackLabel` for eval records.
+- `Transcript` (and `Transcript.export_jsonl(prompt, events)`) writes a
+  readable JSONL transcript: merged text and thinking blocks, whole tool
+  calls and results, telemetry dropped.
+
+The IRs round-trip the Rust crate's `tests/golden/*.json`. There is no OTLP
+exporter yet, in either language.
+
+## Eval records
+
+An `EvalRecord` is a finished run as a devset candidate: inputs by field,
+outputs, the prompt digest, the model, usage, the outcome, feedback labels,
+and `completeness`, which lists what is missing (`prompt_identity_missing`,
+`snapshot_incomplete`, `trace_not_materialized`, `outcome_missing`,
+`model_missing`). Records are built only by `RecordBuilder` and
+`EvalRecorder`, and both mask every string they are given.
+
+```ruby
+store = Observe::ObjectStore.disk('tmp/objects')
+record = Observe::EvalRecord.builder('run-1')
+                            .input('question', 'Summarize the notes for bob@example.com')
+                            .freeze_file('notes', store, 'notes.md', 'text/markdown')
+                            .prompt_digest(digest).model('claude-sonnet-4-5').outcome(:success).traced
+                            .build
+record.inputs['notes'].object  # => #<data ObjectRef sha256="7831…", redacted=true, ...>
+
+recorder = Observe::EvalRecorder.new('run-2')
+recorder.builder { |b| b.input('question', msg).model(model).prompt_digest(digest) }
+Cosmos::Llm::Tool::Loop.run(client: client, tools: tools, user: msg, events: recorder)
+recorder.finish  # the answer, usage and outcome, from the events
+```
+
+Attachments are `ObjectRef`s into a content-addressed `ObjectStore`, never
+bytes in the record. A body is read once when frozen, so overwriting the file
+later changes nothing. Text bodies are masked before they are hashed; binary
+bodies are kept as given and raised to `:private`, so cosmos-llm-evaluate's
+`Dataset.from_records` leaves them out unless promoted.
+
+## Run crystallization
+
+A `SourcePacket` is a finished run compressed for a proposal pipeline: the
+prompt, a summary, and the last 8 messages at 2000 characters each
+(`CrystallizeCaps`), every string masked. `compression` records the token
+estimate before and after, how many messages were dropped, and the run that
+still holds the originals.
+
+```ruby
+packet = Observe::Crystallize.from_run('run-1', prompt, events)  # nil unless the run succeeded
+packet = Observe::SourcePacket.from_messages('run-1', [[:user, 'Rename the flag'], [:assistant, 'Done.']])
+packet.id  # stable over the run and the kept content
+```
+
+`from_run` reads the run's `Transcript`, so tool payloads follow the payload
+policy. cosmos-llm-evaluate's `Proposals` cite a packet as a `SourceRef`.
+
 ## Development
 
 ```

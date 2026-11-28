@@ -10,6 +10,8 @@ require_relative 'predict/cache'
 require_relative 'predict/adapters/base'
 require_relative 'predict/adapters/chat_adapter'
 require_relative 'predict/adapters/json_adapter'
+require_relative 'predict/tagged'
+require_relative 'predict/adapters/tagged_adapter'
 require_relative 'predict/json_stream'
 require_relative 'predict/settings'
 require_relative 'predict/module'
@@ -18,6 +20,8 @@ require_relative 'predict/chain_of_thought'
 require_relative 'predict/best_of_n'
 require_relative 'predict/refine'
 require_relative 'predict/critique'
+require_relative 'predict/critique_transcript'
+require_relative 'predict/conformance'
 
 module Cosmos
   module Llm

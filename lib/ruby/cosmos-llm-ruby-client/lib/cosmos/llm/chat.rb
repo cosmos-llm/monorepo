@@ -7,6 +7,7 @@ require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_instructions'
+require 'cosmos/llm/chat_history_edits'
 require 'cosmos/llm/chat_inherited_usage'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
@@ -15,6 +16,7 @@ require 'cosmos/llm/chat_context_budget'
 require 'cosmos/llm/chat_request'
 require 'cosmos/llm/chat_fallbacks'
 require 'cosmos/llm/chat_cancel'
+require 'cosmos/llm/chat_timeline'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -72,6 +74,8 @@ module Cosmos
       include ChatFallbacks
       include ChatCancel
       include ChatInstructions
+      include ChatHistoryEdits
+      include ChatTimeline
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -193,55 +197,6 @@ module Cosmos
         self
       end
 
-      # Appends a message to the history.
-      #
-      # @param message [Message, Hash]
-      # @return [self]
-      def add_message(message)
-        @state = @state.with(messages: [*messages, Message.coerce(message)])
-        self
-      end
-
-      # Answers a tool call the chat did not run itself.
-      #
-      # @param tool_use_id [String] the id of the {Block::ToolUse}
-      # @param content [String, Array<Block>]
-      # @param is_error [Boolean]
-      # @return [self]
-      def add_tool_result(tool_use_id, content, is_error: false)
-        add_message(Message.tool_result(tool_use_id, content, is_error: is_error))
-      end
-
-      # Drops the user message at +index+ and everything after it, returning
-      # that message so it can be edited and sent again. {#usage} keeps what
-      # was spent.
-      #
-      # @param index [Integer]
-      # @return [Message]
-      # @raise [HistoryError] when +index+ is not a plain user message
-      def truncate_to(index)
-        msg = index >= 0 ? messages[index] : nil
-        unless msg && msg.role == :user && !msg.tool_result?
-          raise HistoryError.new(:not_user_message, "message #{index} is not a user message", index: index)
-        end
-
-        @state = @state.with(messages: messages.take(index))
-        msg
-      end
-
-      # Keeps the first +size+ messages and drops the rest, wherever the cut
-      # falls (Rust's +history.truncate+), so a failed attempt can be undone
-      # before it is run again. {#usage} keeps what was spent.
-      #
-      # @param size [Integer]
-      # @return [Array<Message>] the messages dropped
-      # @raise [HistoryError] when the cut would leave a tool call without
-      #   its result
-      def rewind_to(size)
-        kept = messages.take([size, 0].max).tap { |k| History.validate!(k) }
-        messages.drop(kept.size).tap { @state = @state.with(messages: kept) }
-      end
-
       # The request this chat would send next, as a {CompletionRequest}:
       # instructions first, then the history, the settings and the tools
       # (lowered for the current provider's protocol). The tool choice
@@ -280,7 +235,7 @@ module Cosmos
       def request_on(route, chat_settings, &block)
         CancelToken.check!
         seen = block && StreamAccumulator.new
-        reply = send_request(route, chat_settings, &guarded_stream(block, seen))
+        reply = timeline_request(guarded_stream(block, seen)) { |stream| send_request(route, chat_settings, &stream) }
         spend(reply.meta[:usage])
         CancelToken.check!
         @state = @state.with(messages: [*messages, reply])

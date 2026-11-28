@@ -42,7 +42,7 @@
   strips its markers from every reply into `marker` events (`on_event` `:marker`);
   `output_contract:` with `output_fs:` checks a contract against the paths the run's
   successful writing calls named. Every run ends with a `run_verdict` event (`on_event`
-  `:run_verdict`, a `RunVerdict`) after its last `turn_finished`, and its result has
+  `:run_verdict`, a `RunVerdict`) after its last `turn_finished` and before the closing `timeline` event (as in Rust), and its result has
   `finish_reason:` and `verdict:`. **Behaviour change:** `events:` sinks and `on_event`
   callbacks get that extra event at the end of every run. `Tool.classify_run` reads a failed
   contract as the new `output_contract` category (code `contract.<status>`,
@@ -61,6 +61,17 @@
   it as a cancel), but nothing after the line is shown.
 - Changed: `Loop.run` and `Loop.start` take their run options as keywords checked against
   `Loop::START_OPTIONS`; an unknown one still raises `ArgumentError` (`unknown keyword:`).
+
+- Added: `Loop.run` and `Loop.start` record a `RunTimeline` (1124) from the run's own events
+  (`timeline:` takes a `RunTimeline::Recorder`, to inject a clock). It is sealed when the run
+  is done, or when `Loop.run` raises, and comes back as `result[:timeline]` and
+  `Run#timeline`, as a closing `timeline` event in `events:` (after `error` on a failed run)
+  and as the `timeline` instrumentation event. One timeline spans every `run_retry:`
+  attempt. `Tool::RunTimeline` is the client's class.
+- Changed: the `events:` log gains `tool_call_started` for each call of a reply as it
+  arrives, logs each call's `tool_finished` as that call ends (calls that did not run still
+  log theirs after the turn), and logs `approval_requested` / `approval_resolved` when the
+  approver is asked, all in the Rust `AgentEvent` shape.
 
 - Added: a per-request usage ledger (`lib/TODO/-1123`, the Ruby half of the Rust `ledger`
   module). `Loop.run` returns `result[:ledger]`, a `UsageLedger` with one `LedgerEntry` per

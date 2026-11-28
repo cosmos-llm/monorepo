@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added: a test that applies a cosmos-llm-evaluate `Proposal` targeting a memory entry to the
+  entry's body and checks that a markdown round trip keeps it idempotent.
 ### Added
 
 - `Memory.rubric_from_snapshot`: the active `rule` entries, in index order, as a

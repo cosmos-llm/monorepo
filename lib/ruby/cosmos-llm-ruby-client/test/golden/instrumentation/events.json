@@ -139,5 +139,20 @@
       "retry_in_ms": 60000,
       "duration_ms": 12
     }
+  },
+  {
+    "v": 1,
+    "name": "timeline",
+    "timestamp_ms": 1764000000007,
+    "context": { "chat_id": "chat_1" },
+    "payload": {
+      "timeline": {
+        "schema_version": 1,
+        "marks": { "run_start": 0, "model_call_start": 12000, "first_model_event": 240000, "finalize_start": 300000, "run_end": 305000 },
+        "tools": [{ "call_id": "call_1", "start_us": 250000, "end_us": 290000 }],
+        "last_phase": "finalize",
+        "last_event_us": 305000
+      }
+    }
   }
 ]

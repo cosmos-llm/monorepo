@@ -2,10 +2,15 @@
 
 require 'json'
 require 'cosmos/llm'
+require 'cosmos/llm/run_timeline'
 
 module Cosmos
   module Llm
     module Tool
+      # Lifecycle marks and phases of a run. The IR lives in the client,
+      # next to the +Chat+ that feeds it too; this is the same class.
+      RunTimeline = Cosmos::Llm::RunTimeline
+
       # A generic multi-turn ReAct-style tool-calling loop.
       #
       # Calls the model with the tools' schemas, checks whether it asked to
@@ -165,6 +170,10 @@ module Cosmos
         #   runs adds +tool_started+; a streamed turn logs a +text_delta+
         #   (and +thinking_delta+) per chunk, as Rust does, instead of one
         #   for the whole reply; +retry_decided+ comes with +run_retry:+.
+        #   Each call of a reply is a +tool_call_started+ as the reply
+        #   arrives. A call that needs approval adds +approval_requested+ and
+        #   +approval_resolved+ when the approver is asked, and the run ends
+        #   with one +timeline+ event (after +error+ on a failed run).
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
@@ -234,6 +243,12 @@ module Cosmos
         #   +on_event+ +:retry_decided+ with +{ attempt:, decision: }+; the
         #   result's +steps_taken+ and +usage+ count every attempt. Off by
         #   default.
+        # @param timeline [RunTimeline::Recorder, nil] records the run's
+        #   lifecycle marks and phases from its events (a new one by
+        #   default; pass one to inject a clock). Sealed as the run ends:
+        #   +result[:timeline]+, the +timeline+ event and the +timeline+
+        #   instrumentation event. One timeline spans every +run_retry:+
+        #   attempt.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -256,7 +271,8 @@ module Cosmos
         #   reply's, and +verdict:+, a {RunVerdict}: the {Completion} and
         #   the contract's {DeliverableCheck}, also sent as a +run_verdict+
         #   event when the run ends; +deadline:+, the {DeadlineHit} that
-        #   stopped a +:timed_out+ run.
+        #   stopped a +:timed_out+ run; and +timeline:+, the run's
+        #   {RunTimeline} (sealed once the run is done).
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -285,14 +301,14 @@ module Cosmos
           options = options.merge(events: EventTee.new(log, options[:events])) if retrier
           run = start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, **options,
                       &dispatch)
-          retrier ? retrier.run(run, log: log) : run.complete
+          run.finishing { retrier ? retrier.run(run, log: log) : run.complete }
         end
 
         # The options {.start} takes besides the client, tools, user
         # message, system prompt and step cap (see {.run}).
         START_OPTIONS = %i[session budget on_event loop_guard events stream approver cancel tool_options
-                           context_budget role_guard done_marker output_contract output_fs deadlines
-                           clock].freeze
+                           context_budget timeline role_guard done_marker output_contract output_fs
+                           deadlines clock].freeze
 
         # Sends each event to the retry's log and to the caller's sink.
         # @api private
@@ -331,12 +347,14 @@ module Cosmos
                   &dispatch)
         end
 
-        # Writes a run's AgentEvents, in the Rust serde shape, to a sink.
-        # Does nothing without one.
+        # Writes a run's AgentEvents, in the Rust serde shape, to a sink,
+        # and feeds each to the run's timeline recorder, as Rust's +emit+
+        # does.
         # @api private
         class EventLog
-          def initialize(sink)
+          def initialize(sink, timeline: nil)
             @sink = sink
+            @timeline = timeline
           end
 
           def turn_started(turn)
@@ -376,6 +394,14 @@ module Cosmos
             emit('type' => 'retry_decided', 'attempt' => attempt, 'decision' => decision.to_h)
           end
 
+          # The reply's calls as it arrived (Rust's +tool_call_started+);
+          # +tool_call_ready+ follows when the run takes them up.
+          def calls_started(calls)
+            calls.each do |call|
+              emit('type' => 'tool_call_started', 'call_id' => call.id.to_s, 'name' => call.name.to_s)
+            end
+          end
+
           def calls_ready(calls)
             calls.each do |call|
               emit('type' => 'tool_call_ready', 'call_id' => call.id.to_s, 'name' => call.name.to_s,
@@ -383,10 +409,27 @@ module Cosmos
             end
           end
 
-          def tool_results(calls, outcomes)
-            calls.zip(outcomes) do |call, outcome|
-              emit('type' => 'tool_finished', 'call_id' => call.id.to_s, 'result' => outcome.to_h)
-            end
+          def tool_finished(call, outcome)
+            emit('type' => 'tool_finished', 'call_id' => call.id.to_s, 'result' => outcome.to_h)
+          end
+
+          # The calls of a turn that did not log their own +tool_finished+
+          # as they ended (denied, capped, interrupted before they ran).
+          def tool_results(calls, outcomes, logged)
+            calls.zip(outcomes) { |call, outcome| tool_finished(call, outcome) unless logged.include?(call.id) }
+          end
+
+          def approval_requested(request)
+            emit('type' => 'approval_requested', 'request' => request.to_h)
+          end
+
+          def approval_resolved(call_id, decision)
+            emit('type' => 'approval_resolved', 'call_id' => call_id.to_s, 'decision' => decision.to_h)
+          end
+
+          # The sealed timeline, which the recorder ignores.
+          def timeline(timeline)
+            emit('type' => 'timeline', 'timeline' => timeline.to_h)
           end
 
           # A tool's progress, as the Rust +tool_output_delta+ event.
@@ -425,6 +468,7 @@ module Cosmos
           private
 
           def emit(event)
+            @timeline&.observe(event)
             @sink << event if @sink
           end
         end

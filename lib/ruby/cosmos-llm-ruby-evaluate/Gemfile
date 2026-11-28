@@ -13,5 +13,6 @@ gem 'rubocop', '~> 1.21'
 
 # For local development
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
+gem 'cosmos-llm-observe', path: '../cosmos-llm-ruby-observe'
 gem 'cosmos-llm-predict', path: '../cosmos-llm-ruby-predict'
 gem 'cosmos-llm-signature', path: '../cosmos-llm-ruby-signature'

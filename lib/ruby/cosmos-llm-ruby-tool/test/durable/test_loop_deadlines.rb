@@ -67,8 +67,9 @@ module Cosmos
         end
 
         def assert_stopped(events, code)
-          assert(events.any? { |e| e['type'] == 'deadline_reached' })
           assert_equal({ 'type' => 'timed_out' }, events.reverse.find { |e| e['stop'] }['stop'])
+          # The deadline and the stop come before the verdict and the timeline.
+          assert_equal(%w[deadline_reached turn_finished run_verdict timeline], events.last(4).map { |e| e['type'] })
           failure = Tool.classify_run(events)
 
           assert_equal [code, :limit_reached, false], [failure.code, failure.category, failure.retryable]

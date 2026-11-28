@@ -31,9 +31,12 @@ module Cosmos
 
         # @param approver [#call, nil]
         # @param registry [Registry]
-        def initialize(approver, registry)
+        # @param log [#approval_requested, nil] told when the approver is
+        #   asked and what it answered (the run's event log)
+        def initialize(approver, registry, log: nil)
           @approver = approver
           @registry = registry
+          @log = log
           @grants = []
         end
 
@@ -49,10 +52,11 @@ module Cosmos
           return Decision.allow if !single_use && granted?(call, request)
           return Decision.deny(NO_APPROVER) unless @approver
 
+          @log&.approval_requested(request)
           decision = coerce(@approver.call(request))
-          return remember(decision) unless single_use
-
-          single_use_decision(call, decision)
+          decision = single_use ? single_use_decision(call, decision) : remember(decision)
+          @log&.approval_resolved(call.id, decision)
+          decision
         end
 
         private

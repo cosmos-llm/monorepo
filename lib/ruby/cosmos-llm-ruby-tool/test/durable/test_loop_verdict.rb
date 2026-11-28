@@ -41,7 +41,8 @@ module Cosmos
 
           assert_equal [:finished, 'max_tokens'], [result[:reason], result[:finish_reason]]
           assert_equal Completion.new(type: :truncated, finish_reason: 'max_tokens'), result[:verdict].completion
-          assert_equal({ 'type' => 'run_verdict', 'verdict' => result[:verdict].to_h }, events.last)
+          assert_equal({ 'type' => 'run_verdict', 'verdict' => result[:verdict].to_h }, events[-2])
+          assert_equal 'timeline', events.last['type']
         end
 
         def test_the_done_marker_is_requested_stripped_and_authenticated

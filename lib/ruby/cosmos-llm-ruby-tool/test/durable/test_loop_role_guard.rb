@@ -64,6 +64,9 @@ module Cosmos
           refute(seen.any? { |kind, chunk| kind == :delta && chunk.text.include?('## user') })
           assert_equal 1, warnings(events)
           assert_equal({ 'type' => 'output_rejected' }, events.reverse.find { |e| e['stop'] }['stop'])
+          # The warning and the stop come before the verdict and the timeline.
+          assert_equal %w[stream_warning turn_finished run_verdict timeline],
+                       events.map { |e| e['type'] }.grep(/stream_warning|turn_finished|run_verdict|timeline/)
           assert(seen.any? { |kind, _| kind == :stream_warning })
           failure = Tool.classify_run(events)
 

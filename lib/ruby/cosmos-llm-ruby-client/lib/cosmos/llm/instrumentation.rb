@@ -27,6 +27,7 @@ module Cosmos
     # | +fallback+      | {Chat}, per fallback (-1062)     | {FallbackEvent}    |
     # | +cancelled+     | {Chat}, per cancelled verb       | {CancelledEvent}   |
     # | +prompt_digest+ | (reserved for the context gem)   | {PromptDigestEvent}|
+    # | +timeline+      | +Tool::Loop+, as a run ends      | {TimelineEvent}    |
     #
     # **No content by default.** Payloads hold names, counts, sizes,
     # statuses, durations and error class names: never messages, tool
