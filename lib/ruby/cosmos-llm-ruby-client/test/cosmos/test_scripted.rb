@@ -237,7 +237,7 @@ class TestScriptedErrors < Minitest::Test
   end
 
   def test_a_category_no_error_stands_for_is_refused
-    assert_raises(ArgumentError) { S.error(:cancelled) }
+    assert_raises(ArgumentError) { S.error(:aborted) }
   end
 
   def test_context_length_is_an_invalid_request_with_an_overflow_message

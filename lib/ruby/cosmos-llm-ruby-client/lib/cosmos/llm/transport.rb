@@ -4,6 +4,7 @@ require 'faraday'
 require 'time'
 require 'timeout'
 require 'cosmos/llm/errors'
+require 'cosmos/llm/cancel_token'
 
 module Cosmos
   module Llm
@@ -22,7 +23,8 @@ module Cosmos
     # +Retry-After+ (up to +max_retry_after_ms+), and never replays a request
     # once response bytes of a successful stream have arrived. Sleeping, the
     # clock and randomness are injectable; {.sleeper}, {.clock} and {.random}
-    # are the process-wide defaults.
+    # are the process-wide defaults. The {CancelToken} the request runs under
+    # is checked before each attempt and ends a backoff early.
     module Transport # rubocop:disable Metrics/ModuleLength
       # Statuses worth sending again: rate limits and transient server errors
       # (529 is Anthropic's "overloaded").
@@ -57,6 +59,10 @@ module Cosmos
 
         # @return [#call] takes seconds (Float) and waits that long
         def sleeper = @sleeper || ->(seconds) { Kernel.sleep(seconds) }
+
+        # @return [#call, nil] the sleeper set with +sleeper=+, nil for the
+        #   default (which a {CancelToken} can interrupt)
+        def custom_sleeper = @sleeper
 
         # @return [#call] returns the current +Time+ (read for HTTP-date
         #   +Retry-After+ values)
@@ -407,7 +413,9 @@ module Cosmos
 
         private
 
+        # One attempt, after checking for a cancel ({CancelToken.current}).
         def attempt
+          CancelToken.check!
           [yield, nil]
         rescue *FARADAY_ERRORS => e
           [nil, e]
@@ -436,7 +444,9 @@ module Cosmos
 
         def fallback_takes?(category) = Transport.fallback_ready&.accepts?(category) || false
 
-        def pause(delay_ms) = (@sleeper || Transport.sleeper).call(delay_ms / 1000.0)
+        # Waits out a backoff; a cancel ({CancelToken.current}) ends the
+        # wait at once and raises {CancelledError}, so no attempt follows.
+        def pause(delay_ms) = CancelToken.pause(delay_ms / 1000.0, sleeper: @sleeper || Transport.custom_sleeper)
 
         def record(number, response, error, decision)
           what = error ? "#{error.class}: #{error.message}" : response.status.to_s

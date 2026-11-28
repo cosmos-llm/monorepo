@@ -132,6 +132,10 @@ module Cosmos
       end
       private_class_method :legacy_tool_call
 
+      # @return [Boolean] whether the reply was cut short by a cancel
+      #   ({ChatCancel}): +meta[:finish_reason]+ is +cancelled+
+      def cancelled? = meta[:finish_reason].to_s == 'cancelled'
+
       # @return [String] the text blocks joined; for a tool result, the text inside it
       def text
         content.map do |block|

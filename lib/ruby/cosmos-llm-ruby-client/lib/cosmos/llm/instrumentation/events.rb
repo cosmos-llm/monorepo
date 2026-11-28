@@ -169,6 +169,18 @@ module Cosmos
       FallbackEvent = payload(:from_provider, :from_model, :to_provider, :to_model, :attempt, :error, :category,
                               :dropped_parameter, :health_marked, symbols: %i[category])
 
+      # A {Chat} verb stopped by a cancel ({ChatCancel}). Sent after the
+      # history was settled, before {CancelledError} is raised.
+      #
+      # @!attribute [r] stage
+      #   @return [Symbol] +:request+ (before or during a request, a retry
+      #     backoff included), +:stream+ (while a reply streamed) or +:tools+
+      # @!attribute [r] kept_partial
+      #   @return [Boolean] whether streamed text was kept as a message
+      # @!attribute [r] closed_calls
+      #   @return [Integer] tool calls given a cancelled result
+      CancelledEvent = payload(:stage, :kept_partial, :closed_calls, symbols: %i[stage])
+
       # A prompt digest and how it drifted from the previous one, the Rust
       # +Record::PromptDigest { digest, drift }+ (+cosmos-llm-agent-core+).
       # Reserved for the context gem (+lib/TODO/-1101+ item 5); the client
@@ -184,6 +196,7 @@ module Cosmos
         'tool_call' => ToolCallEvent,
         'chat' => ChatEvent,
         'fallback' => FallbackEvent,
+        'cancelled' => CancelledEvent,
         'prompt_digest' => PromptDigestEvent
       }.freeze
 

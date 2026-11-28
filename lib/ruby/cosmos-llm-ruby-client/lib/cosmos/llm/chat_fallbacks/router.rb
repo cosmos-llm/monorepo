@@ -36,6 +36,8 @@ module Cosmos
       # @return [Boolean] whether +error+ moves on to the next model; a
       #   cancellation never does
       def falls_back?(error)
+        return false if error.is_a?(CancelledError)
+
         category = Failure.classify_error(error).category
         return false if category == :cancelled
 

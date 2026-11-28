@@ -130,6 +130,7 @@ module Cosmos
         def next_step(request)
           failing = nil
           (1..).each do |attempt|
+            CancelToken.check!
             step = script.take(request, failing: failing)
             return step unless step.is_a?(Llm::Scripted::Fail) && !step.mid_stream?
 
@@ -172,10 +173,17 @@ module Cosmos
           end
         end
 
+        # Waits the script's interval before a streamed chunk, then checks
+        # for a cancel.
+        def pace
+          sleep(script.interval) if script.interval
+          CancelToken.check!
+        end
+
         def accumulate(chunks, request)
           acc = StreamAccumulator.new
           chunks.each do |chunk|
-            sleep(script.interval) if block_given? && script.interval
+            pace if block_given?
             acc.push(chunk)
             yield chunk if block_given? && !chunk.empty?
           end

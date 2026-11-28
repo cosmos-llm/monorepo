@@ -9,6 +9,7 @@ require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
 require 'cosmos/llm/chat_fallbacks'
+require 'cosmos/llm/chat_cancel'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -40,7 +41,8 @@ module Cosmos
     # documents) and error flag. A call can wait for an approval, an answer
     # or a task ({ChatInput}); the waiting state is part of the transcript.
     # {#with_fallbacks} names models to try when a request fails at the
-    # model or its provider ({ChatFallbacks}).
+    # model or its provider ({ChatFallbacks}). {#cancel} stops a running
+    # verb from another thread and leaves a valid history ({ChatCancel}).
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -59,6 +61,7 @@ module Cosmos
       include ChatInput
       include ChatLoop
       include ChatFallbacks
+      include ChatCancel
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -85,6 +88,7 @@ module Cosmos
         @state = initial_state(state || ChatState.new(provider: provider), model)
         @handlers = {}
         @before_request = nil
+        @cancel_lock = Mutex.new
       end
 
       # Restores a chat saved with {#to_h}.
@@ -212,12 +216,31 @@ module Cosmos
 
       # Sends one request to +route+ ({ChatFallbacks::Route}) with
       # +chat_settings+, and records the reply and its usage.
+      #
+      # The run's {CancelToken} is checked before, at each stream chunk and
+      # once the reply is in: a reply that arrives after a cancel is not
+      # kept (its usage is), and a cancelled stream leaves the text the
+      # caller saw ({ChatCancel}).
       def request_on(route, chat_settings, &block)
-        params = build_request(route.model, route.client, chat_settings).to_params.merge(chat_settings.reply_options)
-        reply = route.client.reply(params, before_send: @before_request, &block)
-        spent = reply.meta[:usage]
-        @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)
+        CancelToken.check!
+        seen = block && StreamAccumulator.new
+        reply = send_request(route, chat_settings, &guarded_stream(block, seen))
+        spend(reply.meta[:usage])
+        CancelToken.check!
+        @state = @state.with(messages: [*messages, reply])
         reply
+      rescue CancelledError
+        keep_partial(seen, route, spent: !reply.nil?)
+        raise
+      end
+
+      def send_request(route, chat_settings, &)
+        params = build_request(route.model, route.client, chat_settings).to_params.merge(chat_settings.reply_options)
+        route.client.reply(params, before_send: @before_request, &)
+      end
+
+      def spend(spent)
+        @state = @state.with(usage: usage + spent) if spent
       end
 
       def build_request(model, client, chat_settings)
@@ -252,11 +275,14 @@ module Cosmos
       #   says it failed), +[:halt, content, failure]+ when the tool
       #   returned a {ToolHalt}, +[:task, ToolTask]+ or
       #   +[:input, Array<HumanInputRequest>]+
+      # @raise [CancelledError] when the tool stopped for a cancel
       def self.call(handler, call)
         input = call.input || {}
         settle(handler.respond_to?(:call_outcome) ? handler.call_outcome(input, call) : handler.call(input))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end
@@ -276,6 +302,8 @@ module Cosmos
         settle(handler.resume_outcome(task, call.input || {}, call))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end

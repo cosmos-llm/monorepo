@@ -1,5 +1,25 @@
 ## [Unreleased]
 
+- Added cancellation (1063). `Chat#cancel(reason = nil)` is thread-safe and stops the verb running
+  on the chat (`complete`, `ask`, `generate`, `run_tools`, `step`), which raises the new
+  `Cosmos::Llm::CancelledError` (a `LocalError`, category `:cancelled`, never retried and never a
+  fallback). Each verb runs under a `CancelToken`, checked before each request and each HTTP attempt,
+  at every stream event (aborting the read), during a retry backoff (which it cuts short) and before
+  each tool. The history stays valid: a cancelled stream leaves an assistant message with the text the
+  caller saw (`Message#cancelled?`, `finish_reason: "cancelled"`; half-streamed tool calls and
+  thinking dropped); a reply that arrives after the cancel is dropped but its usage counted; tool calls
+  that did not finish get an `is_error` result (`ChatCancel::CANCELLED_NOT_RUN` /
+  `CANCELLED_RUNNING`) marked `turn_end: "cancelled"`. A `cancelled` event
+  (`Instrumentation::CancelledEvent`: stage, kept partial, closed calls) is sent.
+  `Chat#with_cancel_token(token)` runs every verb under a child of a caller's token; `Chat#running?`.
+  `CancelToken` (`cancel`, `cancelled?`, `check!`, `wait`, `child`, and the fiber-local
+  `CancelToken.current` / `.with_current` / `.check!` / `.pause`) works without a `Chat` too.
+- **Behaviour changes.** `ChatLoop::PHASES` gains `:cancelled` (after a cancel during tools; `complete?`
+  is true, `status` is `:idle`). `ToolRun` lets `CancelledError` through instead of turning it into an
+  error result. The scripted provider checks the current token before each step and each streamed
+  chunk, and `Scripted.error(:cancelled)` now gives a `CancelledError` instead of raising
+  `ArgumentError`. `HttpClient#status_for` is a table lookup (same results).
+
 - Added model fallbacks to `Chat` (1062). `chat.with_fallbacks('gpt-4o-mini', { model: 'claude-haiku-4-5',
   provider: :anthropic }, on:, drop_unsupported:, health:)` sends the same request (history, instructions,
   tools lowered for the fallback's protocol, settings) to the next model when one fails with a category that

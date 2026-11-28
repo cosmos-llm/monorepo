@@ -173,6 +173,8 @@ module Cosmos
         streamed = false
         tracked = block && proc { |chunk| (streamed = true) && block.call(chunk) }
         router.ready { request_on(router.route, router.settings, &tracked) }
+      rescue CancelledError
+        raise
       rescue StandardError => e
         raise if streamed
 

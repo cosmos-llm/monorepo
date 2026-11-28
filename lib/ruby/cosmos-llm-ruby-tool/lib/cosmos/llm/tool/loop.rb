@@ -47,6 +47,7 @@ module Cosmos
       #   +:loop_detected+  the loop guard, in +:halt+ mode, saw the model
       #                repeating failing calls without progress
       #   +:aborted+   the approver answered a call with +Decision.abort+
+      #   +:interrupted+  the +cancel:+ token was cancelled
       #
       # These are the Rust +StopReason+ names (+cosmos-llm-rust-tool+). A
       # halt is +:finished+, as in Rust a +Session::finish+ is: the run ended
@@ -159,6 +160,11 @@ module Cosmos
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
+        # @param cancel [Cosmos::Llm::CancelToken, nil] cancelling it (from
+        #   any thread) ends the run with +:interrupted+ and a valid
+        #   history: the text a cancelled stream showed is kept, calls that
+        #   did not run answer {INTERRUPTED}, and a tool can stop early with
+        #   +Cosmos::Llm::CancelToken.check!+ (Rust +090-loop-interrupts+)
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -169,7 +175,7 @@ module Cosmos
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
         #   loop_detections:, chat:, halted: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
-        #   +:loop_detected+ or +:aborted+), the summed +Cosmos::Llm::Usage+ of every turn,
+        #   +:loop_detected+, +:aborted+ or +:interrupted+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
@@ -190,11 +196,11 @@ module Cosmos
         #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, approver: nil, &dispatch)
+                     stream: false, approver: nil, cancel: nil, &dispatch)
           deprecated_options(schema: schema, format: format)
           start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
                 budget: budget, on_event: on_event, loop_guard: loop_guard, events: events, stream: stream,
-                approver: approver, &dispatch).complete
+                approver: approver, cancel: cancel, &dispatch).complete
         end
 
         # Starts a run without running it, for a caller that drives it one
@@ -209,9 +215,10 @@ module Cosmos
         #   run.step until run.done?
         #   run.result[:reason]
         def self.start(client:, tools:, user:, system: nil, max_steps: 10, session: nil, budget: nil,
-                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, &dispatch)
+                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, cancel: nil,
+                       &dispatch)
           options = { session: session, budget: budget, on_event: on_event, loop_guard: loop_guard, events: events,
-                      stream: stream, approver: approver }
+                      stream: stream, approver: approver, cancel: cancel }
           Run.new(client: client, tools: tools, user: user, system: system, max_steps: max_steps, options: options,
                   &dispatch)
         end
@@ -228,9 +235,12 @@ module Cosmos
             emit('type' => 'turn_started', 'turn' => turn)
           end
 
-          # Runs the model call; an error is logged, then raised again.
+          # Runs the model call; an error is logged, then raised again. A
+          # cancel is not an error: the turn finishes as interrupted.
           def model_call
             yield
+          rescue Cosmos::Llm::CancelledError
+            raise
           rescue StandardError => e
             emit('type' => 'error', 'message' => e.message, 'retryable' => Cosmos::Llm::Failure.retryable?(e))
             raise
@@ -287,6 +297,10 @@ module Cosmos
 
         # Why a run cannot wait for a person or a task.
         CANNOT_WAIT = 'this run cannot wait for it (use a Cosmos::Llm::Chat)'
+
+        # What a call answers when the run was interrupted before it ran,
+        # or while it ran (the Rust text).
+        INTERRUPTED = 'Interrupted by user'
       end
     end
   end

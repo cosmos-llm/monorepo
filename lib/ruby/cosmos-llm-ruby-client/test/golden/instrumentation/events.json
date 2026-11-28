@@ -88,6 +88,13 @@
   },
   {
     "v": 1,
+    "name": "cancelled",
+    "timestamp_ms": 1764000000007,
+    "context": { "chat_id": "chat-1", "turn": 2 },
+    "payload": { "stage": "tools", "kept_partial": false, "closed_calls": 2 }
+  },
+  {
+    "v": 1,
     "name": "prompt_digest",
     "timestamp_ms": 1764000000005,
     "payload": {
