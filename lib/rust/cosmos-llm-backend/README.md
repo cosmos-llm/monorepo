@@ -261,10 +261,43 @@ watchdog (`AcpSettings::silence_limit_ms`, 10 minutes, reset by every line,
 not counting time the approver takes, 0 to disable) and request timeouts
 fail the run as retryable, and an agent error is retryable when the
 provider-error pattern table calls it transient. The client offers no file
-system or terminal methods, and passes no MCP servers yet.
+system or terminal methods; MCP servers from the turn's bundle go on
+`session/new` and `session/load` (see below).
 
 `tests/acp_fake.rs` runs the client against a scripted fake agent: the test
 binary itself, started with `FAKE_ACP_SCENARIO` set.
+
+## Giving the agent tools over MCP
+
+`Turn::tools` takes a `mcp::ToolBundle`. `plan` lowers it with
+`mcp::lower`, one case per `mcp_injection`:
+
+| Injection | What the backend gets |
+|---|---|
+| `claude_mcp_json` | `.mcp.json` in the working directory, merged into an existing one and put back after the run |
+| `acp_merge` | `mcpServers` on `session/new` / `session/load` |
+| `opencode_env_content` | `OPENCODE_CONFIG_CONTENT` |
+| `codex_config_args` | `-c mcp_servers.<name>.…` through the `{mcp_arg}` rule (stdio only) |
+
+A bundle for a backend with no injection is refused.
+
+With the `mcp` feature, our own tools are served to the agent, and every
+call it makes goes through our approver:
+
+```rust
+let server = ToolServer::new(registry, approver).backend("claude").events(tx.clone());
+let handle = server.listen().await?;            // loopback port + per-run token
+let relay = "/usr/local/bin/cosmos-llm-mcp-relay";
+let turn = Turn::new("tidy the docs", cwd).tools(handle.bundle(relay, Vec::<String>::new()));
+let redactor = Redactor::builtin().with_secret("mcp_token", handle.token());
+let outcome = run(spec, &detected, &turn, RunOptions::default(), tx).await?;
+```
+
+The agent starts the relay like any stdio MCP server; it connects back to
+the host, presents the token, and relays. The token is in the agent's
+config, so register it with the redactor before exporting anything.
+`tests/mcp_fake.rs` runs this against a fake ACP agent and a fake
+`claude -p`.
 
 ## Features
 
@@ -272,6 +305,7 @@ binary itself, started with `FAKE_ACP_SCENARIO` set.
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo`, `Registry::load_trongo` |
 | `acp` | no | the ACP client (`acp` module), `RunOptions::approver` and `RunOptions::acp`, `RunOutcome::approvals` |
+| `mcp` | no | `mcp::ToolServer`, the relay (`mcp::relay_stdio`, `relay_from_env`) and the `cosmos-llm-mcp-relay` binary |
 
 ## License
 

@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::launch::Invocation;
+use crate::mcp::{write_files, InjectError, WrittenFiles};
 use crate::spec::PromptMethod;
 use crate::steer::Steering;
 
@@ -27,6 +28,9 @@ pub enum SpawnError {
         /// The error.
         source: std::io::Error,
     },
+    /// An MCP config file ([`Invocation::files`]) could not be written.
+    #[error(transparent)]
+    Injected(#[from] InjectError),
     /// The executable could not be started.
     #[error("could not start {program}: {source}")]
     Spawn {
@@ -57,7 +61,8 @@ impl ExitInfo {
 /// A running backend. The prompt has been (or is being) delivered; read its
 /// stdout until EOF, then [`wait`](Self::wait).
 ///
-/// Dropping it kills the process and removes any prompt file.
+/// Dropping it kills the process, removes any prompt file, and puts back
+/// the files written for it ([`Invocation::files`]).
 #[derive(Debug)]
 pub struct BackendProcess {
     child: Child,
@@ -68,6 +73,8 @@ pub struct BackendProcess {
     /// Lines for a stdin kept open for steering.
     stdin_lines: Option<mpsc::UnboundedSender<String>>,
     prompt_file: Option<PathBuf>,
+    /// Put back after the child is gone (fields drop in order).
+    _written: WrittenFiles,
 }
 
 /// Starts an invocation: writes the prompt file if there is one, spawns the
@@ -92,6 +99,15 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
                 source,
             })?;
     }
+    let written = match write_files(&inv.cwd, &inv.files) {
+        Ok(w) => w,
+        Err(e) => {
+            if let Some(file) = &inv.prompt_file {
+                let _ = std::fs::remove_file(&file.path);
+            }
+            return Err(e.into());
+        }
+    };
     let protocol = inv.prompt_method == PromptMethod::Protocol;
     let mut cmd = Command::new(&inv.program);
     cmd.args(&inv.args)
@@ -174,6 +190,7 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
         stdin_pipe,
         stdin_lines,
         prompt_file: inv.prompt_file.as_ref().map(|f| f.path.clone()),
+        _written: written,
     })
 }
 

@@ -24,6 +24,9 @@
 //!   [`ResumeGuard`] says it matches the conversation, and reseeds a new
 //!   one with the transcript when it does not or the backend rejects it
 //!   ([`resume`]).
+//! - [`Turn::tools`] hands the backend MCP servers, lowered per backend
+//!   ([`mcp`]); with the `mcp` feature, [`mcp::ToolServer`] serves our own
+//!   tools to it, each call approved by our approver.
 //! - A [`SteerHandle`] pushes more user messages into a running turn on a
 //!   backend that keeps an input channel open ([`steer`]).
 //!
@@ -57,6 +60,7 @@ pub mod detect;
 mod exec;
 pub mod framer;
 pub mod launch;
+pub mod mcp;
 pub mod normalize;
 pub mod process;
 pub mod registry;

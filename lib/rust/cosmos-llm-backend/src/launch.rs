@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::detect::Detected;
+use crate::mcp::{lower, InjectedFile, McpError, McpLowering, ToolBundle};
 use crate::spec::{ApprovalRouting, BackendSpec, Condition, PromptMethod, StdinFormat};
 use crate::steer::Steering;
 
@@ -46,7 +47,7 @@ pub enum Posture {
 ///     .posture(Posture::Unattended);
 /// assert!(t.uses_tools);
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Turn {
     /// The prompt.
@@ -81,6 +82,11 @@ pub struct Turn {
     /// [`RunOptions::steer`](crate::RunOptions::steer) is given.
     #[serde(default, skip_serializing_if = "is_false")]
     pub steer: bool,
+    /// MCP servers to hand the backend for this turn (`-1132`), lowered by
+    /// its spec's [`McpInjection`](crate::McpInjection). A bundle for a
+    /// backend with none is refused.
+    #[serde(default, skip_serializing_if = "ToolBundle::is_empty")]
+    pub tools: ToolBundle,
 }
 
 fn yes() -> bool {
@@ -101,7 +107,15 @@ impl Turn {
             uses_tools: true,
             posture: Posture::Supervised,
             steer: false,
+            tools: ToolBundle::default(),
         }
+    }
+
+    /// Sets the MCP servers to hand the backend.
+    #[must_use]
+    pub fn tools(mut self, bundle: ToolBundle) -> Self {
+        self.tools = bundle;
+        self
     }
 
     /// Keeps an input channel open for steering.
@@ -196,6 +210,11 @@ pub struct Invocation {
     /// [`Steering::StdinJsonl`] stdin stays open after the prompt line.
     #[serde(default, skip_serializing_if = "Steering::is_none")]
     pub steering: Steering,
+    /// Files to write into the working directory before spawning and put
+    /// back afterwards: the MCP lowering's (`.mcp.json`). See
+    /// [`write_files`](crate::mcp::write_files).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<InjectedFile>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -226,6 +245,10 @@ pub struct ProtocolTurn {
     /// and a new one is made: the prompt with the full transcript (`-1130`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_prompt: Option<String>,
+    /// The ACP `mcpServers` for `session/new` and `session/load`, already
+    /// in wire form (from [`McpLowering::protocol_fields`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<serde_json::Value>,
 }
 
 /// A prompt file to write before spawning, and remove afterwards.
@@ -267,6 +290,14 @@ pub enum LaunchError {
     /// [`PromptMethod::File`] was chosen but no directory was given for it.
     #[error("backend {0:?} needs a prompt file directory")]
     NoPromptDir(String),
+    /// The turn's [`ToolBundle`] cannot be handed to this backend.
+    #[error("backend {id:?}: {error}")]
+    Mcp {
+        /// The backend.
+        id: String,
+        /// Why.
+        error: McpError,
+    },
 }
 
 /// Extra settings for [`plan`].
@@ -347,6 +378,10 @@ pub fn plan(
         _ => return Err(LaunchError::Unavailable(spec.id.clone())),
     };
     check_posture(spec, turn)?;
+    let mcp = lower(&turn.tools, spec.mcp_injection).map_err(|error| LaunchError::Mcp {
+        id: spec.id.clone(),
+        error,
+    })?;
     let protocol_images = spec
         .prompt_delivery
         .methods
@@ -370,7 +405,13 @@ pub fn plan(
     for method in methods {
         let inv = match method {
             PromptMethod::Protocol => {
-                let mut inv = build(spec, detected, turn, &program, *method, None, None, None);
+                let mut inv = build(
+                    spec, detected, turn, &mcp.args, &program, *method, None, None, None,
+                );
+                let servers = match mcp.protocol_fields.get("mcpServers") {
+                    Some(serde_json::Value::Array(list)) => list.clone(),
+                    _ => Vec::new(),
+                };
                 inv.protocol = Some(ProtocolTurn {
                     prompt: turn.prompt.clone(),
                     model: model_of(turn).map(str::to_owned),
@@ -378,6 +419,7 @@ pub fn plan(
                     resume_session_id: turn.resume_session_id.clone(),
                     posture: turn.posture,
                     fallback_prompt: None,
+                    mcp_servers: servers,
                 });
                 inv
             }
@@ -391,6 +433,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
+                    &mcp.args,
                     &program,
                     *method,
                     None,
@@ -406,6 +449,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
+                    &mcp.args,
                     &program,
                     *method,
                     Some(&turn.prompt),
@@ -430,6 +474,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
+                    &mcp.args,
                     &program,
                     *method,
                     None,
@@ -440,6 +485,7 @@ pub fn plan(
         };
         let mut inv = inv;
         inv.steering = steering;
+        apply_mcp(&mut inv, &mcp);
         return Ok(inv);
     }
     Err(LaunchError::PromptTooLarge {
@@ -448,11 +494,21 @@ pub fn plan(
     })
 }
 
+/// Folds the lowering's environment and files into `inv`. Its arguments
+/// went through `{mcp_arg}` in [`build`], and its protocol fields onto the
+/// [`ProtocolTurn`].
+fn apply_mcp(inv: &mut Invocation, mcp: &McpLowering) {
+    inv.env
+        .extend(mcp.env.iter().map(|(k, v)| (k.clone(), v.clone())));
+    inv.files.extend(mcp.files.iter().cloned());
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build(
     spec: &BackendSpec,
     detected: &Detected,
     turn: &Turn,
+    mcp_args: &[String],
     program: &Path,
     method: PromptMethod,
     prompt_arg: Option<&str>,
@@ -508,12 +564,14 @@ fn build(
             Some(&dirs)
         } else if names.iter().any(|n| n == "image") {
             Some(&images)
+        } else if names.iter().any(|n| n == "mcp_arg") {
+            Some(mcp_args)
         } else {
             None
         };
         if names
             .iter()
-            .filter(|n| *n != "dir" && *n != "image")
+            .filter(|n| !crate::spec::REPEATING.contains(&n.as_str()))
             .any(|n| scalar(n).is_none())
         {
             continue;
@@ -523,7 +581,7 @@ fn build(
                 for v in values {
                     for a in &rule.args {
                         args.push(substitute(a, |n| {
-                            if n == "dir" || n == "image" {
+                            if crate::spec::REPEATING.contains(&n) {
                                 Some(v.as_str())
                             } else {
                                 scalar(n)
@@ -548,6 +606,7 @@ fn build(
         protocol: None,
         resuming,
         steering: Steering::None,
+        files: Vec::new(),
     }
 }
 
@@ -890,6 +949,83 @@ mod tests {
         assert_eq!(windows_quoted_len("a\"b"), 6);
         // trailing backslash before the closing quote is doubled: "a b\\"
         assert_eq!(windows_quoted_len("a b\\"), 7);
+    }
+
+    #[test]
+    fn a_bundle_is_lowered_per_backend_or_refused() {
+        use crate::mcp::{McpServerSpec, ToolBundle};
+        let reg = Registry::builtin();
+        let bundle =
+            ToolBundle::new().server(McpServerSpec::stdio("crm", "/bin/crm").env("K", "v"));
+        let turn = Turn::new("x", "/w")
+            .posture(Posture::Unattended)
+            .resume("thr_1")
+            .tools(bundle.clone());
+
+        let codex = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        let n = codex.args.len();
+        // The overrides come before the session id.
+        assert_eq!(codex.args[n - 1], "thr_1");
+        assert_eq!(
+            codex.args[n - 7..n - 1],
+            [
+                "-c",
+                "mcp_servers.crm.command=\"/bin/crm\"",
+                "-c",
+                "mcp_servers.crm.args=[]",
+                "-c",
+                "mcp_servers.crm.env={\"K\" = \"v\"}",
+            ]
+        );
+
+        let claude = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(claude.files.len(), 1);
+        assert_eq!(claude.files[0].path, PathBuf::from(".mcp.json"));
+
+        let opencode = plan(
+            reg.get("opencode").unwrap(),
+            &detected("opencode"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(opencode.env.contains_key("OPENCODE_CONFIG_CONTENT"));
+
+        let mut acp = acp_spec();
+        acp.mcp_injection = crate::McpInjection::AcpMerge;
+        let inv = plan(&acp, &detected("acp"), &turn, &PlanOptions::default()).unwrap();
+        assert_eq!(inv.protocol.unwrap().mcp_servers[0]["name"], "crm");
+
+        let err = plan(
+            reg.get("gemini").unwrap(),
+            &detected("gemini"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            LaunchError::Mcp {
+                id: "gemini".into(),
+                error: McpError::Unsupported
+            }
+        );
+        // A codex spec without the `{mcp_arg}` rule is caught early.
+        let mut bad = reg.get("codex").unwrap().clone();
+        bad.args.retain(|r| !uses(r, "mcp_arg"));
+        assert!(bad.validate().is_err());
     }
 
     #[test]

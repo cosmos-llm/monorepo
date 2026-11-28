@@ -22,6 +22,7 @@
 //! | `{cwd}` | the working directory |
 //! | `{dir}` | each extra directory; the rule repeats once per directory |
 //! | `{image}` | each image path; the rule repeats once per image |
+//! | `{mcp_arg}` | each argument the MCP lowering produced ([`McpInjection::CodexConfigArgs`]); the rule repeats once per argument |
 //!
 //! Substitution is a single pass, so a prompt that contains `{model}` is
 //! passed through untouched.
@@ -45,7 +46,11 @@ pub const PLACEHOLDERS: &[&str] = &[
     "cwd",
     "dir",
     "image",
+    "mcp_arg",
 ];
+
+/// The placeholders that repeat the rule once per value.
+pub const REPEATING: &[&str] = &["dir", "image", "mcp_arg"];
 
 /// A file of backend specs: the top-level shape of `data/backends.json` and
 /// of user config.
@@ -194,8 +199,16 @@ impl BackendSpec {
                     errors.push(format!("args[{i}]: unknown placeholder {{{name}}}"));
                 }
             }
-            if names.iter().any(|n| n == "dir") && names.iter().any(|n| n == "image") {
-                errors.push(format!("args[{i}]: {{dir}} and {{image}} in one rule"));
+            let repeating: Vec<&str> = REPEATING
+                .iter()
+                .copied()
+                .filter(|r| names.iter().any(|n| n == r))
+                .collect();
+            if repeating.len() > 1 {
+                errors.push(format!(
+                    "args[{i}]: more than one repeating placeholder ({})",
+                    repeating.join(", ")
+                ));
             }
             for c in &rule.when {
                 if let Condition::Capability { name } | Condition::NotCapability { name } = c {
@@ -209,6 +222,11 @@ impl BackendSpec {
                 }
             }
             used.extend(names);
+        }
+        if self.mcp_injection == McpInjection::CodexConfigArgs
+            && !used.iter().any(|u| u == "mcp_arg")
+        {
+            errors.push("mcp_injection codex_config_args but no rule uses {mcp_arg}".to_owned());
         }
         if self.prompt_delivery.methods.is_empty() {
             errors.push("prompt_delivery.methods is empty".to_owned());
@@ -566,6 +584,9 @@ pub enum McpInjection {
     AcpMerge,
     /// Serialize into `OPENCODE_CONFIG_CONTENT`.
     OpencodeEnvContent,
+    /// `-c mcp_servers.<name>.<key>=<value>` config overrides (Codex),
+    /// through a rule that uses `{mcp_arg}`. Stdio servers only.
+    CodexConfigArgs,
 }
 
 impl McpInjection {

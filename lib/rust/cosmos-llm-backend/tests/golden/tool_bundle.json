@@ -1,0 +1,33 @@
+{
+  "mcp_servers": [
+    {
+      "name": "cosmos",
+      "transport": {
+        "type": "stdio",
+        "command": "/usr/local/bin/cosmos-llm-mcp-relay",
+        "env": {
+          "COSMOS_MCP_ADDR": "127.0.0.1:41000",
+          "COSMOS_MCP_TOKEN": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "host": true
+    },
+    {
+      "name": "docs",
+      "transport": {
+        "type": "http",
+        "url": "https://docs.example/mcp",
+        "headers": {"Authorization": "Bearer x"}
+      }
+    }
+  ],
+  "local_tools": [
+    {
+      "name": "read",
+      "description": "Read a file",
+      "parameters": [],
+      "hints": {"read_only": true, "destructive": false},
+      "idempotent": true
+    }
+  ]
+}

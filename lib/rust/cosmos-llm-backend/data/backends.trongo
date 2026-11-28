@@ -125,6 +125,9 @@
           ]
         }
         {
+          :args ["{mcp_arg}"]
+        }
+        {
           :args ["{resume_id}"]
           :when [
             {:type "resuming"}
@@ -144,6 +147,7 @@
       ]
       :help_args ["exec" "--help"]
       :id "codex"
+      :mcp_injection "codex_config_args"
       :models {
         :args ["debug" "models"]
         :fallback [

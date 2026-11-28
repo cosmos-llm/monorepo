@@ -123,6 +123,16 @@ fn steering() {
 }
 
 #[test]
+fn tool_bundle_and_its_lowering() {
+    use cosmos_llm_backend::mcp::{lower, McpLowering, ToolBundle};
+    use cosmos_llm_backend::McpInjection;
+    let b: ToolBundle = check("tests/golden/tool_bundle");
+    assert!(b.mcp_servers[0].host);
+    let l: McpLowering = check("tests/golden/mcp_lowering_claude");
+    assert_eq!(lower(&b, McpInjection::ClaudeMcpJson).unwrap(), l);
+}
+
+#[test]
 fn builtin_tool_names() {
     let map: ToolNameMap = check("data/tool_names");
     assert_eq!(map, ToolNameMap::builtin());

@@ -1,0 +1,30 @@
+{
+  :local_tools [
+    {
+      :description "Read a file"
+      :hints {:destructive false :read_only true}
+      :idempotent true
+      :name "read"
+      :parameters []
+    }
+  ]
+  :mcp_servers [
+    {
+      :host true
+      :name "cosmos"
+      :transport {
+        :command "/usr/local/bin/cosmos-llm-mcp-relay"
+        :env {:COSMOS_MCP_ADDR "127.0.0.1:41000" :COSMOS_MCP_TOKEN "0000000000000000000000000000000000000000000000000000000000000000"}
+        :type "stdio"
+      }
+    }
+    {
+      :name "docs"
+      :transport {
+        :headers {:Authorization "Bearer x"}
+        :type "http"
+        :url "https://docs.example/mcp"
+      }
+    }
+  ]
+}
