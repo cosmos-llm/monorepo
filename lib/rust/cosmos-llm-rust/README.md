@@ -190,6 +190,22 @@ window, output cap, capability flags and prices. `Client::known_model_info` is
 the same lookup without the network. Register local or proxied models with
 `Client::with_model_info`. The built-in table (`models.trongo`) is a starting
 point and drifts; unknown models come back with `None` limits.
+`modalities` says what a model takes and makes, and `media` holds a media
+model's `MediaCapability`.
+
+## Media generation
+
+The `media` module holds the IRs for image and video generation, and the
+`media` feature adds the runtime. `MediaRequest::snap` clamps a request to
+what a model accepts (a 7-second request against `[5, 10]` becomes 5) and
+reports each change. `MediaClient` over a `JobBackend` submits once, polls
+until done (following `Retry-After`, up to a ceiling whose timeout error
+names the setting to raise), and downloads, sending credentials only to the
+provider's own origin. Failures are `MediaError`s with a `next_step`
+(`revise_request`, `switch_model`, `open_settings`, `add_credit`,
+`confirm_paid_resubmission`, `retry_later`, `contact_support`), absent when
+nothing proves one. `FakeJobBackend` is a scripted backend for tests;
+`OpenRouterVideoBackend` (feature `media-openrouter`) is a real one.
 
 ## Model health
 

@@ -1,0 +1,9 @@
+{
+  :allowed_passthrough_parameters ["seed" "watermark"]
+  :defaults {:watermark false}
+  :kind "video"
+  :supported_aspect_ratios ["16:9" "9:16"]
+  :supported_durations [5 10]
+  :supported_frame_images ["first_frame"]
+  :supported_resolutions ["480p" "720p" "1080p"]
+}

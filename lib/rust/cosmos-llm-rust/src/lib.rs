@@ -135,6 +135,7 @@ pub mod error;
 pub mod failure;
 pub mod health;
 pub mod integrity;
+pub mod media;
 pub mod model;
 pub mod opencode;
 pub mod providers;
@@ -150,7 +151,7 @@ pub use cache::apply_default_cache_breakpoints;
 pub use client::Client;
 pub use config::Config;
 pub use content::{CacheHint, ContentBlock, ImageSource, Role};
-pub use egress::{EgressDenial, EgressMode, EgressPolicy, EgressRoute};
+pub use egress::{url_origin, EgressDenial, EgressMode, EgressPolicy, EgressRoute};
 pub use error::{CosmosError, SYSTEM};
 pub use failure::{classify_error, classify_text, ErrorClass, FailureCategory};
 pub use health::{HealthMark, HealthSource, ModelHealth};
@@ -158,7 +159,7 @@ pub use integrity::{
     filter_stream, Marker, MarkerProtocol, RoleSpoofGuard, StreamFilter, StreamWarning,
     StreamWarningKind,
 };
-pub use model::{ModelInfo, Pricing};
+pub use model::{Modalities, ModelInfo, Pricing};
 pub use providers::{resolve_with_base_url, CompletionStream};
 pub use reasoning::{Reasoning, ReasoningEffort, ThinkingDelta};
 pub use routing::{DataCollection, MaxPrice, OpenRouterRouting, ProviderSort, SortPartition};

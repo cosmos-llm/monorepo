@@ -12,6 +12,7 @@ Async client for OpenAI and Anthropic.
 - Model discovery
 - `tokio` runtime, `rustls` TLS, no OpenSSL dependency
 - `EgressPolicy` (enabled, disabled, or an allowlist of base URLs and models), checked before every request
+- Media generation: `MediaCapability` on `ModelInfo`, a pure `MediaRequest::snap` that reports every adjustment, `MediaError` with an optional `next_step`, and prompt templates with slots and attribution. The `media` feature adds `MediaClient` over a `JobBackend` trait (submit once, poll with `Retry-After` up to a ceiling, download with credentials only on the provider's origin) and a network-free `FakeJobBackend`; `media-openrouter` adds a real OpenRouter video backend
 
 ```rust
 use cosmos_llm::Client;

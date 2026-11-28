@@ -26,6 +26,13 @@
 //! [`EgressRoute::Fetch`] for a fetched page, checked against the page's
 //! origin. The client itself never sends those routes.
 //!
+//! Media generation jobs (the [`media`](crate::media) module) use two more:
+//! [`EgressRoute::Media`] for submitting, polling and cancelling a job,
+//! checked against the media provider's API root and the model, and
+//! [`EgressRoute::MediaDownload`] for fetching a finished asset, checked
+//! against the asset URL's origin like [`EgressRoute::Fetch`]. Use
+//! [`url_origin`] to compute an origin.
+//!
 //! # Examples
 //!
 //! ```
@@ -79,6 +86,14 @@ pub enum EgressRoute {
     /// A page fetched by a tool. The base URL checked is the page's origin
     /// (`scheme://host[:port]`), so allowlist an origin to allow its pages.
     Fetch,
+    /// Submitting, polling or cancelling a media generation job. The base
+    /// URL checked is the media provider's API root, and the model is the
+    /// one requested.
+    Media,
+    /// Downloading a finished media asset. The base URL checked is the asset
+    /// URL's origin, as for [`EgressRoute::Fetch`]: assets are often served
+    /// from a CDN, not the provider's API root.
+    MediaDownload,
 }
 
 impl fmt::Display for EgressRoute {
@@ -89,6 +104,8 @@ impl fmt::Display for EgressRoute {
             Self::Models => "models",
             Self::Search => "search",
             Self::Fetch => "fetch",
+            Self::Media => "media",
+            Self::MediaDownload => "media_download",
         })
     }
 }
@@ -286,6 +303,30 @@ pub fn normalize_base_url(url: &str) -> String {
     out
 }
 
+/// The origin of `url`, `scheme://host[:port]`, lowercased, with a default
+/// port left out. `None` when `url` does not parse or has no host.
+///
+/// This is the base URL to check for [`EgressRoute::Fetch`] and
+/// [`EgressRoute::MediaDownload`].
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm::egress::url_origin;
+///
+/// assert_eq!(
+///     url_origin("HTTPS://Cdn.Example.com:443/v/1.mp4?sig=x").as_deref(),
+///     Some("https://cdn.example.com"),
+/// );
+/// assert_eq!(url_origin("http://127.0.0.1:8080/a").as_deref(), Some("http://127.0.0.1:8080"));
+/// assert_eq!(url_origin("not a url"), None);
+/// ```
+pub fn url_origin(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url.trim()).ok()?;
+    parsed.host_str()?;
+    Some(parsed.origin().ascii_serialization())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +448,11 @@ mod tests {
             })
         );
         assert_eq!(EgressRoute::Search.to_string(), "search");
+        assert_eq!(EgressRoute::MediaDownload.to_string(), "media_download");
+        assert_eq!(
+            serde_json::to_value(EgressRoute::MediaDownload).unwrap(),
+            serde_json::json!("media_download")
+        );
         assert_eq!(
             serde_json::to_value(EgressRoute::Fetch).unwrap(),
             serde_json::json!("fetch")

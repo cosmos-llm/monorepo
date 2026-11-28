@@ -21,6 +21,13 @@ mock = ["tokio/time"]
 # reading and writing TrongoScript data literals. The IR types themselves are
 # plain serde and never need it.
 trongo = ["dep:trongoscript"]
+# `media::MediaClient`, the `JobBackend` trait and the network-free
+# `FakeJobBackend`: submit, poll and download async media jobs. The media IRs
+# (`MediaCapability`, `Job`, `MediaError`, `PromptTemplate`) and snapping are
+# always compiled; this adds the runtime.
+media = ["tokio/time"]
+# `OpenRouterVideoBackend`, a real backend for OpenRouter's video API.
+media-openrouter = ["media"]
 
 [dependencies]
 thiserror = "2"

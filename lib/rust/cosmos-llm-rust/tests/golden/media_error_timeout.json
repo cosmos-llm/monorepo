@@ -1,0 +1,12 @@
+{
+  "code": "poll_timeout",
+  "message": "media job vid-1 timed out after 720s waiting for it to finish (last status: running, ceiling 720s); if jobs legitimately take longer, raise media.poll_ceiling_ms",
+  "next_step": "retry_later",
+  "job_id": "vid-1",
+  "timeout": {
+    "elapsed_ms": 720000,
+    "last_status": "running",
+    "ceiling_ms": 720000,
+    "setting": "media.poll_ceiling_ms"
+  }
+}
