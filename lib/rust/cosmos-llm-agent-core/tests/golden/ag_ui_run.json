@@ -1,0 +1,522 @@
+[
+  {
+    "seq": 1,
+    "event": {
+      "type": "RUN_STARTED",
+      "threadId": "thread-1",
+      "runId": "run-1",
+      "protocolVersion": "1.0"
+    }
+  },
+  {
+    "seq": 2,
+    "event": {
+      "type": "STEP_STARTED",
+      "stepName": "turn 1",
+      "metadata": {
+        "turn": 1
+      }
+    }
+  },
+  {
+    "seq": 3,
+    "event": {
+      "type": "REASONING_START",
+      "messageId": "run-1-reasoning-1"
+    }
+  },
+  {
+    "seq": 4,
+    "event": {
+      "type": "REASONING_MESSAGE_START",
+      "messageId": "run-1-reasoning-1",
+      "role": "reasoning"
+    }
+  },
+  {
+    "seq": 5,
+    "event": {
+      "type": "REASONING_MESSAGE_CONTENT",
+      "messageId": "run-1-reasoning-1",
+      "delta": "Need the file."
+    }
+  },
+  {
+    "seq": 6,
+    "event": {
+      "type": "REASONING_MESSAGE_END",
+      "messageId": "run-1-reasoning-1"
+    }
+  },
+  {
+    "seq": 7,
+    "event": {
+      "type": "REASONING_END",
+      "messageId": "run-1-reasoning-1"
+    }
+  },
+  {
+    "seq": 8,
+    "event": {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "run-1-msg-2",
+      "role": "assistant"
+    }
+  },
+  {
+    "seq": 9,
+    "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "run-1-msg-2",
+      "delta": "Let me "
+    }
+  },
+  {
+    "seq": 10,
+    "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "run-1-msg-2",
+      "delta": "look."
+    }
+  },
+  {
+    "seq": 11,
+    "event": {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "run-1-msg-2"
+    }
+  },
+  {
+    "seq": 12,
+    "event": {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "call_1",
+      "toolCallName": "write",
+      "parentMessageId": "run-1-msg-2"
+    }
+  },
+  {
+    "seq": 13,
+    "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_1",
+      "delta": "{\"file_path\":\"a.md\""
+    }
+  },
+  {
+    "seq": 14,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.tool_call_target",
+      "value": {
+        "call_id": "call_1",
+        "path": "a.md",
+        "type": "tool_call_target"
+      }
+    }
+  },
+  {
+    "seq": 15,
+    "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_1",
+      "delta": ",\"content\":\"hi\"}"
+    }
+  },
+  {
+    "seq": 16,
+    "event": {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "call_1"
+    }
+  },
+  {
+    "seq": 17,
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "run-1-approval-call_1",
+      "activityType": "cosmos.approval",
+      "content": {
+        "request": {
+          "call_id": "call_1",
+          "hints": {
+            "destructive": true,
+            "read_only": false
+          },
+          "input": {
+            "content": "hi",
+            "file_path": "a.md"
+          },
+          "tool": "write"
+        },
+        "status": "pending"
+      }
+    }
+  },
+  {
+    "seq": 18,
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "run-1-approval-call_1",
+      "activityType": "cosmos.approval",
+      "content": {
+        "decision": {
+          "type": "allow"
+        },
+        "request": {
+          "call_id": "call_1",
+          "hints": {
+            "destructive": true,
+            "read_only": false
+          },
+          "input": {
+            "content": "hi",
+            "file_path": "a.md"
+          },
+          "tool": "write"
+        },
+        "status": "resolved"
+      },
+      "replace": true
+    }
+  },
+  {
+    "seq": 19,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.tool_started",
+      "value": {
+        "call_id": "call_1",
+        "type": "tool_started"
+      }
+    }
+  },
+  {
+    "seq": 20,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.tool_output_delta",
+      "value": {
+        "call_id": "call_1",
+        "chunk": "writing",
+        "type": "tool_output_delta"
+      }
+    }
+  },
+  {
+    "seq": 21,
+    "event": {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "run-1-result-call_1",
+      "toolCallId": "call_1",
+      "content": "wrote a.md",
+      "role": "tool",
+      "metadata": {
+        "display": {
+          "path": "a.md"
+        },
+        "isError": false
+      }
+    }
+  },
+  {
+    "seq": 22,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.usage",
+      "value": {
+        "total": {
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "completion_tokens": 5,
+          "prompt_tokens": 10,
+          "reasoning_tokens": 0,
+          "steps": 1,
+          "total_tokens": 15
+        },
+        "turn": {
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "completion_tokens": 5,
+          "prompt_tokens": 10,
+          "reasoning_tokens": 0,
+          "steps": 1,
+          "total_tokens": 15
+        },
+        "type": "usage"
+      }
+    }
+  },
+  {
+    "seq": 23,
+    "event": {
+      "type": "STEP_FINISHED",
+      "stepName": "turn 1",
+      "metadata": {
+        "stop": {
+          "type": "tool_use"
+        },
+        "turn": 1
+      }
+    }
+  },
+  {
+    "seq": 24,
+    "event": {
+      "type": "STEP_STARTED",
+      "stepName": "turn 2",
+      "metadata": {
+        "turn": 2
+      }
+    }
+  },
+  {
+    "seq": 25,
+    "event": {
+      "type": "TOOL_CALL_START",
+      "toolCallId": "call_2",
+      "toolCallName": "ask_user"
+    }
+  },
+  {
+    "seq": 26,
+    "event": {
+      "type": "TOOL_CALL_ARGS",
+      "toolCallId": "call_2",
+      "delta": "{\"prompt\":\"Which palette?\"}"
+    }
+  },
+  {
+    "seq": 27,
+    "event": {
+      "type": "TOOL_CALL_END",
+      "toolCallId": "call_2"
+    }
+  },
+  {
+    "seq": 28,
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "run-1-input-call_2",
+      "activityType": "cosmos.input_request",
+      "content": {
+        "request": {
+          "id": "call_2",
+          "kind": "choice",
+          "on_timeout": "abort",
+          "prompt": "Which palette?",
+          "schema": {
+            "enum": [
+              "dusk",
+              "neon"
+            ],
+            "type": "string"
+          },
+          "scope": "conversation"
+        },
+        "status": "pending"
+      }
+    }
+  },
+  {
+    "seq": 29,
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "messageId": "run-1-input-call_2",
+      "activityType": "cosmos.input_request",
+      "content": {
+        "request": {
+          "id": "call_2",
+          "kind": "choice",
+          "on_timeout": "abort",
+          "prompt": "Which palette?",
+          "schema": {
+            "enum": [
+              "dusk",
+              "neon"
+            ],
+            "type": "string"
+          },
+          "scope": "conversation"
+        },
+        "response": {
+          "responded_by": "user",
+          "values": "dusk"
+        },
+        "status": "resolved"
+      },
+      "replace": true
+    }
+  },
+  {
+    "seq": 30,
+    "event": {
+      "type": "TOOL_CALL_RESULT",
+      "messageId": "run-1-result-call_2",
+      "toolCallId": "call_2",
+      "content": "dusk",
+      "role": "tool",
+      "metadata": {
+        "isError": false
+      }
+    }
+  },
+  {
+    "seq": 31,
+    "event": {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "run-1-msg-3",
+      "role": "user"
+    }
+  },
+  {
+    "seq": 32,
+    "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "run-1-msg-3",
+      "delta": "and make it short"
+    }
+  },
+  {
+    "seq": 33,
+    "event": {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "run-1-msg-3"
+    }
+  },
+  {
+    "seq": 34,
+    "event": {
+      "type": "TEXT_MESSAGE_START",
+      "messageId": "run-1-msg-4",
+      "role": "assistant"
+    }
+  },
+  {
+    "seq": 35,
+    "event": {
+      "type": "TEXT_MESSAGE_CONTENT",
+      "messageId": "run-1-msg-4",
+      "delta": "Done."
+    }
+  },
+  {
+    "seq": 36,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.usage",
+      "value": {
+        "total": {
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "completion_tokens": 5,
+          "prompt_tokens": 30,
+          "reasoning_tokens": 0,
+          "steps": 1,
+          "total_tokens": 35
+        },
+        "turn": {
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "completion_tokens": 5,
+          "prompt_tokens": 20,
+          "reasoning_tokens": 0,
+          "steps": 1,
+          "total_tokens": 25
+        },
+        "type": "usage"
+      }
+    }
+  },
+  {
+    "seq": 37,
+    "event": {
+      "type": "TEXT_MESSAGE_END",
+      "messageId": "run-1-msg-4"
+    }
+  },
+  {
+    "seq": 38,
+    "event": {
+      "type": "STEP_FINISHED",
+      "stepName": "turn 2",
+      "metadata": {
+        "stop": {
+          "type": "end_turn"
+        },
+        "turn": 2
+      }
+    }
+  },
+  {
+    "seq": 39,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.run_verdict",
+      "value": {
+        "type": "run_verdict",
+        "verdict": {
+          "completion": {
+            "type": "done"
+          }
+        }
+      }
+    }
+  },
+  {
+    "seq": 40,
+    "event": {
+      "type": "CUSTOM",
+      "name": "cosmos.timeline",
+      "value": {
+        "timeline": {
+          "last_event_us": 3205000,
+          "last_phase": "finalize",
+          "marks": {
+            "run_end": 3205000,
+            "run_start": 0
+          },
+          "schema_version": 1
+        },
+        "type": "timeline"
+      }
+    }
+  },
+  {
+    "seq": 41,
+    "event": {
+      "type": "RUN_FINISHED",
+      "threadId": "thread-1",
+      "runId": "run-1",
+      "result": {
+        "timeline": {
+          "last_event_us": 3205000,
+          "last_phase": "finalize",
+          "marks": {
+            "run_end": 3205000,
+            "run_start": 0
+          },
+          "schema_version": 1
+        },
+        "verdict": {
+          "completion": {
+            "type": "done"
+          }
+        }
+      },
+      "outcome": {
+        "type": "success"
+      },
+      "usage": [
+        {
+          "inputTokens": 30,
+          "outputTokens": 5,
+          "totalTokens": 35,
+          "reasoningTokens": 0,
+          "cachedInputTokens": 0,
+          "cacheWriteInputTokens": 0
+        }
+      ]
+    }
+  }
+]

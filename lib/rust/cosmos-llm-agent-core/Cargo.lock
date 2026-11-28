@@ -278,6 +278,7 @@ dependencies = [
  "cosmos-llm-backend",
  "cosmos-llm-coding-tools",
  "cosmos-llm-context",
+ "cosmos-llm-observe",
  "cosmos-llm-registry",
  "cosmos-llm-tool",
  "fs4",
@@ -341,6 +342,19 @@ dependencies = [
  "sha2",
  "thiserror 2.0.21",
  "trongoscript",
+]
+
+[[package]]
+name = "cosmos-llm-observe"
+version = "0.1.0"
+dependencies = [
+ "cosmos-llm",
+ "cosmos-llm-tool",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -45,6 +45,7 @@
 //! IR types are plain serde. See `tests/golden/` for JSON and TrongoScript
 //! fixtures of each, and [`trongo`] for loading and dumping them.
 
+pub mod ag_ui;
 pub mod approval;
 pub mod budget;
 #[cfg(feature = "cli")]

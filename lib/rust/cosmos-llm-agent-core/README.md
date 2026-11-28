@@ -38,6 +38,7 @@ while let Some(ev) = events.recv().await {
 | `record`, `session` | the JSONL session log: `Record`, `SessionStore`, `SessionWriter`, `SessionLog::load` |
 | `budget` | `ContextBudget`, `Pressure`, `ContextTracker` (provider-anchored token estimate) |
 | `compaction` | `CompactionPlan`, the `Compactor` seam, `SummarizingCompactor` (default) and `DropCompactor`, registered by name as `CompactorPlugin`; `compaction` config section |
+| `ag_ui` | `AgUiEncoder`: `AgentEvent` → AG-UI 1.0 events with a per-run `seq`, `frames_after` for resume, `AgUiFrame::to_sse`; optional `EventRedactor` |
 | `exec`, `cli` | headless driver `run_exec` / `ExecResult`; `cli::exec_main()` behind the `cli` feature |
 | `config`, `eval` | `CoreConfig`, loading `.trongo` / TOML, the sandbox and host builtins |
 | `trongo` | `from_trongo` / `to_trongo` for the IR types |
@@ -85,7 +86,7 @@ compactor to `CoreBuilder::compactor`.
 ## Headless exec
 
 `cargo run --example exec --features cli -- 'prompt' --output jsonl`. Output
-`text` | `json` | `jsonl` | `trongo`; exit codes 0 finished, 1 error, 2 turn or
+`text` | `json` | `jsonl` | `trongo` | `ag-ui` (AG-UI Server-Sent Events); exit codes 0 finished, 1 error, 2 turn or
 cost limit, 73 awaiting input, 130 interrupted. Anything the policy would ask
 about is denied with a reason the model sees. With `--ask-user`, a question
 with no default stops the run with exit code 73 and the question as JSON

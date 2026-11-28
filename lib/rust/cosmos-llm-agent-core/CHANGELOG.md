@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- AG-UI (1135): `ag_ui::AgUiEncoder` lowers `AgentEvent`s into AG-UI 1.0
+  events (`AG_UI_PROTOCOL_VERSION`), each an `AgUiFrame` with a per-run
+  `seq` that rises by one. Text, reasoning and tool calls are bracketed
+  (`*_START` … `*_END`); approvals and `HumanInputRequest`s are
+  `ACTIVITY_SNAPSHOT`s that are replaced when answered; events with no AG-UI
+  counterpart are `CUSTOM` `cosmos.<type>` carrying the whole event, so none
+  is dropped. `finish` sends `RUN_ERROR` for an unrecovered error, or
+  `RUN_FINISHED` with an `interrupt` outcome for unanswered questions,
+  `cancelled` after an interrupt, else `success`. `with_redactor` runs
+  `cosmos-llm-observe`'s `EventRedactor` first. `frames_after` resumes after
+  a `seq`; `AgUiFrame::to_sse` writes `id:`/`data:`. `exec --output ag-ui`
+  streams a run this way. `AgUiKind` models every AG-UI 1.0 event type.
+  Golden file `ag_ui_run`.
 - Skills (1105): `SkillRegistry { roots, aliases }` (ordered `SkillRoot`s
   with a `SkillOrigin` of project, user or builtin) loads `<root>/<id>/SKILL.md`
   folders into a `SkillSet`. The first root with an id wins and later ones are
