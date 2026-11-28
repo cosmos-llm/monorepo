@@ -1,0 +1,222 @@
+# frozen_string_literal: true
+
+module Cosmos
+  module Llm
+    # Event IRs for the instrumentation bus. See {Cosmos::Llm::Instrumentation}.
+    module Instrumentation
+      # Reads +key+ from a hash with string or symbol keys.
+      #
+      # @api private
+      def self.fetch(hash, key)
+        hash.key?(key.to_s) ? hash[key.to_s] : hash[key.to_sym]
+      end
+
+      # @api private
+      def self.plain(value)
+        case value
+        when Symbol then value.to_s
+        when Data then value.to_h
+        else value
+        end
+      end
+
+      # +to_h+ / +from_h+ for the payload IRs {.payload} defines.
+      #
+      # @api private
+      module PayloadIR
+        def self.included(base) = base.extend(ClassMethods)
+
+        # @api private
+        module ClassMethods
+          # @return [Array<Symbol>] fields +from_h+ reads back as symbols
+          def symbol_fields = []
+
+          # @param hash [Hash] string or symbol keys
+          def from_h(hash)
+            values = members.to_h { |f| [f, Instrumentation.fetch(hash, f)] }
+            symbol_fields.each { |f| values[f] = values[f]&.to_sym }
+            new(**values)
+          end
+        end
+
+        # @return [Hash] string keys, nil fields left out, symbols as strings
+        def to_h = members.to_h { |f| [f.to_s, Instrumentation.plain(public_send(f))] }.compact
+
+        def to_json(*args) = to_h.to_json(*args)
+      end
+
+      # Defines a payload IR: a +Data+ class whose fields all default to
+      # nil, with {PayloadIR}'s +to_h+ and +from_h+.
+      #
+      # @api private
+      # @param fields [Array<Symbol>]
+      # @param symbols [Array<Symbol>] fields read back as symbols by +from_h+
+      # @return [Class]
+      def self.payload(*fields, symbols: [], &block)
+        klass = Data.define(*fields) do
+          include PayloadIR
+
+          def initialize(**given)
+            super(**self.class.members.to_h { |f| [f, nil] }.merge(given))
+          end
+        end
+        klass.define_singleton_method(:symbol_fields) { symbols }
+        klass.class_eval(&block) if block
+        klass
+      end
+
+      # One model request through {Client} (+completion+, +chat+, +stream+,
+      # +reply+, +embed+), sent once it has finished, retries included.
+      #
+      # Metadata only: counts, never the messages.
+      #
+      # @!attribute [r] operation
+      #   @return [Symbol] +:completion+, +:stream+ or +:embedding+
+      # @!attribute [r] provider
+      #   @return [String, nil] the provider slug
+      # @!attribute [r] model
+      #   @return [String, nil]
+      # @!attribute [r] stream
+      #   @return [Boolean]
+      # @!attribute [r] messages
+      #   @return [Integer, nil] how many messages were sent
+      # @!attribute [r] tools
+      #   @return [Integer, nil] how many tools were offered
+      # @!attribute [r] status
+      #   @return [Symbol] +:ok+ or +:error+
+      # @!attribute [r] error
+      #   @return [String, nil] the error's class name, never its message
+      # @!attribute [r] finish_reason
+      #   @return [String, nil] when the reply is a {Message}
+      # @!attribute [r] duration_ms
+      #   @return [Integer]
+      RequestEvent = payload(:operation, :provider, :model, :stream, :messages, :tools, :status, :error,
+                             :finish_reason, :duration_ms, symbols: %i[operation status])
+
+      # Tokens and cost of one request, after its {RequestEvent}.
+      #
+      # @!attribute [r] usage
+      #   @return [Usage]
+      UsageEvent = payload(:provider, :model, :usage) do
+        def self.from_h(hash)
+          usage = Instrumentation.fetch(hash, :usage)
+          new(provider: Instrumentation.fetch(hash, :provider), model: Instrumentation.fetch(hash, :model),
+              usage: usage && Usage.coerce(usage))
+        end
+      end
+
+      # One failed HTTP attempt and what the retrier does next. Mirrors the
+      # Rust +AgentEvent::RetryDecided+ for the transport: +decision+ is
+      # +:retry+ or +:stop+, the other fields come from
+      # {Transport::Attempt} and {Transport::Decision}.
+      #
+      # @!attribute [r] host
+      #   @return [String, nil] the host only: no path, no query
+      # @!attribute [r] attempt
+      #   @return [Integer] the attempt that failed, from 1
+      # @!attribute [r] error
+      #   @return [String] the status (+"429"+) or the error's class name
+      # @!attribute [r] stopped_because
+      #   @return [Symbol, nil] see {Transport::Decision#stopped_because}
+      RetryEvent = payload(:host, :attempt, :error, :decision, :delay_ms, :honored_retry_after, :stopped_because,
+                           symbols: %i[decision stopped_because])
+
+      # One tool call a {Chat} ran. The input and the result are not part
+      # of it, only their sizes.
+      #
+      # @!attribute [r] name
+      #   @return [String] the tool's name as registered. An exporter that
+      #     sends events out of the process should map it through
+      #     +Cosmos::Llm::Observe::PayloadPolicy#safe_tool_name+
+      # @!attribute [r] status
+      #   @return [Symbol] +:ok+ or +:error+ (the tool raised)
+      # @!attribute [r] error
+      #   @return [String, nil] the class of what the tool raised
+      ToolCallEvent = payload(:call_id, :name, :status, :error, :input_bytes, :output_bytes, :duration_ms,
+                              symbols: %i[status])
+
+      # One {Chat#complete} (and so one {Chat#ask}): every request and tool
+      # round it made.
+      #
+      # @!attribute [r] steps
+      #   @return [Integer] requests made
+      # @!attribute [r] stop
+      #   @return [Symbol, nil] +:done+ (the model stopped calling tools),
+      #     +:tool_calls+ (calls left for the caller, or the +max_steps+ cap),
+      #     or nil when it raised
+      ChatEvent = payload(:chat_id, :provider, :model, :steps, :stop, :status, :error, :duration_ms,
+                          symbols: %i[stop status])
+
+      # A prompt digest and how it drifted from the previous one, the Rust
+      # +Record::PromptDigest { digest, drift }+ (+cosmos-llm-agent-core+).
+      # Reserved for the context gem (+lib/TODO/-1101+ item 5); the client
+      # never sends it. Both fields are the Rust serde hashes: section
+      # kinds, labels and hashes, never section text.
+      PromptDigestEvent = payload(:digest, :drift)
+
+      # Event names and their payload IRs.
+      PAYLOADS = {
+        'request' => RequestEvent,
+        'usage' => UsageEvent,
+        'retry_decided' => RetryEvent,
+        'tool_call' => ToolCallEvent,
+        'chat' => ChatEvent,
+        'prompt_digest' => PromptDigestEvent
+      }.freeze
+
+      # Version of the {Event#to_h} envelope.
+      EVENT_V = 1
+
+      # What a subscriber receives: the event's name, when it was sent, the
+      # context it was sent in ({Instrumentation.with_context}: +chat_id+,
+      # +turn+) and its payload IR.
+      #
+      # Serde shape:
+      #
+      #   {"v": 1, "name": "usage", "timestamp_ms": 1764000000000,
+      #    "context": {"chat_id": "..."}, "payload": {"usage": {...}}}
+      #
+      # @!attribute [r] name
+      #   @return [String] a key of {PAYLOADS}
+      # @!attribute [r] timestamp_ms
+      #   @return [Integer, nil] Unix milliseconds
+      # @!attribute [r] context
+      #   @return [Hash{String => Object}]
+      # @!attribute [r] payload
+      #   @return [Data] the IR for +name+
+      Event = Data.define(:name, :timestamp_ms, :context, :payload) do
+        def initialize(name:, payload:, timestamp_ms: nil, context: {})
+          super(name: name.to_s, payload: payload, timestamp_ms: timestamp_ms,
+                context: (context || {}).to_h.transform_keys(&:to_s).compact.freeze)
+        end
+
+        # @param hash [Hash] the {#to_h} shape
+        # @return [Event]
+        # @raise [ArgumentError] for a newer envelope or an unknown name
+        def self.from_h(hash)
+          h = hash.to_h.transform_keys(&:to_s)
+          raise ArgumentError, "event envelope v#{h['v']} is newer than #{EVENT_V}" if h['v'].to_i > EVENT_V
+
+          new(name: h['name'], timestamp_ms: h['timestamp_ms'], context: h['context'],
+              payload: payload_class(h['name']).from_h(h['payload'] || {}))
+        end
+
+        # @api private
+        def self.payload_class(name)
+          PAYLOADS.fetch(name.to_s) { raise ArgumentError, "unknown event #{name.inspect}" }
+        end
+
+        # @return [Hash] string keys; an empty context is left out
+        def to_h
+          { 'v' => EVENT_V, 'name' => name, 'timestamp_ms' => timestamp_ms,
+            'context' => context.empty? ? nil : context, 'payload' => payload.to_h }.compact
+        end
+
+        def to_json(*args) = to_h.to_json(*args)
+
+        # Reads a payload field: +event[:model]+.
+        def [](field) = payload.public_send(field)
+      end
+    end
+  end
+end

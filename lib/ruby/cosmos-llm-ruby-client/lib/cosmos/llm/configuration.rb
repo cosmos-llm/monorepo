@@ -85,6 +85,19 @@ module Cosmos
         @transport = value.nil? ? nil : Transport::Settings.coerce(value)
       end
 
+      # @return [Logger, nil] where {Instrumentation} writes one line per
+      #   event (and bodies, with {#log_bodies}); nil logs nothing
+      attr_accessor :logger
+
+      # @return [Symbol, nil] the lowest level written to {#logger}
+      #   (+:debug+, +:info+, +:warn+, +:error+); nil means +:info+
+      attr_accessor :log_level
+
+      # @return [Boolean] log request and response bodies at +:debug+,
+      #   credentials scrubbed ({Instrumentation::BodyFilter}). Off by
+      #   default: bodies hold the conversation.
+      attr_accessor :log_bodies
+
       # @return [Hash<Symbol, OpenStruct>] Hash of provider configurations keyed by provider name
       attr_reader :providers
 
@@ -109,6 +122,9 @@ module Cosmos
       def clear
         @providers.clear
         @transport = nil
+        @logger = nil
+        @log_level = nil
+        @log_bodies = nil
         @default_provider = 'openai'
         load_from_env
       end

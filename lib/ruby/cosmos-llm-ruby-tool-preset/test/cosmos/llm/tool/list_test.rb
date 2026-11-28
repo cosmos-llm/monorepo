@@ -31,6 +31,12 @@ module Cosmos
           @parameters = []
         end
 
+        # The real Definition records the effect for the loop guard
+        def effect(value = nil)
+          @effect = value unless value.nil?
+          @effect
+        end
+
         def description(desc)
           @description = desc
         end
@@ -223,10 +229,10 @@ module Cosmos
           result = @list_tool.call(pattern: 'src/**/*.rb')
 
           assert result[:success]
-          assert_equal 2, result[:count]
+          assert_equal 3, result[:count]
           assert_equal 'src/**/*.rb', result[:pattern]
           paths = result[:files].map { |f| f[:path] }
-          refute_includes paths, 'src/main.rb' # ** requires at least one subdirectory
+          assert_includes paths, 'src/main.rb' # `**/` matches zero or more directories, as in glob
           assert_includes paths, 'src/lib/helper.rb'
           assert_includes paths, 'src/lib/sub/deep.rb'
         end

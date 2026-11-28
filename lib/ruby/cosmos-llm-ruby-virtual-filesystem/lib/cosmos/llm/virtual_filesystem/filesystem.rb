@@ -20,6 +20,8 @@ module Cosmos
       #   end
       #
       class Filesystem
+        include TreeEdits
+
         # @return [String] The name of this filesystem node
         attr_reader :name
 
@@ -121,6 +123,22 @@ module Cosmos
             result.concat(child.all_files(current_prefix))
           end
 
+          result
+        end
+
+        # Lists all files recursively with paths relative to this node: the
+        # paths {#find_file} takes. {#all_files} prefixes the node's own name
+        # instead, so its paths do not round-trip.
+        #
+        # @return [Array<Hash>] +{ path:, file: }+ hashes, files before subdirectories
+        # @example
+        #   Filesystem.new('project') { directory('src') { file 'a.rb' } }.relative_files
+        #   # => [{ path: 'src/a.rb', file: #<VirtualFile a.rb> }]
+        def relative_files
+          result = @files.map { |f| { path: f.name, file: f } }
+          @children.each do |child|
+            child.relative_files.each { |entry| result << entry.merge(path: "#{child.name}/#{entry[:path]}") }
+          end
           result
         end
 
