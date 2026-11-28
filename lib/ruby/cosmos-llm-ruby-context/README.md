@@ -254,6 +254,29 @@ listed by path with a hint to read them with the read tool.
 changed, and `digest.attribute(TokenCounts.new(input: n))` splits a token
 count across sections. The hashes match the Rust crate's for the same plan.
 
+### Intent Signals
+
+An `IntentSignal` gates a large section on the user's own words. Its
+detector runs over user-authored text only, and a `SignalLatch` stored with
+the conversation keeps a fired signal on, so the section costs one cache miss
+when it first appears and none after:
+
+```ruby
+deck = Cosmos::Llm::Context::IntentSignal
+         .new(name: 'deck', detector: Cosmos::Llm::Context::Detector.regex('\b(slides?|deck)\b', 'i'))
+         .gating(Cosmos::Llm::Context::SectionKey.labelled(:skill, 'deck'))
+plan = plan.gate_on_signals([deck])
+
+update = latch.update(chat.messages, [deck]) # assistant and tool text never fire it
+latch = update.latch if update.changed?      # write it back with the conversation
+plan.prepare(Cosmos::Llm::Context::RunProfile.with_tools.with_signals(latch.fired))
+```
+
+Regex detectors use Rust `regex` syntax, so one detector file works in both
+languages. Patterns are translated for Onigmo (Unicode classes, Rust's
+`^`/`$` and `s` flag semantics, `(?P<name>`, `\pL`). The shared cases are in
+the Rust crate's `tests/golden/detector_cases.json`.
+
 The string renderers above (`context.render(:anthropic)` and friends) are
 unchanged.
 

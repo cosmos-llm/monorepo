@@ -51,6 +51,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     labelled `skills`: the index (`- id: description` lines and an instruction
     to call `load_skill`) for a run with tools, every lowered body inline
     (32 KiB cap) for one without. The text matches Rust's catalog lowering.
+- Intent signals (1102), mirroring Rust's `signal.rs`: `IntentSignal`,
+  `Detector` (`regex`, `any_of`, and a Ruby-only `custom` block that does not
+  serialize), `SectionKey`, `Utterance`, `SignalLatch` and `LatchUpdate`.
+  `to_h`/`from_h` round-trip the Rust `intent_signals`, `utterances` and
+  `signal_latch` goldens.
+  - `Signals.user_authored_text` reads only non-synthetic user text;
+    `Utterance.from_messages` lowers client messages (tool results become
+    `tool` utterances, `meta[:synthetic]` marks host-written text).
+  - `SignalLatch#update(utterances, signals)` only grows; `PromptPlan#gate_on_signals`
+    adds `ProfilePredicate.signal` requirements and raises gated sections to
+    `conversation` stability, so a newly fired signal changes the prompt only
+    after the cached prefix.
+  - Regex detectors take Rust `regex` syntax and are translated for Onigmo:
+    compiled with `(?u)`; `^`/`$` anchor the whole text unless `m` is set
+    (inline `(?m)` groups are followed); Rust's `s` becomes Ruby's `m`; `U` is
+    accepted (it never changes whether a pattern matches); `(?P<name>` and
+    `\pL` are rewritten. The cases in the Rust crate's
+    `tests/golden/detector_cases.json` pass in both languages.
 
 ### Changed
 - Depends on `cosmos-llm` (for `Message`) and requires Ruby 3.2 or later.

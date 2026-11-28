@@ -99,6 +99,7 @@ require 'cosmos/llm/context/renderers'
 require 'cosmos/llm/context/plan'
 require 'cosmos/llm/context/digest'
 require 'cosmos/llm/context/plan_lowering'
+require 'cosmos/llm/context/signal'
 require 'cosmos/llm/context/skill'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.
