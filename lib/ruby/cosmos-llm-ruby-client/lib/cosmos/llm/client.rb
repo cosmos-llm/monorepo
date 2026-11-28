@@ -44,6 +44,9 @@ module Cosmos
       # @option options [String] :api_key API key for authentication (provider-specific)
       # @option options [Cosmos::Llm::Egress::Policy, Hash] :egress_policy checked before
       #   every request (see {#with_egress_policy}); not passed to the provider
+      # @option options [Boolean] :assume_model_exists skip the model
+      #   registry's capability checks for this client's models (see
+      #   {Provider#assume_model_exists?}); not passed to the provider
       # @option options [Numeric] :timeout, :open_timeout, :stream_idle_timeout,
       #   :max_retries, :retry_base, :retry_max, :retry_policy transport
       #   overrides (see {#with_transport}); not passed to the provider
@@ -62,8 +65,9 @@ module Cosmos
                 "Example: Cosmos::Llm.new(:openai, model: 'gpt-4', api_key: 'sk-...')"
         end
 
-        @model = options.delete('model') || options.delete(:model) if options.key?('model') || options.key?(:model)
+        @model = take_option(options, :model)
         @egress_policy = take_egress_policy(options)
+        @assume_model_exists = take_option(options, :assume_model_exists)
         @transport_options = take_transport_options(options)
         @provider_options = options
 
@@ -556,9 +560,18 @@ module Cosmos
         target = options.delete(:provider) || provider_slug
         same = @provider && target.to_s == provider_slug.to_s
         base = { model: @model, egress_policy: @egress_policy, **@transport_options }
+        base[:assume_model_exists] = @assume_model_exists unless @assume_model_exists.nil?
         base = (same ? @provider_options : {}).merge(base)
         self.class.new(target, base.merge(options))
       end
+
+      # Whether this client skips the model registry's capability checks
+      # (+assume_model_exists: true+): a model the registry lists as lacking
+      # structured output, or as a chat model when embedding, is sent the
+      # request anyway. It survives {#with_provider} and {#clone_with}.
+      #
+      # @return [Boolean]
+      def assume_model_exists? = @assume_model_exists == true
 
       # What {Cosmos::Llm.model_registry} knows about a model on this
       # client's provider.
@@ -693,6 +706,13 @@ module Cosmos
 
       def apply_transport
         @provider.transport = @transport_options if @provider.respond_to?(:transport=)
+        @provider.assume_model_exists = @assume_model_exists if @provider.respond_to?(:assume_model_exists=)
+      end
+
+      # Removes +key+ (string and symbol), so it is not passed to the
+      # provider, and returns its value (the string key's when both are set).
+      def take_option(options, key)
+        [key.to_s, key].select { |k| options.key?(k) }.map { |k| options.delete(k) }.first
       end
 
       # Raises {Cosmos::Llm::Egress::DeniedError} unless the egress policy

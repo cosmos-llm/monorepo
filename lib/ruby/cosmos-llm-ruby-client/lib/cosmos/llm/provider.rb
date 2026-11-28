@@ -179,13 +179,31 @@ module Cosmos
         configured_api_key || (self.class.api_key_env && ENV.fetch(self.class.api_key_env, nil))
       end
 
-      # +ENV[base_url_env]+ when set, else +BASE_URL+.
+      # The configured base URL (+base_url+ in this provider's
+      # {Cosmos::Llm.configuration} entry, which +CLLM__<PROVIDER>__BASE_URL+
+      # sets), else +ENV[base_url_env]+, else +BASE_URL+.
+      #
+      # Request paths are joined to it, so a gateway or proxy with a path
+      # prefix (+https://gw.example/anthropic+) keeps the prefix.
       #
       # @return [String, nil]
       def default_base_url
         env = self.class.base_url_env
-        (env && ENV.fetch(env, nil)) || (self.class.const_defined?(:BASE_URL) ? self.class::BASE_URL : nil)
+        configured_base_url || (env && ENV.fetch(env, nil)) ||
+          (self.class.const_defined?(:BASE_URL) ? self.class::BASE_URL : nil)
       end
+
+      # When true, the model registry is not consulted for capability
+      # checks: a model it lists as lacking structured output, or as a chat
+      # model when embedding, is sent the request anyway. For private,
+      # local or renamed models the registry would misjudge. Costs are
+      # still priced from the registry where it has an entry.
+      #
+      # @return [Boolean]
+      def assume_model_exists? = @assume_model_exists == true
+
+      # @param value [Boolean] see {#assume_model_exists?}
+      attr_writer :assume_model_exists
 
       # The protocol to use for +model+ and +operation+. Every provider has
       # one protocol today; this is where one that speaks several (OpenAI
@@ -302,7 +320,7 @@ module Cosmos
       # the model registry has an entry for it on this provider that
       # describes a chat model (+kind: "chat"+ with a context window or a
       # price, so a bare user entry does not count). Unknown models get the
-      # benefit of the doubt.
+      # benefit of the doubt, and {#assume_model_exists?} skips the registry.
       #
       # @param model [String, nil]
       # @return [Boolean]
@@ -326,8 +344,14 @@ module Cosmos
       # @return [String] the slug requests are tagged with
       def slug = self.class.slug
 
-      def configured_api_key
-        Cosmos::Llm.configuration.public_send(self.class.config_key)&.api_key
+      def configured_api_key = configured(:api_key)
+
+      def configured_base_url = configured(:base_url)
+
+      # A setting from this provider's {Cosmos::Llm.configuration} entry.
+      def configured(setting)
+        value = Cosmos::Llm.configuration.public_send(self.class.config_key)&.public_send(setting)
+        value.nil? || value.to_s.strip.empty? ? nil : value
       rescue NoMethodError
         nil
       end
@@ -338,7 +362,9 @@ module Cosmos
       # @param model [String, nil]
       # @return [ModelInfo, nil]
       def registry_info(model)
-        model.nil? || model.to_s.empty? ? nil : Cosmos::Llm.model_info(model, provider: slug)
+        return nil if model.nil? || model.to_s.empty? || assume_model_exists?
+
+        Cosmos::Llm.model_info(model, provider: slug)
       end
 
       # The protocol for an embedding request to +model+ with +options+.
@@ -481,7 +507,10 @@ module Cosmos
 
       # --- plumbing -------------------------------------------------------
 
+      # The path relative to the base URL. A protocol's absolute path
+      # (+/v1/messages+) is made relative, so a base URL's own path is kept.
       def endpoint(operation, path, protocol_query)
+        path = path.delete_prefix('/')
         query = query_params(operation).merge(protocol_query)
         query.empty? ? path : "#{path}?#{URI.encode_www_form(query)}"
       end

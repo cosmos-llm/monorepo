@@ -33,7 +33,10 @@ class TestProviderSmoke < Minitest::Test
     google: [{}, 'm', 'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent?key=k', {},
              PR::Gemini],
     cohere: [{}, 'm', 'https://api.cohere.ai/v2/chat', BEARER, PR::CohereChat],
-    huggingface: [{}, 'm', 'https://api-inference.huggingface.co/models/m', BEARER, PR::HuggingfaceInference]
+    huggingface: [{}, 'm', 'https://api-inference.huggingface.co/models/m', BEARER, PR::HuggingfaceInference],
+    openai_compatible: [{ base_url: 'http://gw.test:8000/v1' }, 'm', 'http://gw.test:8000/v1/chat/completions',
+                        BEARER, PR::ChatCompletions],
+    ollama: [{}, 'm', 'http://localhost:11434/v1/chat/completions', BEARER, PR::ChatCompletions]
   }.freeze
 
   def setup
