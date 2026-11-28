@@ -10,7 +10,13 @@
 //! - [`policy`]: approval modes, rules, shell classification and path scoping
 //!   (150), plugged in as an [`Approver`](cosmos_llm_tool::Approver) in front
 //!   of the interactive one ([`approval`]).
+//! - [`input`]: the `ask_user` tool's interactive asker and its answer
+//!   cache in the session log (../TODO/-1134), answered by
+//!   [`Op::RespondInput`].
 //! - [`budget`]: how full the window is, before sending (160).
+//! - [`skill`]: `SKILL.md` folders from ordered roots, with shadowing,
+//!   rename aliases, a path preamble and pre-flight reads (1105). One
+//!   [`SkillSet`] feeds the prompt index and the `load_skill` tool.
 //! - [`config`] and [`eval`]: [`CoreConfig`] loaded from `.trongo` (or TOML),
 //!   evaluated in a sandbox with a few pure host builtins (005).
 //!
@@ -52,10 +58,12 @@ pub mod error;
 pub mod eval;
 pub mod exec;
 pub mod hooks;
+pub mod input;
 pub mod policy;
 pub mod protocol;
 pub mod record;
 pub mod session;
+pub mod skill;
 pub mod subagent;
 pub mod trongo;
 
@@ -73,11 +81,12 @@ pub use config::{
 pub use core::{Core, CoreBuilder, CoreHandle, ResumeFrom};
 pub use error::{CoreError, Result};
 pub use eval::{ConfigEvaluator, EvalSnapshot};
-pub use exec::{run_exec, ExecOptions, ExecResult, ExecStop, OutputFormat};
+pub use exec::{run_exec, ExecOptions, ExecResult, ExecStop, OutputFormat, EXIT_AWAITING_INPUT};
 pub use hooks::{
     HookDecision, HookEvent, HookOutcome, HookPayload, HookResponse, HookRunner, HookSpec,
     HookTrust, LoadedHooks, PayloadFormat, PendingHooks,
 };
+pub use input::{InteractiveAsker, SessionAnswerCache};
 pub use policy::{
     ApprovalMode, PolicyApprover, PolicyEngine, PolicySpec, PolicyVerdict, Rule, ShellParse,
     ShellParser,
@@ -85,4 +94,8 @@ pub use policy::{
 pub use protocol::{Envelope, Event, Op, PROTOCOL_VERSION};
 pub use record::{BlobRef, DisplayItem, FileChange, Fork, MsgId, Record, RECORD_VERSION};
 pub use session::{LoadedSession, SessionLog, SessionStore, SessionSummary, SessionWriter};
+pub use skill::{
+    load_skill_tool, Deprecation, LoadedSkills, Resolved, ShadowedSkill, SkillError, SkillOrigin,
+    SkillRegistry, SkillRoot, SkillSet, SkillSpec, LOAD_SKILL_TOOL, SKILL_CATALOG, SKILL_FILE,
+};
 pub use subagent::{AgentSet, AgentSpec, SubagentOptions, SUBAGENT_ID_SEP};

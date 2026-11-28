@@ -22,6 +22,12 @@ module Cosmos
           @parameters = []
         end
 
+        # The real Definition records the effect for the loop guard
+        def effect(value = nil)
+          @effect = value unless value.nil?
+          @effect
+        end
+
         def description(desc)
           @description = desc
         end

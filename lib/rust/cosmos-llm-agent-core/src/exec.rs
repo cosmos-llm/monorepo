@@ -20,14 +20,27 @@
 //! "final object only" wording in 220; `json` is the final-object form.
 //!
 //! Exit codes ([`ExecResult::exit_code`]): `0` finished, `1` error, `2`
-//! stopped by the turn or cost limit, `130` interrupted.
+//! stopped by the turn or cost limit or a deadline, `3` finished but
+//! incomplete (the reply was cut off for length, or the output contract
+//! failed; see [`ExecOptions::allow_incomplete`]), [`EXIT_AWAITING_INPUT`]
+//! (`73`) stopped because the model asked the user something and nobody can
+//! answer, `130` interrupted.
+//!
+//! An `ask_user` question (core built with
+//! [`ask_user`](crate::CoreBuilder::ask_user)) that has a default is answered
+//! with it (`responded_by: default`) and the run goes on. One without a
+//! default stops the run: the request is kept as
+//! [`ExecResult::pending_input`], written to stderr as one JSON line in
+//! `text` mode, and the exit code is `73`, so a script can collect the
+//! answer and run again.
 
 use std::collections::HashMap;
 use std::io::Write;
 use std::str::FromStr;
 use std::time::Duration;
 
-use cosmos_llm_tool::{AgentEvent, Decision, StopReason, TokenUsage};
+use cosmos_llm_tool::human_input::{HumanInputRequest, UserAnswer};
+use cosmos_llm_tool::{AgentEvent, Completion, Decision, RunVerdict, StopReason, TokenUsage};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::Receiver;
@@ -37,6 +50,9 @@ use crate::core::CoreHandle;
 use crate::error::{CoreError, Result};
 use crate::protocol::{Event, Op};
 use crate::trongo::to_trongo;
+
+/// The exit code when the run stopped for input nobody could give.
+pub const EXIT_AWAITING_INPUT: u8 = 73;
 
 /// The [`ExecResult`] schema version.
 pub const EXEC_VERSION: u32 = 1;
@@ -87,6 +103,14 @@ pub enum ExecStop {
     Interrupted,
     /// A failure; see [`ExecResult::error`].
     Error,
+    /// The model finished, but its reply was cut off for length or the
+    /// output contract failed; see [`ExecResult::verdict`].
+    Incomplete,
+    /// A run deadline passed; `result` is the best text so far.
+    TimedOut,
+    /// The model asked the user a question with no default, and there is no
+    /// one to ask; see [`ExecResult::pending_input`].
+    AwaitingInput,
 }
 
 /// The final object of a headless run (220): the IR behind `--output json`,
@@ -118,6 +142,13 @@ pub struct ExecResult {
     /// Tool calls that needed approval and were denied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub denied: Vec<String>,
+    /// Whether the work finished and met its output contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<RunVerdict>,
+    /// The question that stopped the run, when `stop_reason` is
+    /// `awaiting_input`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_input: Option<HumanInputRequest>,
 }
 
 impl ExecResult {
@@ -134,14 +165,19 @@ impl ExecResult {
             stop_reason,
             error: None,
             denied: Vec::new(),
+            verdict: None,
+            pending_input: None,
         }
     }
 
-    /// `0` finished, `1` error, `2` turn or cost limit, `130` interrupted.
+    /// `0` finished, `1` error, `2` turn, cost or time limit, `3` incomplete,
+    /// `73` awaiting input, `130` interrupted.
     pub fn exit_code(&self) -> u8 {
         match self.stop_reason {
             ExecStop::Finished => 0,
-            ExecStop::MaxTurns | ExecStop::MaxCost => 2,
+            ExecStop::MaxTurns | ExecStop::MaxCost | ExecStop::TimedOut => 2,
+            ExecStop::Incomplete => 3,
+            ExecStop::AwaitingInput => EXIT_AWAITING_INPUT,
             ExecStop::Interrupted => 130,
             _ => 1,
         }
@@ -168,6 +204,9 @@ pub struct ExecOptions {
     pub max_cost: Option<f64>,
     /// How long to wait for the core to flush and shut down.
     pub shutdown_timeout: Duration,
+    /// Exit `0` even when the reply was cut off for length or the output
+    /// contract failed. Off by default: those exit `3`.
+    pub allow_incomplete: bool,
 }
 
 impl Default for ExecOptions {
@@ -176,6 +215,7 @@ impl Default for ExecOptions {
             output: OutputFormat::Text,
             max_cost: None,
             shutdown_timeout: Duration::from_secs(10),
+            allow_incomplete: false,
         }
     }
 }
@@ -195,10 +235,32 @@ impl ExecOptions {
         self.max_cost = Some(dollars);
         self
     }
+
+    /// Treats a truncated reply or a failed output contract as finished.
+    #[must_use]
+    pub fn allow_incomplete(mut self, yes: bool) -> Self {
+        self.allow_incomplete = yes;
+        self
+    }
 }
 
 /// The reason a denied call gives the model.
 pub const NON_INTERACTIVE_DENIAL: &str = "not permitted in non-interactive mode: this call needs approval and there is no one to ask. Use a different approach, or ask the user to rerun with a more permissive --mode or an allow rule.";
+
+/// Why a finished run counts as incomplete, if it does.
+fn incomplete(verdict: &RunVerdict) -> Option<String> {
+    if let Completion::Truncated { finish_reason } = &verdict.completion {
+        return Some(format!(
+            "the reply was cut off ({finish_reason}) before the model finished"
+        ));
+    }
+    let check = verdict.deliverable.as_ref().filter(|d| d.failed())?;
+    Some(format!(
+        "the output contract failed for {}: {}",
+        check.path,
+        check.detail.as_deref().unwrap_or(&check.status_name())
+    ))
+}
 
 fn io_err(e: std::io::Error) -> CoreError {
     CoreError::io("output", e)
@@ -293,13 +355,42 @@ impl<W: Write, E: Write> Sink<'_, W, E> {
     }
 }
 
+/// Nobody can answer: let the gate use the default, or stop the run and keep
+/// the question.
+async fn headless_input<W: Write, E: Write>(
+    handle: &CoreHandle,
+    sink: &mut Sink<'_, W, E>,
+    result: &mut ExecResult,
+    request: HumanInputRequest,
+) -> Result<()> {
+    if request.default.is_some() {
+        return handle
+            .respond_input(request.id, UserAnswer::Unavailable)
+            .await;
+    }
+    if result.pending_input.is_some() {
+        return Ok(());
+    }
+    if sink.format == OutputFormat::Text {
+        writeln!(
+            sink.err,
+            "input needed: {}",
+            serde_json::to_string(&request)?
+        )
+        .map_err(io_err)?;
+    }
+    result.pending_input = Some(request);
+    handle.interrupt().await
+}
+
 /// Runs one prompt on a started core and returns the result.
 ///
 /// `events` is the receiver [`CoreBuilder::start`](crate::CoreBuilder::start)
 /// returned with `handle`. Cancelling `interrupt` sends `Op::Interrupt`; the
 /// run then ends as [`ExecStop::Interrupted`] once the core has made its
 /// history valid and flushed the session. Approvals are always denied with
-/// [`NON_INTERACTIVE_DENIAL`], and the run goes on.
+/// [`NON_INTERACTIVE_DENIAL`], and the run goes on. An `ask_user` question
+/// gets its default, or stops the run as [`ExecStop::AwaitingInput`].
 ///
 /// # Errors
 ///
@@ -363,7 +454,16 @@ pub async fn run_exec<W: Write, E: Write>(
                     .approve(call_id, Decision::deny(NON_INTERACTIVE_DENIAL))
                     .await?;
             }
+            Event::Agent(AgentEvent::InputRequested { request }) => {
+                headless_input(handle, &mut sink, &mut result, request).await?;
+            }
+            Event::Subagent { inner, .. } => {
+                if let AgentEvent::InputRequested { request } = *inner {
+                    headless_input(handle, &mut sink, &mut result, request).await?;
+                }
+            }
             Event::Agent(AgentEvent::TurnStarted { .. }) => turn_text.clear(),
+            Event::Agent(AgentEvent::RunVerdict { verdict }) => result.verdict = Some(verdict),
             Event::Agent(AgentEvent::TextDelta { text }) => turn_text.push_str(&text),
             Event::Agent(AgentEvent::Usage { total, .. }) => {
                 spent = total.cost;
@@ -394,6 +494,7 @@ pub async fn run_exec<W: Write, E: Write>(
                     Some(StopReason::Finished) => ExecStop::Finished,
                     Some(StopReason::Steps) => ExecStop::MaxTurns,
                     Some(StopReason::Budget) => ExecStop::MaxCost,
+                    _ if result.pending_input.is_some() => ExecStop::AwaitingInput,
                     Some(StopReason::Interrupted) if cost_hit => ExecStop::MaxCost,
                     Some(StopReason::Interrupted) => ExecStop::Interrupted,
                     Some(StopReason::Aborted) => {
@@ -408,8 +509,23 @@ pub async fn run_exec<W: Write, E: Write>(
                         });
                         ExecStop::Error
                     }
+                    Some(StopReason::TimedOut) => ExecStop::TimedOut,
+                    Some(StopReason::OutputRejected) => {
+                        result.error.get_or_insert_with(|| {
+                            "the run was stopped: the model wrote a line that would read as \
+another turn"
+                                .into()
+                        });
+                        ExecStop::Error
+                    }
                     _ => ExecStop::Error,
                 };
+                if result.stop_reason == ExecStop::Finished && !opts.allow_incomplete {
+                    if let Some(why) = result.verdict.as_ref().and_then(incomplete) {
+                        result.stop_reason = ExecStop::Incomplete;
+                        result.error = Some(why);
+                    }
+                }
                 if result.stop_reason == ExecStop::Error && result.error.is_none() {
                     result.error = Some("the run failed".into());
                 }

@@ -1,0 +1,5 @@
+[
+  {"type": "resume"},
+  {"type": "fresh", "reasons": ["model_changed", "conversation_advanced"]},
+  {"type": "fresh", "reasons": ["resume_rejected"]}
+]

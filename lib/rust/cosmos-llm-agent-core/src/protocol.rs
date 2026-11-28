@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use cosmos_llm::{ContentBlock, Reasoning};
 use cosmos_llm_coding_tools::FileDiff;
+use cosmos_llm_tool::human_input::UserAnswer;
 use cosmos_llm_tool::{AgentEvent, Decision, StopReason, TokenUsage, ToolHints, UsageLedger};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -75,6 +76,14 @@ pub enum Op {
         /// `<repo>/.cosmos/permissions.trongo`.
         #[serde(default, skip_serializing_if = "is_false")]
         remember: bool,
+    },
+    /// Answer an `AgentEvent::InputRequested` (from `Event::Agent` or
+    /// `Event::Subagent`), raised by the `ask_user` tool.
+    RespondInput {
+        /// The request's id.
+        request_id: String,
+        /// The answer, or that it was declined or cannot be given.
+        answer: UserAnswer,
     },
     /// Switch models for the next request.
     SetModel {

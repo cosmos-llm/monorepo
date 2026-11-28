@@ -124,7 +124,7 @@ module Cosmos
           assert_equal({ 'command' => 'cargo test' },
                        JSON.parse(assistant['tool_calls'][0].dig('function', 'arguments')))
           assert_equal(%w[tool tool], messages[3, 2].map { |m| m['role'] })
-          assert_equal(["Tool error: Error executing tool 'run': tests failed", 'fn main() {}'],
+          assert_equal(['{"error":"tests failed","type":"RuntimeError"}', 'fn main() {}'],
                        messages[3, 2].map { |m| m['content'] })
 
           # The reminder is a user message right after the fourth failure's result.

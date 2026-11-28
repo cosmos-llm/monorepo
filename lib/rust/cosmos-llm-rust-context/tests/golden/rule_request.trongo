@@ -1,0 +1,6 @@
+{
+  :applies ["contrast" "anti-slop"]
+  :exemptions ["contrast"]
+  :invariants ["typography"]
+  :requires ["typography" "motion"]
+}

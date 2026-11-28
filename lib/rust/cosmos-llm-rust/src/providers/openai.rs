@@ -629,6 +629,7 @@ pub(crate) fn parse_openai_chunk(
         tool_calls,
         usage,
         thinking: thinking_delta(delta),
+        ..StreamChunk::default()
     };
 
     Ok(if chunk.is_empty() { None } else { Some(chunk) })

@@ -3,6 +3,7 @@
 require 'json'
 
 require_relative 'observe/version'
+require_relative 'observe/data_files'
 require_relative 'observe/rules'
 require_relative 'observe/redactor'
 require_relative 'observe/payload'
@@ -22,8 +23,9 @@ module Cosmos
     #   +Cosmos::Llm::Tool::Loop+.
     #
     # The rules and the shared fixtures belong to the Rust crate
-    # +cosmos-llm-observe+ ({RUST_CRATE_DIR}); this gem reads the same files,
-    # so the two implementations cannot drift apart.
+    # +cosmos-llm-observe+ ({RUST_CRATE_DIR}); this gem reads the same rules
+    # file in a checkout of the repository, and the copy a packaged gem ships
+    # otherwise ({DataFiles}), so the two implementations cannot drift apart.
     #
     # @example
     #   text, counts = Cosmos::Llm::Observe.redact('key sk-lf-0123456789abcdef0123')
@@ -31,10 +33,11 @@ module Cosmos
     #   counts # => { "langfuse" => 1 }
     module Observe
       # The Rust crate that owns the canonical rules file and fixtures.
-      RUST_CRATE_DIR = File.expand_path('../../../../../rust/cosmos-llm-observe', __dir__)
+      RUST_CRATE_DIR = DataFiles::RUST_CRATE_DIR
 
-      # The canonical built-in rules file.
-      BUILTIN_RULES_PATH = File.join(RUST_CRATE_DIR, 'data', 'redaction_rules.json')
+      # The built-in rules file: the canonical one in the Rust crate, else
+      # the gem's copy.
+      BUILTIN_RULES_PATH = DataFiles.path('redaction_rules.json')
 
       # Redacts +text+ with the built-in rules.
       #

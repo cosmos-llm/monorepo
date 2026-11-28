@@ -4,6 +4,11 @@
 
 ### Added
 
+- `rubric_from_snapshot` lowers the active `rule` entries into a
+  `cosmos_llm_evaluate::rubric::Rubric` (id, name, `Check:` line), and
+  `rubric_section` renders it as a tail `rule_pack` section with
+  `conversation` stability, labelled `rubric`. Adds a dependency on
+  `cosmos-llm-evaluate` without default features.
 - `extract` (default feature): `Extractor`, memory extraction as a
   `cosmos-llm-predict` signature (`signature()`, `predictor()`) with the
   admission test as its instructions and the JSON adapter. Post-processing in

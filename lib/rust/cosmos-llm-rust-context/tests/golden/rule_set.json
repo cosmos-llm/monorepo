@@ -1,0 +1,13 @@
+{
+  "packs": [
+    { "slug": "typography", "body": "Use a modular scale." },
+    {
+      "slug": "anti-slop",
+      "body": "No emoji as icons.",
+      "checks": [{ "id": "anti-slop/p0" }]
+    },
+    { "slug": "contrast", "body": "Keep body text at 4.5:1." }
+  ],
+  "roots": ["/repo/.cosmos/rules"],
+  "future": ["motion"]
+}

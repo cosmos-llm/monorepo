@@ -16,9 +16,14 @@
 //! 1. `initialize`, declaring no file-system or terminal capabilities, so
 //!    the agent uses its own tools.
 //! 2. `session/load` when the turn resumes a session and the agent can load
-//!    one (the history it replays is not re-sent as events), otherwise
-//!    `session/new`. [`RunOutcome::resumed`](crate::RunOutcome::resumed)
-//!    says which.
+//!    one (the history it replays is not re-sent as events), otherwise, or
+//!    when the load returns an error, `session/new`.
+//!    [`RunOutcome::resumed`](crate::RunOutcome::resumed) says which. A new
+//!    session in place of a stored one gets
+//!    [`ProtocolTurn::fallback_prompt`](crate::ProtocolTurn::fallback_prompt)
+//!    when there is one (the full transcript, from
+//!    [`run_resumable`](crate::run_resumable)), after an
+//!    `AgentEvent::SessionReseeded`.
 //! 3. With a model: `session/set_config_option`, falling back to
 //!    `session/set_model`. If neither works the run fails rather than using
 //!    another model.

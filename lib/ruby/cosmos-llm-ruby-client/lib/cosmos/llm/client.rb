@@ -12,6 +12,7 @@ require 'cosmos/llm/protocols/chat_completions'
 require 'cosmos/llm/providers'
 require 'cosmos/llm/egress'
 require 'cosmos/llm/response_schema'
+require 'cosmos/llm/instrumentation'
 require 'cosmos/llm/reasoning'
 require 'cosmos/llm/think_tags'
 
@@ -173,7 +174,7 @@ module Cosmos
 
         params = process_params(params)
         check_egress!(:completion, params)
-        @provider.completion(params)
+        instrumented(:completion, params) { @provider.completion(params) }
       end
 
       # Performs a chat completion request (alias for completion)
@@ -198,7 +199,7 @@ module Cosmos
 
         params = process_params(params)
         check_egress!(:completion, params)
-        @provider.completion(params)
+        instrumented(:completion, params) { @provider.completion(params) }
       end
 
       # Performs an embedding request
@@ -227,7 +228,7 @@ module Cosmos
 
         params = process_params(params)
         check_egress!(:embedding, params)
-        @provider.embedding(**params)
+        instrumented(:embedding, params) { @provider.embedding(**params) }
       rescue NotImplementedError
         provider_name = @provider.class.name.split('::').last
         raise NotImplementedError,
@@ -273,7 +274,7 @@ module Cosmos
 
         params = process_params(params)
         check_egress!(:stream, params)
-        @provider.stream(params, &block)
+        instrumented(:stream, params) { @provider.stream(params, &block) }
       rescue NotImplementedError
         provider_name = @provider.class.name.split('::').last
         raise NotImplementedError,
@@ -565,10 +566,7 @@ module Cosmos
         check_egress!(route, params)
         hook = before_send && egress_checked(route, before_send)
         options = hook ? { before_send: hook } : {}
-        return split_stream(params, options, split, &block) if block
-
-        message = Client.message_from(@provider.completion(params, **options), params)
-        split ? ThinkTags.split_message(message) : message
+        instrumented(route, params) { provider_reply(params, options, split, &block) }
       end
 
       # Removes the +split_think_tags+ option, which is ours, not the
@@ -671,6 +669,16 @@ module Cosmos
         protocol = Cosmos::Llm::Protocols::ChatCompletions
         params.merge(messages: protocol.render(params[:messages], provider: slug, model: params[:model]))
       end
+
+      def provider_reply(params, options, split, &block)
+        return split_stream(params, options, split, &block) if block
+
+        message = Client.message_from(@provider.completion(params, **options), params)
+        split ? ThinkTags.split_message(message) : message
+      end
+
+      # Sends +request+ and +usage+ events for the provider call in the block.
+      def instrumented(operation, params, &) = Instrumentation.request(operation, provider_slug, params, &)
 
       # Removes the +egress_policy+ option, so it is not passed to the provider.
       #

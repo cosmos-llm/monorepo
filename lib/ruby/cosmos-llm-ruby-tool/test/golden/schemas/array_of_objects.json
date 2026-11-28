@@ -1,0 +1,112 @@
+{
+  "openai": {
+    "type": "function",
+    "function": {
+      "name": "array_of_objects",
+      "description": "An array of objects",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "description": "Who to invite",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "age": {
+                  "type": "integer"
+                },
+                "emails": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "people"
+        ]
+      }
+    }
+  },
+  "anthropic": {
+    "name": "array_of_objects",
+    "description": "An array of objects",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "description": "Who to invite",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "age": {
+                "type": "integer"
+              },
+              "emails": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "people"
+      ]
+    }
+  },
+  "json_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "array_of_objects",
+    "description": "An array of objects",
+    "type": "object",
+    "properties": {
+      "people": {
+        "type": "array",
+        "description": "Who to invite",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "age": {
+              "type": "integer"
+            },
+            "emails": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "people"
+    ]
+  }
+}

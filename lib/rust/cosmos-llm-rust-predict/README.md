@@ -89,6 +89,30 @@ so a fully cached prediction reports `None`, which means "nothing spent", not
   `critique::parse_transcript` reads it with the streaming tagged parser and
   re-scores every round on the host.
 
+## Protocol conformance
+
+`conformance::Conformance` measures whether a model follows a tagged output
+protocol, not whether its answers are right. A `Protocol` is a grammar, a
+function rendering an example as messages, and a function reading the
+parsed events into a result; `Protocol::critique(panel, render)` is the
+one-call critique format. Each reply is drained through a lenient parser so
+that every warning is recorded, even one after the result, and classified
+by `cosmos_llm_evaluate::conformance::classify`.
+
+```rust
+let report = Conformance::new(Protocol::critique(panel, render), model)
+    .model_id("claude-sonnet-5-5")
+    .run(&devset)
+    .await;
+println!("{}", report.summary());   // ... 90.0% shipped, 95.0% clean (18/20 shipped, ...)
+record_health(&health, &report, DEFAULT_HEALTH_TTL);   // marks the model if a run degraded
+```
+
+A failed call is a `failed` row, never an error for the whole run, and does
+not mark the model's health: that is `ModelHealth::mark_failure`'s job.
+Feed daily reports to `cosmos_llm_evaluate::ratchet` to decide when a model
+becomes a module's default.
+
 Anything implementing `Module` (inputs and `CallOptions` in, a `Prediction`
 out) nests inside the others. `CallOptions` passed to an outer module are
 layered over each inner module's defaults, which is how `BestOfN` raises the

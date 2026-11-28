@@ -5,10 +5,12 @@ use std::process::Stdio;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::launch::Invocation;
 use crate::spec::PromptMethod;
+use crate::steer::Steering;
 
 /// How much of stderr is kept for error messages.
 pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
@@ -63,6 +65,8 @@ pub struct BackendProcess {
     stderr: Option<JoinHandle<String>>,
     stdin: Option<JoinHandle<()>>,
     stdin_pipe: Option<ChildStdin>,
+    /// Lines for a stdin kept open for steering.
+    stdin_lines: Option<mpsc::UnboundedSender<String>>,
     prompt_file: Option<PathBuf>,
 }
 
@@ -72,7 +76,9 @@ pub struct BackendProcess {
 /// pipe) before closing stdin.
 ///
 /// For [`PromptMethod::Protocol`] stdin stays open for the protocol; take it
-/// with [`BackendProcess::take_stdin`].
+/// with [`BackendProcess::take_stdin`]. With [`Steering::StdinJsonl`] it
+/// stays open after the payload for [`BackendProcess::write_line`], until
+/// [`BackendProcess::close_stdin`].
 ///
 /// # Errors
 ///
@@ -113,11 +119,27 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
     };
 
     let stdin_pipe = if protocol { child.stdin.take() } else { None };
+    let (stdin_lines, lines) = if inv.steering == Steering::StdinJsonl {
+        let (tx, rx) = mpsc::unbounded_channel::<String>();
+        (Some(tx), Some(rx))
+    } else {
+        (None, None)
+    };
     let stdin = match (child.stdin.take(), inv.stdin.clone()) {
         (Some(mut pipe), Some(payload)) => Some(tokio::spawn(async move {
             // A CLI that exits without reading stdin closes the pipe; that
             // is its business, and its exit status will say so.
             let _ = pipe.write_all(payload.as_bytes()).await;
+            if let Some(mut rx) = lines {
+                let _ = pipe.flush().await;
+                while let Some(line) = rx.recv().await {
+                    if pipe.write_all(line.as_bytes()).await.is_err() || pipe.flush().await.is_err()
+                    {
+                        // Dropping the receiver makes later sends fail.
+                        break;
+                    }
+                }
+            }
             let _ = pipe.shutdown().await;
         })),
         _ => None,
@@ -150,6 +172,7 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
         stderr,
         stdin,
         stdin_pipe,
+        stdin_lines,
         prompt_file: inv.prompt_file.as_ref().map(|f| f.path.clone()),
     })
 }
@@ -186,6 +209,25 @@ impl BackendProcess {
         self.stdin_pipe.take()
     }
 
+    /// Whether stdin is still open for [`write_line`](Self::write_line).
+    pub fn stdin_open(&self) -> bool {
+        self.stdin_lines.as_ref().is_some_and(|tx| !tx.is_closed())
+    }
+
+    /// Queues a line for a stdin kept open for steering, after the payload
+    /// and any earlier lines. Returns false when stdin is not open.
+    pub fn write_line(&self, line: String) -> bool {
+        self.stdin_lines
+            .as_ref()
+            .is_some_and(|tx| tx.send(line).is_ok())
+    }
+
+    /// Closes a stdin kept open for steering once the queued lines are
+    /// written.
+    pub fn close_stdin(&mut self) {
+        self.stdin_lines = None;
+    }
+
     /// The process id, while it runs.
     pub fn id(&self) -> Option<u32> {
         self.child.id()
@@ -219,6 +261,7 @@ impl BackendProcess {
         // pipe, or reading its input, can finish.
         self.stdout = None;
         self.stdin_pipe = None;
+        self.stdin_lines = None;
         let status = match grace {
             Some(g) => match tokio::time::timeout(g, self.child.wait()).await {
                 Ok(status) => status?,

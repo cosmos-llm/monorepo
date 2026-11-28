@@ -69,5 +69,12 @@
       },
       "type": "item.completed"
     }
+  },
+  {
+    "type": "session_reseeded",
+    "backend": "claude",
+    "reasons": [
+      "resume_rejected"
+    ]
   }
 ]

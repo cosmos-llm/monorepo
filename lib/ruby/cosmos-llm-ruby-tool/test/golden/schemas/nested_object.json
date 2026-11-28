@@ -1,0 +1,130 @@
+{
+  "openai": {
+    "type": "function",
+    "function": {
+      "name": "nested_object",
+      "description": "Nested objects",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "object",
+            "properties": {
+              "street": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "geo": {
+                "type": "object",
+                "properties": {
+                  "lat": {
+                    "type": "number"
+                  },
+                  "lon": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "lat",
+                  "lon"
+                ]
+              }
+            },
+            "required": [
+              "street",
+              "city"
+            ]
+          }
+        },
+        "required": [
+          "address"
+        ]
+      }
+    }
+  },
+  "anthropic": {
+    "name": "nested_object",
+    "description": "Nested objects",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            },
+            "city": {
+              "type": "string"
+            },
+            "geo": {
+              "type": "object",
+              "properties": {
+                "lat": {
+                  "type": "number"
+                },
+                "lon": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lat",
+                "lon"
+              ]
+            }
+          },
+          "required": [
+            "street",
+            "city"
+          ]
+        }
+      },
+      "required": [
+        "address"
+      ]
+    }
+  },
+  "json_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "nested_object",
+    "description": "Nested objects",
+    "type": "object",
+    "properties": {
+      "address": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "geo": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number"
+              },
+              "lon": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "lat",
+              "lon"
+            ]
+          }
+        },
+        "required": [
+          "street",
+          "city"
+        ]
+      }
+    },
+    "required": [
+      "address"
+    ]
+  }
+}

@@ -130,10 +130,12 @@
 
 #[cfg(feature = "async")]
 pub mod context;
+pub mod contract;
 pub mod definition;
 pub mod error;
 pub mod executor;
 pub mod fs;
+pub mod human_input;
 pub mod idempotency;
 pub mod loop_guard;
 pub mod output_limit;
@@ -153,6 +155,10 @@ pub mod agent;
 #[cfg(feature = "agent")]
 pub mod approval;
 #[cfg(feature = "agent")]
+pub mod completion;
+#[cfg(feature = "agent")]
+pub mod deadline;
+#[cfg(feature = "agent")]
 pub mod events;
 #[cfg(feature = "agent")]
 pub mod failure;
@@ -167,6 +173,7 @@ pub mod timeline;
 
 #[cfg(feature = "async")]
 pub use context::{ProgressSink, ToolContext};
+pub use contract::{DeliverableCheck, DeliverableStatus, OutputContract, RunWrites};
 pub use definition::{Handler, ToolDefinition};
 pub use error::ToolError;
 pub use executor::Executor;
@@ -182,10 +189,18 @@ pub use spec::{ToolEffect, ToolHints, ToolSpec};
 
 #[cfg(feature = "agent")]
 pub use agent::{
-    event_channel, AgentLoop, Completer, LoopEvent, RunHandles, RunOutcome, StopReason, TokenUsage,
+    event_channel, AgentLoop, Completer, LoopEvent, RoleGuard, RunHandles, RunOutcome, StopReason,
+    TokenUsage,
 };
 #[cfg(feature = "agent")]
 pub use approval::{AllowAll, ApprovalRequest, ApprovalScope, Approver, Decision, FnApprover};
+#[cfg(feature = "agent")]
+pub use completion::{Completion, CompletionEvidence, RunVerdict};
+#[cfg(feature = "agent")]
+pub use deadline::{
+    run_rounds, BestSoFar, Candidate, DeadlineHit, DeadlineKind, Deadlines, RoundResult,
+    RoundsOutcome, RoundsStatus,
+};
 #[cfg(feature = "agent")]
 pub use events::{AgentEvent, ToolOrigin, ToolOutcome, TurnStop};
 #[cfg(feature = "agent")]

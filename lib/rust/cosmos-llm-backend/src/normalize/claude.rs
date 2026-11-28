@@ -249,6 +249,13 @@ impl Claude {
             out.usage(usage);
         }
         if frame.get("is_error").and_then(Value::as_bool) == Some(true) {
+            // Version-stable: a rejected `--resume` fails before any model
+            // call, so it reports no turns and no API time. Prose is only a
+            // fallback (`ResumeSpec::rejected_patterns`).
+            let zero = |k: &str| frame.get(k).and_then(Value::as_u64) == Some(0);
+            if zero("num_turns") && zero("duration_api_ms") {
+                out.resume_rejected = true;
+            }
             let errors: Vec<&str> = frame
                 .get("errors")
                 .and_then(Value::as_array)

@@ -17,6 +17,10 @@ module Cosmos
 
       # Raised when a tool has no execution handler.
       class NoHandlerError < Error; end
+
+      # Raised when a tool runs longer than its +timeout+. (Not
+      # +Cosmos::Llm::TimeoutError+, which is a request timing out.)
+      class ToolTimeoutError < Error; end
     end
   end
 end

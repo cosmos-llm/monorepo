@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::detect::Detected;
 use crate::spec::{ApprovalRouting, BackendSpec, Condition, PromptMethod, StdinFormat};
+use crate::steer::Steering;
 
 /// Whether the backend may act without asking.
 ///
@@ -75,6 +76,11 @@ pub struct Turn {
     /// Supervised or unattended.
     #[serde(default)]
     pub posture: Posture,
+    /// Keep an input channel open for mid-turn messages, when the spec has
+    /// one ([`BackendSpec::steering`]). [`crate::run()`] sets it when
+    /// [`RunOptions::steer`](crate::RunOptions::steer) is given.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub steer: bool,
 }
 
 fn yes() -> bool {
@@ -94,7 +100,15 @@ impl Turn {
             new_session_id: None,
             uses_tools: true,
             posture: Posture::Supervised,
+            steer: false,
         }
+    }
+
+    /// Keeps an input channel open for steering.
+    #[must_use]
+    pub fn steer(mut self, on: bool) -> Self {
+        self.steer = on;
+        self
     }
 
     /// Sets the model.
@@ -174,6 +188,19 @@ pub struct Invocation {
     /// For [`PromptMethod::Protocol`]: what to send once the protocol is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<ProtocolTurn>,
+    /// The turn continues a stored session, so a resume rejection is
+    /// possible (see [`crate::resume::ResumeFailure`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub resuming: bool,
+    /// The input channel kept open for steering. With
+    /// [`Steering::StdinJsonl`] stdin stays open after the prompt line.
+    #[serde(default, skip_serializing_if = "Steering::is_none")]
+    pub steering: Steering,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The parts of a [`Turn`] a protocol backend (ACP) receives over its
@@ -195,6 +222,10 @@ pub struct ProtocolTurn {
     /// Who answers the agent's permission requests when no approver is set.
     #[serde(default)]
     pub posture: Posture,
+    /// Sent instead of `prompt` when the session to resume cannot be loaded
+    /// and a new one is made: the prompt with the full transcript (`-1130`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_prompt: Option<String>,
 }
 
 /// A prompt file to write before spawning, and remove afterwards.
@@ -328,7 +359,15 @@ pub fn plan(
         .prompt_delivery
         .max_arg_bytes
         .unwrap_or_else(default_max_arg_bytes);
-    for method in &spec.prompt_delivery.methods {
+    let steering = steering_of(spec, turn);
+    // Steering by stdin sends the prompt the same way, as the first line.
+    let stdin_only = [PromptMethod::Stdin];
+    let methods: &[PromptMethod] = if steering == Steering::StdinJsonl {
+        &stdin_only
+    } else {
+        &spec.prompt_delivery.methods
+    };
+    for method in methods {
         let inv = match method {
             PromptMethod::Protocol => {
                 let mut inv = build(spec, detected, turn, &program, *method, None, None, None);
@@ -338,11 +377,13 @@ pub fn plan(
                     images: turn.images.clone(),
                     resume_session_id: turn.resume_session_id.clone(),
                     posture: turn.posture,
+                    fallback_prompt: None,
                 });
                 inv
             }
             PromptMethod::Stdin => {
                 let payload = match spec.prompt_delivery.stdin_format {
+                    _ if steering == Steering::StdinJsonl => stream_json_user_message(&turn.prompt),
                     StdinFormat::Text => turn.prompt.clone(),
                     StdinFormat::StreamJson => stream_json_user_message(&turn.prompt),
                 };
@@ -397,6 +438,8 @@ pub fn plan(
                 )
             }
         };
+        let mut inv = inv;
+        inv.steering = steering;
         return Ok(inv);
     }
     Err(LaunchError::PromptTooLarge {
@@ -432,6 +475,7 @@ fn build(
         .map(|d| d.to_string_lossy().into_owned())
         .collect();
     let resuming = turn.resume_session_id.is_some();
+    let steering = !steering_of(spec, turn).is_none();
 
     let scalar = |name: &str| -> Option<&str> {
         match name {
@@ -454,6 +498,7 @@ fn build(
             Condition::Supervised => turn.posture == Posture::Supervised,
             Condition::Resuming => resuming,
             Condition::Fresh => !resuming,
+            Condition::Steering => steering,
         });
         if !holds {
             continue;
@@ -501,6 +546,17 @@ fn build(
         stdin,
         prompt_file,
         protocol: None,
+        resuming,
+        steering: Steering::None,
+    }
+}
+
+/// The input channel a turn gets: the spec's, when the turn asks for one.
+fn steering_of(spec: &BackendSpec, turn: &Turn) -> Steering {
+    if turn.steer {
+        spec.steering.clone()
+    } else {
+        Steering::None
     }
 }
 
@@ -688,6 +744,58 @@ mod tests {
         let mut plain = acp_spec();
         plain.stream_format = crate::spec::StreamFormat::Plain;
         assert!(plain.validate().is_err());
+    }
+
+    #[test]
+    fn a_steered_claude_turn_keeps_its_prompt_on_stdin_as_stream_json() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("hi", "/w")
+            .posture(Posture::Unattended)
+            .steer(true);
+        let inv = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(inv.steering, Steering::StdinJsonl);
+        assert_eq!(inv.prompt_method, PromptMethod::Stdin);
+        assert!(inv
+            .args
+            .windows(2)
+            .any(|w| w == ["--input-format", "stream-json"]));
+        assert_eq!(
+            inv.stdin.as_deref(),
+            Some(stream_json_user_message("hi").as_str())
+        );
+        // Codex has no channel: the flag changes nothing.
+        let inv = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(inv.steering, Steering::None);
+        assert_eq!(inv.stdin.as_deref(), Some("hi"));
+    }
+
+    #[test]
+    fn steering_must_fit_the_spec() {
+        let mut spec = acp_spec();
+        spec.steering = Steering::StdinJsonl;
+        assert!(spec.validate().is_err());
+        spec.steering = Steering::Rpc {
+            method: "session/steer".into(),
+        };
+        spec.validate().unwrap();
+        let mut claude = Registry::builtin().get("claude").unwrap().clone();
+        claude.steering = Steering::None;
+        assert!(
+            claude.validate().is_err(),
+            "a steering rule with no steering"
+        );
     }
 
     #[test]

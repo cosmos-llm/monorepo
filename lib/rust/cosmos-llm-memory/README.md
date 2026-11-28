@@ -84,6 +84,26 @@ project, reference, rule. The profile renders its `- Label: value` lines
 under `### Profile`. Other buckets render `- **name** — description` with the
 body indented below. Rules go last, under `### Verified rules`, as a rubric.
 
+## Self-check rubric
+
+`rubric_from_snapshot` turns the active `rule` entries into a
+`cosmos_llm_evaluate::rubric::Rubric`: the entry id, the name as the
+assertion, and the body's `Check:` line (or the description, or the body) as
+the check. `rubric_section` renders it as a `rule_pack` section at the tail
+of the plan, asking the model to check every rule, fix failures in place,
+and emit one `<scorecard>`. `cosmos_llm_evaluate::rubric::check` audits that
+card: every rule covered, no row failed. It tells you what the model
+reported, not what it did.
+
+```rust
+let rubric = rubric_from_snapshot(&store.snapshot()?);
+if let Some(section) = rubric_section(&rubric) {
+    plan = plan.with_section(section);
+}
+// after the reply:
+let coverage = cosmos_llm_evaluate::rubric::check_output(&rubric, Some(&reply));
+```
+
 ## Profile
 
 `merge_profile` (a pure function on an entry, and a store method on the

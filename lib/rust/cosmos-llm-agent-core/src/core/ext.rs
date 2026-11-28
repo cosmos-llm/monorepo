@@ -24,6 +24,7 @@ pub(super) struct BuilderExt {
     pub commands: CommandSet,
     pub agents: Option<AgentSet>,
     pub subagents: Option<SubagentOptions>,
+    pub skills: Option<crate::skill::SkillSet>,
 }
 
 /// The core's extension state, held in `Shared`.

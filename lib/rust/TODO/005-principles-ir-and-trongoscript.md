@@ -55,10 +55,19 @@ truncation) are functions IR → IR.
 | `PlanDigest`, `CacheDrift`, `TokenBlame` | `cosmos-llm-context` | `PromptPlan::digest` | session log (`Record::PromptDigest`), diagnostics | ../TODO/-1101 |
 | `IntentSignal`, `Detector`, `SectionKey`, `Utterance`, `SignalLatch` | `cosmos-llm-context` | config; host (messages lowered to utterances); `SignalLatch::update` | `RunProfile::signals`, `PromptPlan::gate_on_signals`, conversation store | ../TODO/-1102 |
 | `Catalog`, `CatalogEntry`, `BodyRef` | `cosmos-llm-context` | config, skill/reference loaders | `Catalog::lower` → `PromptSection`; `catalog_fetch` (`cosmos-llm-tool`) | ../TODO/-1103 |
+| `RulePack`, `CheckRef`, `RuleSet`, `RuleRequest`, `ResolvedRules` | `cosmos-llm-context` | `<root>/<slug>.md` files, config | `ResolvedRules::to_section` → `PromptSection` (kind `rule_pack`); strict mode for a repo lint | ../TODO/-1104 |
 | `TaggedGrammar`, `TaggedEvent`, `ParserWarning` | `cosmos-llm-adapter` | grammar files; `TaggedStreamParser` | predict adapters (`TaggedAdapter`), critique consumers | ../TODO/-1111 |
 | `Panel`, `Judgment`, `Round`, `CritiqueReport` | `cosmos-llm-evaluate` | panel files; `Panel::close_round`, `Panel::conclude` | predict's `Critique`, `metrics::critique_*` | ../TODO/-1110 |
 | `Transcript`, `ShipClaim` | `cosmos-llm-predict` | `critique::lower_transcript` (from `TaggedEvent`s) | callers of a one-call critique | ../TODO/-1110 |
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
+| `StreamWarning`, `MarkerProtocol`, `Marker` | `cosmos-llm` | `integrity` stream filters | loop (`AgentEvent::StreamWarning`, `::Marker`), completion verdict | ../TODO/-1119 |
+| `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
+| `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |
+| `Deadlines`, `DeadlineHit`, `RoundsOutcome`, `Candidate` | `cosmos-llm-tool` | config; the loop's deadline clock; `run_rounds` | loop (`AgentEvent::DeadlineReached`, `RunOutcome::deadline`), candidate producers | ../TODO/-1121 |
+| `Rubric`, `RubricRule`, `Scorecard`, `Coverage` | `cosmos-llm-evaluate` | rubric files; memory's `rubric_from_snapshot`; `rubric::split` (from a reply) | `Rubric::prompt_text` → memory's `rubric_section`; `rubric::check`, `metrics::rubric_adherence` | ../TODO/-1109 |
+| `Observation`, `Outcome`, `ConformanceReport` | `cosmos-llm-evaluate` | predict's `Protocol::observe` / `Conformance::run` | `DailyStat::from_report`, predict's `record_health` | ../TODO/-1112 |
+| `DailyStat`, `RatchetPolicy`, `RatchetDecision` | `cosmos-llm-evaluate` | conformance reports, config | `ratchet::evaluate` → whoever sets a module's default model | ../TODO/-1112 |
+| `HealthMark` | `cosmos-llm` | `ModelHealth::mark` (conformance, failure classes, manual) | fallback routing (`first_healthy`), persistence (`marks`/`load`) | ../TODO/-1112 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |
@@ -67,6 +76,7 @@ truncation) are functions IR → IR.
 | `Record` (session log line) | `cosmos-llm-agent-core` | thread driver | log writer, replay | 200 |
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |
 | `AgentSpec`, `CommandSpec`, `HookSpec` | `cosmos-llm-agent-core` | `.trongo` / markdown files | core | 230, 240 |
+| `SkillRegistry`, `SkillRoot`, `SkillSpec`, `SkillSet` | `cosmos-llm-agent-core` | config; `SKILL.md` folders (`SkillRegistry::load`) | `SkillSet::lower` → `PromptSection` (via `Catalog`); `load_skill` tool; core | ../TODO/-1105 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is

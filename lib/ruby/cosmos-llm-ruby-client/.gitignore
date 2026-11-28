@@ -42,3 +42,6 @@ devenv.local.nix
 
 # pre-commit
 .pre-commit-config.yaml
+
+# Copies of the Rust crate's data files, written by `rake data:sync`
+/data/

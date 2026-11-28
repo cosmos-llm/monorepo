@@ -87,6 +87,11 @@ fn model_info() {
 }
 
 #[test]
+fn health_marks() {
+    check::<Vec<cosmos_llm::HealthMark>>("health_marks");
+}
+
+#[test]
 fn egress_policy_and_denial() {
     check::<cosmos_llm::EgressPolicy>("egress_policy");
     check::<cosmos_llm::EgressDenial>("egress_denial");
@@ -100,6 +105,16 @@ fn usage_with_provenance() {
 #[test]
 fn completion_request() {
     check::<CompletionRequestEq>("completion_request");
+}
+
+#[test]
+fn stream_chunk_with_a_warning_and_markers() {
+    check::<StreamChunk>("stream_chunk_filtered");
+}
+
+#[test]
+fn marker_protocol() {
+    check::<cosmos_llm::MarkerProtocol>("marker_protocol");
 }
 
 /// `CompletionRequest` holds a cancellation token, which has no equality, so

@@ -1,0 +1,59 @@
+[
+  {
+    "id": "call_1",
+    "key": "palette",
+    "kind": "choice",
+    "prompt": "Which palette?",
+    "schema": {
+      "enum": [
+        "dusk",
+        "neon"
+      ],
+      "type": "string"
+    },
+    "scope": "conversation",
+    "on_timeout": "abort"
+  },
+  {
+    "id": "call_2",
+    "kind": "confirmation",
+    "prompt": "Deploy to staging?",
+    "schema": {
+      "type": "boolean"
+    },
+    "scope": "run",
+    "timeout_ms": 30000,
+    "on_timeout": "default",
+    "default": false
+  },
+  {
+    "id": "brief",
+    "kind": "form",
+    "prompt": "Tell me about the project",
+    "schema": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "scope": "project",
+    "timeout_ms": 600000,
+    "on_timeout": "skip"
+  },
+  {
+    "id": "o1",
+    "kind": "oauth_prompt",
+    "prompt": "Sign in to GitHub",
+    "schema": null,
+    "scope": "run",
+    "on_timeout": "abort",
+    "detail": {
+      "url": "https://github.com/login/oauth/authorize"
+    }
+  }
+]

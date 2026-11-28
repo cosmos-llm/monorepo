@@ -9,6 +9,17 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList['test/**/test_*.rb']
 end
 
+namespace :data do
+  desc "Copy the Rust crate's shared data files into data/ for packaging"
+  task :sync do
+    require_relative 'lib/cosmos/llm/data_files'
+    Cosmos::Llm::DataFiles.sync!.each { |path| puts "copied #{path}" }
+  end
+end
+
+# A packaged gem reads its own copies of the data files.
+task build: 'data:sync'
+
 namespace :models do
   desc 'Rebuild the model registry snapshot from models.dev ' \
        '(MODELS_DEV_JSON=path converts a saved api.json instead of fetching)'

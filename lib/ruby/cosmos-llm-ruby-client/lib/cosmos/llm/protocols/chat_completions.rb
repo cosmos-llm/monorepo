@@ -16,8 +16,8 @@ module Cosmos
       # Lowering of {Message} values:
       #
       # - A tool result becomes a +role: 'tool'+ message with +tool_call_id+.
-      #   Tool messages take text only, so an image in a result is replaced by
-      #   a note and follows in an extra +user+ message.
+      #   Tool messages take text only, so an image or document in a result
+      #   is replaced by a note and follows in an extra +user+ message.
       # - An assistant turn's tool calls go in +tool_calls+, with
       #   +function.arguments+ as a JSON string; with no text, +content+ is
       #   +null+, as OpenAI returns it.
@@ -37,6 +37,7 @@ module Cosmos
       class ChatCompletions < Protocol
         PROTOCOL = 'Chat completions'
         IMAGE_NOTE = '[image attached in the next message]'
+        FILE_NOTE = '[file attached in the next message]'
 
         def self.operations = %i[chat stream embed models]
         def self.label = PROTOCOL
@@ -331,20 +332,33 @@ module Cosmos
                                        'build it with Message.tool_result'
           end
 
-          images = []
-          out = results.map do |result|
-            held = result.content.grep(Block::Image)
-            images.concat(held.map { |img| part(img) })
-            text = result.text
-            text = [text, IMAGE_NOTE].reject(&:empty?).join("\n") unless held.empty?
-            wire = { 'role' => 'tool', 'tool_call_id' => result.tool_use_id, 'content' => text }
-            wire['name'] = msg.name if msg.name
-            wire
-          end
-          return out if images.empty?
+          moved = results.flat_map { |result| attachments(result) }
+          out = results.map { |result| tool_message(result, msg.name) }
+          return out if moved.empty?
 
-          out + [{ 'role' => 'user',
-                   'content' => [{ 'type' => 'text', 'text' => 'Image from the tool result above:' }, *images] }]
+          lead = moved.all?(Block::Image) ? 'Image from the tool result above:' : 'Files from the tool results above:'
+          out + [{ 'role' => 'user', 'content' => [{ 'type' => 'text', 'text' => lead }, *moved.map { |b| part(b) }] }]
+        end
+
+        # The images and documents in a result, which a +tool+ message
+        # cannot hold.
+        #
+        # @api private
+        def self.attachments(result)
+          result.content.select { |b| b.is_a?(Block::Image) || b.is_a?(Block::Document) }
+        end
+
+        # One +tool+ message: the result's text, with a note when its
+        # attachments follow in the next message.
+        #
+        # @api private
+        def self.tool_message(result, name)
+          held = attachments(result)
+          text = result.text
+          text = [text, held.all?(Block::Image) ? IMAGE_NOTE : FILE_NOTE].reject(&:empty?).join("\n") unless held.empty?
+          wire = { 'role' => 'tool', 'tool_call_id' => result.tool_use_id, 'content' => text }
+          wire['name'] = name if name
+          wire
         end
 
         # Parses a chat-completions response body into an assistant {Message}.

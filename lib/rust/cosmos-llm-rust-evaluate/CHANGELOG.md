@@ -4,6 +4,30 @@
 
 ### Added
 
+- `conformance` module: `Observation` (parser error, other error, parser
+  warnings, result state), `classify` with open-design's ordered rules
+  (`shipped`, `degraded: parse_error | warning | incomplete_result`,
+  `failed: error | no_result`), and `ConformanceReport` with shipped and
+  clean-parse rates and the first protocol problem.
+- `ratchet` module: `evaluate(stats, policy, today)`, a pure promote / hold
+  / demote decision over run-weighted `DailyStat`s. Promote needs every day
+  of the window (14) at shipped ≥ 0.90 and clean parse ≥ 0.95; any day
+  under half the shipped threshold demotes; everything else holds with a
+  `HoldReason` naming missing or failing dates, bad rows, or a bad policy.
+- JSON and trongo golden files for `Observation`, `ConformanceReport`,
+  `RatchetPolicy`, `DailyStat` and `RatchetDecision`.
+- `rubric` module: a versioned `Rubric` of `RubricRule`s (id, assertion,
+  check) that lowers to self-check prompt text and a scorecard JSON schema;
+  the `Scorecard` IR (claimed status, summary, `pass | fail | fixed` rows);
+  `split`, which cuts a reply into prose and `<scorecard>` cards and keeps
+  malformed or unclosed cards as prose; and `check`, a pure audit returning
+  `Coverage` (`pass | fail | missing | skipped`, uncovered, failed and fixed
+  rule ids). Rows match rules by id or by open-design's substring and
+  shared-significant-word rule. JSON and trongo golden files for `Rubric`,
+  `Scorecard` and `Coverage`.
+- `metrics::rubric_adherence` and the registered `rubric_adherence` metric
+  (params `rules`, `gate`): the fraction of rules a self-reported scorecard
+  covers without a failing row.
 - `panel` module: a weighted judge `Panel` (roles, weights, dimensions,
   rubrics, threshold, scale, max rounds, fallback), `Judgment`, `Round`, and
   `CritiqueReport`, all versioned serde IRs with golden files. Pure

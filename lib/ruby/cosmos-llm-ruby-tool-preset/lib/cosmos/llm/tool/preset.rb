@@ -15,9 +15,10 @@ module Cosmos
       #
       # ## Available Presets
       #
-      # ### Virtual Filesystem Tools (require filesystem parameter)
-      # - **read**: Read file contents with line-based slicing
-      # - **write**: Write/update file contents
+      # ### File Tools (take a filesystem, a store or a {Workspace})
+      # - **read**: Read a page of a file as numbered lines (records it as read)
+      # - **write**: Create or replace a file in the store (an existing file must be read first)
+      # - **edit**: Exact-match replacement, or several edits applied all or nothing
       # - **list**: List all files with optional pattern filtering
       # - **glob**: Find files matching glob patterns
       # - **grep**: Search for patterns using regex
@@ -75,6 +76,21 @@ module Cosmos
       # ]
       # ```
       #
+      # ## Sharing one workspace
+      #
+      # The file tools read and write a {Workspace}: a
+      # {VirtualFilesystem::Store}, the read stamps behind the
+      # read-before-write guard, and the limits for spilling large results.
+      # Tools built from the same filesystem object share one, so
+      # +Preset.read(fs)+ and +Preset.edit(fs)+ work together. The store
+      # never changes +fs+ itself; +Preset.workspace(fs).filesystem+ is the
+      # tree after the model's writes.
+      #
+      # ```ruby
+      # ws = Cosmos::Llm::Tool::Preset.workspace(fs, inline_limit: 20_000)
+      # tools = Cosmos::Llm::Tool::Preset.file_tools(ws) # read write edit list glob grep
+      # ```
+      #
       # @see Cosmos::Llm::Tool::Definition
       # @see Cosmos::Llm::VirtualFilesystem::Filesystem
       module Preset
@@ -88,14 +104,38 @@ module Cosmos
         autoload :Diff,         'cosmos/llm/tool/preset/diff'
         autoload :Patch,        'cosmos/llm/tool/preset/patch'
         autoload :ExecContainer, 'cosmos/llm/tool/preset/exec'
+        autoload :Edit,         'cosmos/llm/tool/preset/edit'
+        autoload :Workspace,    'cosmos/llm/tool/preset/workspace'
+        autoload :FileTracker,  'cosmos/llm/tool/preset/file_tracker'
+
+        # A {Workspace} over +source+, for sharing between tools.
+        #
+        # @param source [VirtualFilesystem::Store, VirtualFilesystem::Filesystem, String]
+        # @param options [Hash] see {Workspace#initialize}
+        # @return [Workspace]
+        def self.workspace(source = VirtualFilesystem::Store::Memory.new, **options)
+          Workspace.new(source, **options)
+        end
+
+        # The file tools (+read+, +write+, +edit+, +list+, +glob+, +grep+)
+        # over one workspace.
+        #
+        # @param source [Workspace, VirtualFilesystem::Store, VirtualFilesystem::Filesystem]
+        # @return [Array<Cosmos::Llm::Tool::Definition>]
+        def self.file_tools(source)
+          workspace = Workspace.for(source)
+          %i[read write edit list glob grep].map { |name| public_send(name, workspace) }
+        end
       end
     end
   end
 end
 
 # Require all preset files
+require_relative 'preset/workspace'
 require_relative 'preset/read'
 require_relative 'preset/write'
+require_relative 'preset/edit'
 require_relative 'preset/list'
 require_relative 'preset/glob'
 require_relative 'preset/grep'

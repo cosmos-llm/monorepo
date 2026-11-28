@@ -1,0 +1,19 @@
+[
+  {
+    "type": "declined"
+  },
+  {
+    "type": "timed_out",
+    "after_ms": 30000
+  },
+  {
+    "type": "unavailable"
+  },
+  {
+    "type": "invalid",
+    "message": "$: expected boolean, got string"
+  },
+  {
+    "type": "interrupted"
+  }
+]

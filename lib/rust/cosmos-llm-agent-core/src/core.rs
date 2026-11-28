@@ -34,6 +34,9 @@ use cosmos_llm_context::{
     ProbeOptions, PromptPlan, PromptSection, SectionKind,
 };
 use cosmos_llm_tool::fs::ToolFs;
+use cosmos_llm_tool::human_input::{
+    ask_user_tool, HumanInputGate, InputScope, OnTimeout, ScopeIds, UserAnswer,
+};
 use cosmos_llm_tool::{
     event_channel, AgentEvent, AgentLoop, ApprovalRequest, Approver, Completer, Decision,
     InputQueue, Registry, RunHandles, SpillStore, Thread, TokenUsage, UsageLedger, UserInput,
@@ -49,6 +52,7 @@ use crate::compaction::{CompactionPlan, CompactionReason, Compactor};
 use crate::config::CoreConfig;
 use crate::error::{CoreError, Result};
 use crate::hooks::HookRunner;
+use crate::input::{InteractiveAsker, SessionAnswerCache};
 use crate::policy::{PolicyApprover, PolicyEngine, ShellParser};
 use crate::protocol::{Event, Op, PROTOCOL_VERSION};
 use crate::record::{FileChange, MsgId, Record};
@@ -133,6 +137,14 @@ pub struct CoreBuilder {
     estimator: Option<Arc<dyn TokenEstimator>>,
     warnings: Vec<String>,
     ext: ext::BuilderExt,
+    ask_user: bool,
+    input_timeout: Option<(Duration, OnTimeout)>,
+}
+
+/// The `ask_user` tool's gate and the asker that `Op::RespondInput` answers.
+struct InputWiring {
+    gate: Arc<HumanInputGate>,
+    asker: Arc<InteractiveAsker>,
 }
 
 /// Entry point: [`Core::builder`] or [`Core::start`].
@@ -153,6 +165,8 @@ impl Core {
             estimator: None,
             warnings: Vec::new(),
             ext: ext::BuilderExt::default(),
+            ask_user: false,
+            input_timeout: None,
         }
     }
 
@@ -261,6 +275,14 @@ impl CoreBuilder {
         self
     }
 
+    /// Sets the skills (1105). The one set feeds both the skill index in the
+    /// system prompt and the `load_skill` tool; an empty set adds neither.
+    #[must_use]
+    pub fn skills(mut self, skills: crate::skill::SkillSet) -> Self {
+        self.ext.skills = Some(skills);
+        self
+    }
+
     /// Sets subagent limits (240). `SubagentOptions::depth(0)` leaves out the
     /// `task` tool.
     #[must_use]
@@ -269,8 +291,8 @@ impl CoreBuilder {
         self
     }
 
-    /// Loads commands, agents and hooks from the user and project config
-    /// directories `opts` names, and queues what went wrong as warnings.
+    /// Loads commands, agents, hooks and skills from the user and project
+    /// config directories `opts` names, and queues what went wrong as warnings.
     /// Untrusted project hooks are left out (see [`LoadedHooks`](crate::LoadedHooks));
     /// pass a [`HookTrust`](crate::HookTrust) to honour earlier approvals.
     #[must_use]
@@ -288,6 +310,29 @@ impl CoreBuilder {
         self.ext.commands = commands;
         self.ext.agents = Some(agents);
         self.ext.hooks = hooks.active;
+        let skills = crate::skill::SkillRegistry::standard(opts).load(Some(&opts.cwd));
+        self.warnings.extend(skills.warnings);
+        self.ext.skills = Some(skills.set);
+        self
+    }
+
+    /// Registers the `ask_user` tool (../TODO/-1134), so the model can ask
+    /// the user typed questions. Each question arrives as
+    /// `AgentEvent::InputRequested` and is answered with
+    /// [`Op::RespondInput`]. Answers scoped to the conversation or project
+    /// are kept in the session log and reused on resume.
+    #[must_use]
+    pub fn ask_user(mut self, on: bool) -> Self {
+        self.ask_user = on;
+        self
+    }
+
+    /// How long an `ask_user` question waits when it sets no timeout, and
+    /// what happens then. Without this, questions wait until answered or
+    /// interrupted.
+    #[must_use]
+    pub fn input_timeout(mut self, timeout: Duration, on_timeout: OnTimeout) -> Self {
+        self.input_timeout = Some((timeout, on_timeout));
         self
     }
 
@@ -318,6 +363,8 @@ impl CoreBuilder {
             estimator,
             mut warnings,
             ext: builder_ext,
+            ask_user,
+            input_timeout,
         } = self;
         let completer = completer.ok_or_else(|| CoreError::Setup("no completer".into()))?;
         let cwd = match &config.cwd {
@@ -398,6 +445,31 @@ impl CoreBuilder {
                 .with_notes(note_tx.clone()),
         );
 
+        // The `ask_user` tool, registered with the host's tools so hooks wrap
+        // it and subagents get it too.
+        let input = ask_user.then(|| {
+            let asker = InteractiveAsker::new();
+            let answers = loaded
+                .as_ref()
+                .map(|l| l.answers.clone())
+                .unwrap_or_default();
+            let cache = Arc::new(SessionAnswerCache::new(writer.clone(), answers));
+            let mut gate = HumanInputGate::new(asker.clone())
+                .with_cache(cache)
+                .with_scope_ids(ScopeIds::new("", "", cwd.display().to_string()));
+            if let Some((timeout, on_timeout)) = input_timeout {
+                gate = gate.with_default_timeout(timeout, on_timeout);
+            }
+            InputWiring {
+                gate: Arc::new(gate),
+                asker,
+            }
+        });
+        let mut registry = registry;
+        if let Some(w) = &input {
+            registry.register(ask_user_tool(Arc::clone(&w.gate)));
+        }
+
         // Hooks wrap the tools; the `task` tool (240) is added on top, so
         // children get the wrapped tools without it.
         let (ev_tx, ev_rx) = mpsc::channel(config.event_buffer.max(16));
@@ -407,6 +479,14 @@ impl CoreBuilder {
             model: Mutex::new(model.clone()),
             reasoning: Mutex::new(config.reasoning),
         });
+        let skills = builder_ext.skills.filter(|s| !s.is_empty()).map(|mut s| {
+            s.workspace.get_or_insert_with(|| cwd.clone());
+            Arc::new(s)
+        });
+        let mut registry = registry;
+        if let Some(s) = &skills {
+            registry.register(crate::skill::load_skill_tool(Arc::clone(s)));
+        }
         let hook_runner = (!builder_ext.hooks.is_empty()).then(|| {
             Arc::new(HookRunner::new(builder_ext.hooks.clone(), &cwd).with_warnings(note_tx))
         });
@@ -447,7 +527,11 @@ impl CoreBuilder {
         }
 
         // Prompt, loop.
-        let plan = build_system_prompt(&config, &cwd, &model);
+        let mut plan = build_system_prompt(&config, &cwd, &model);
+        if let Some(s) = &skills {
+            plan.sections
+                .extend(s.lower(&cosmos_llm_context::RunProfile::with_tools()));
+        }
         let system = plan.render();
         if let Some(w) = &writer {
             let digest = plan.digest();
@@ -498,6 +582,10 @@ impl CoreBuilder {
             }
         };
         let session_id = thread.id().0.clone();
+        if let Some(w) = &input {
+            w.gate
+                .set_scope_id(InputScope::Conversation, session_id.clone());
+        }
         let commands = Arc::new(builder_ext.commands);
         if let Some(h) = &hook_runner {
             h.set_session_id(&session_id);
@@ -524,6 +612,7 @@ impl CoreBuilder {
             compactor,
             warned_no_compactor: AtomicBool::new(false),
             config,
+            input,
         });
 
         // Notes from the policy chain ("remembered in ...") become warnings.
@@ -632,6 +721,19 @@ impl CoreHandle {
         .await
     }
 
+    /// Answers an `ask_user` question.
+    pub async fn respond_input(
+        &self,
+        request_id: impl Into<String>,
+        answer: UserAnswer,
+    ) -> Result<()> {
+        self.send(Op::RespondInput {
+            request_id: request_id.into(),
+            answer,
+        })
+        .await
+    }
+
     /// Sends `Shutdown`.
     pub async fn shutdown(&self) -> Result<()> {
         self.send(Op::Shutdown).await
@@ -652,6 +754,7 @@ struct Shared {
     warned_no_compactor: AtomicBool,
     config: CoreConfig,
     ext: ext::Ext,
+    input: Option<InputWiring>,
 }
 
 impl Shared {
@@ -820,6 +923,12 @@ async fn run_core(
                         }
                         shared.interactive.resolve(&call_id, decision);
                     }
+                    Op::RespondInput { request_id, answer } => match &shared.input {
+                        Some(w) => {
+                            w.asker.resolve(&request_id, answer);
+                        }
+                        None => shared.warn("ask_user is not enabled; no question to answer").await,
+                    },
                     Op::SetModel { model } => {
                         *lock(&shared.completer.model) = model.clone();
                         let info = shared.config.model_info(&model);
@@ -1130,6 +1239,11 @@ async fn run_turn(
 ) -> Owned {
     if let Some((tracker, _)) = &shared.tracking {
         lock_tracker(tracker).begin_turn();
+    }
+    // Each input starts a run: run-scoped answers no longer hold.
+    if let Some(w) = &shared.input {
+        w.gate
+            .set_scope_id(InputScope::Run, uuid::Uuid::new_v4().to_string());
     }
     let user_msg = Message::user_blocks(blocks);
 

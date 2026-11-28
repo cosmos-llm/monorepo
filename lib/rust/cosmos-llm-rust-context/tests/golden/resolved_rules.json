@@ -1,0 +1,12 @@
+{
+  "packs": [
+    { "slug": "typography", "body": "Use a modular scale." },
+    {
+      "slug": "anti-slop",
+      "body": "No emoji as icons.",
+      "checks": [{ "id": "anti-slop/p0" }]
+    }
+  ],
+  "missing": ["motion"],
+  "exempted": ["contrast"]
+}

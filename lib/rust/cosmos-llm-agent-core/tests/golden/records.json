@@ -140,5 +140,31 @@
         }
       ]
     }
+  },
+  {
+    "type": "input_answered",
+    "key": {
+      "scope": "conversation",
+      "scope_id": "67e55044-10b1-426f-9247-bb680e5fe0c8",
+      "key": "palette",
+      "schema_digest": "9f74f1ef876b7c72f70ea9bafb62bc9660a90e5875dce058373732169b912472"
+    },
+    "values": "dusk"
+  },
+  {
+    "type": "backend_resume",
+    "backend": "claude",
+    "record": {
+      "backend": "claude",
+      "session_id": "sess-1",
+      "model": "sonnet",
+      "cwd": "/work/repo",
+      "last_message_id": 2,
+      "stable_prompt_hash": "9c1d2e3f4a5b6c7d"
+    }
+  },
+  {
+    "type": "backend_resume",
+    "backend": "codex"
   }
 ]

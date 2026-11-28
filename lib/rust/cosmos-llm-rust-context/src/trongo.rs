@@ -10,6 +10,7 @@ use crate::catalog::Catalog;
 use crate::environment::EnvironmentFacts;
 use crate::instructions::Instructions;
 use crate::plan::{PromptPlan, RunProfile};
+use crate::rule_pack::{RuleRequest, RuleSet};
 use crate::signal::SignalLatch;
 
 /// Evaluates TrongoScript `src` and deserializes the value into any IR.
@@ -156,6 +157,46 @@ impl Catalog {
     }
 
     /// Dumps the catalog as TrongoScript data literals.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when serialization fails.
+    pub fn to_trongo(&self) -> Result<String, String> {
+        to_trongo(self)
+    }
+}
+
+impl RuleSet {
+    /// Loads a rule set from TrongoScript source.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message on evaluation or shape errors.
+    pub fn from_trongo(src: &str) -> Result<Self, String> {
+        from_trongo(src)
+    }
+
+    /// Dumps the rule set as TrongoScript data literals.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when serialization fails.
+    pub fn to_trongo(&self) -> Result<String, String> {
+        to_trongo(self)
+    }
+}
+
+impl RuleRequest {
+    /// Loads a rule request from TrongoScript source.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message on evaluation or shape errors.
+    pub fn from_trongo(src: &str) -> Result<Self, String> {
+        from_trongo(src)
+    }
+
+    /// Dumps the rule request as TrongoScript data literals.
     ///
     /// # Errors
     ///

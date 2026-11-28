@@ -87,6 +87,10 @@ pub struct ToolContext {
     /// The run's shared session, when the loop has one.
     pub session: Option<Arc<Session>>,
     display: Arc<Mutex<Option<Value>>>,
+    /// The run's event channel, for the crate's own tools that raise events
+    /// of their own (`ask_user`).
+    #[cfg(feature = "agent")]
+    events: Option<mpsc::Sender<crate::AgentEvent>>,
 }
 
 impl ToolContext {
@@ -115,7 +119,25 @@ impl ToolContext {
             progress,
             session,
             display: Arc::new(Mutex::new(None)),
+            #[cfg(feature = "agent")]
+            events: None,
         }
+    }
+
+    /// Attaches the run's event channel.
+    #[cfg(feature = "agent")]
+    pub(crate) fn with_loop_events(
+        mut self,
+        events: Option<mpsc::Sender<crate::AgentEvent>>,
+    ) -> Self {
+        self.events = events;
+        self
+    }
+
+    /// The run's event channel, when the call runs inside the agent loop.
+    #[cfg(feature = "agent")]
+    pub(crate) fn loop_events(&self) -> Option<&mpsc::Sender<crate::AgentEvent>> {
+        self.events.as_ref()
     }
 
     /// Sets structured data for the UI, such as a diff or an exit code.

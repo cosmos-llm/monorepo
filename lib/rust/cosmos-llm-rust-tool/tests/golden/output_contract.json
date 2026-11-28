@@ -1,0 +1,5 @@
+{
+  "path": "out/report.md",
+  "media_type": "text/markdown",
+  "must_be_written_this_run": true
+}

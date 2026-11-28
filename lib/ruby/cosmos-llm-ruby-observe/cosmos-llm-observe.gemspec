@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'lib/cosmos/llm/observe/version'
+require_relative 'lib/cosmos/llm/observe/data_files'
 
 Gem::Specification.new do |spec|
   spec.name = 'cosmos-llm-observe'
@@ -35,6 +36,10 @@ Gem::Specification.new do |spec|
       end
     end
   end
+  # Copies of the Rust crate's data files, written by `rake data:sync` and
+  # git-ignored, so they are listed here explicitly. `gem build` fails when
+  # one is missing.
+  spec.files |= Cosmos::Llm::Observe::DataFiles.gem_files
   spec.bindir = 'exe'
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ['lib']

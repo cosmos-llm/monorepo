@@ -1,8 +1,8 @@
 //! Ready-made metrics.
 //!
 //! Each builder returns a metric bound to the field it scores. The five
-//! answer-comparison and grounding metrics, [`lint`], and the two critique
-//! readers are also registered by name with
+//! answer-comparison and grounding metrics, [`lint`], [`rubric_adherence`],
+//! and the two critique readers are also registered by name with
 //! [`MetricPlugin`], so a CLI or config file can select them; the two
 //! combinators, [`all_of`] and [`average`], take other metrics and are only
 //! available from code.
@@ -608,6 +608,105 @@ fn build_critique_no_blockers(options: &MetricOptions) -> Result<Box<dyn Metric>
     Ok(Box::new(critique_no_blockers(options.field.clone())))
 }
 
+/// Scores a model's self-reported rubric compliance. See
+/// [`rubric_adherence`].
+pub struct RubricAdherence {
+    field: String,
+    rubric: crate::rubric::Rubric,
+    gate: bool,
+}
+
+/// How fully the model's scorecard in `field` reports compliance with
+/// `rubric`.
+///
+/// The field holds either the reply text, searched for a `<scorecard>`
+/// block, or the scorecard itself as an object. Scores
+/// [`Coverage::adherence`](crate::rubric::Coverage::adherence), the
+/// fraction of rules covered by a row that did not fail, or with `gate`
+/// 1.0 only when the coverage is `pass`. A missing field or scorecard
+/// scores zero; an empty rubric scores 1.0.
+///
+/// This measures what the model *reported*, not what it did: a model can
+/// claim a rule it broke. Pair it with a judge or a lint metric. Registered
+/// as `rubric_adherence` with the parameters `rules` (required, a list of
+/// [`RubricRule`](crate::rubric::RubricRule)s in their JSON shape) and
+/// `gate` (default false).
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_evaluate::rubric::{Rubric, RubricRule};
+/// use cosmos_llm_evaluate::{metrics, Metric};
+/// use cosmos_llm_example::Example;
+/// use serde_json::json;
+///
+/// let rubric = Rubric::new(vec![
+///     RubricRule::new("tone", "Plain words"),
+///     RubricRule::new("length", "Under 200 words"),
+/// ]);
+/// let reply = r#"Done. <scorecard>{"rows": [{"rule": "tone", "status": "pass"}]}</scorecard>"#;
+/// let prediction = json!({ "reply": reply }).as_object().unwrap().clone();
+/// let example = Example::default();
+/// assert_eq!(metrics::rubric_adherence("reply", rubric.clone(), false).score(&example, &prediction).unwrap(), 0.5);
+/// assert_eq!(metrics::rubric_adherence("reply", rubric, true).score(&example, &prediction).unwrap(), 0.0);
+/// ```
+pub fn rubric_adherence(
+    field: impl Into<String>,
+    rubric: crate::rubric::Rubric,
+    gate: bool,
+) -> RubricAdherence {
+    RubricAdherence {
+        field: field.into(),
+        rubric,
+        gate,
+    }
+}
+
+impl Metric for RubricAdherence {
+    fn score(&self, _example: &Example, prediction: &Values) -> Result<f64, EvaluateError> {
+        use crate::rubric::{check, check_output, CoverageStatus, Scorecard};
+        let coverage = match present(prediction.get(&self.field)) {
+            None => check(&self.rubric, None),
+            Some(Value::String(text)) => check_output(&self.rubric, Some(text)),
+            Some(value) => {
+                let card: Scorecard = serde_json::from_value(value.clone()).map_err(|e| {
+                    EvaluateError::Metric(format!(
+                        "field '{}' is neither text nor a scorecard: {e}",
+                        self.field
+                    ))
+                })?;
+                check(&self.rubric, Some(&card))
+            }
+        };
+        Ok(if self.gate {
+            match coverage.status {
+                CoverageStatus::Pass | CoverageStatus::Skipped => 1.0,
+                _ => 0.0,
+            }
+        } else {
+            coverage.adherence()
+        })
+    }
+}
+
+fn build_rubric_adherence(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError> {
+    options.expect_only("rubric_adherence", &["rules", "gate"])?;
+    let rules = options.params.get("rules").ok_or_else(|| {
+        EvaluateError::Config("rubric_adherence needs a 'rules' parameter".to_owned())
+    })?;
+    let rules: Vec<crate::rubric::RubricRule> =
+        serde_json::from_value(rules.clone()).map_err(|e| {
+            EvaluateError::Config(format!(
+                "parameter 'rules' must be a list of rubric rules: {e}"
+            ))
+        })?;
+    Ok(Box::new(rubric_adherence(
+        options.field.clone(),
+        crate::rubric::Rubric::new(rules),
+        options.bool_param("gate", false)?,
+    )))
+}
+
 fn build_exact_match(options: &MetricOptions) -> Result<Box<dyn Metric>, EvaluateError> {
     options.expect_only("exact_match", &["normalize"])?;
     Ok(Box::new(exact_match(
@@ -699,6 +798,14 @@ cosmos_llm_registry::inventory::submit! {
         meta: meta!("critique_no_blockers").builtin()
             .summary("1.0 when a recorded critique run's chosen round has no must-fix items"),
         build: build_critique_no_blockers,
+    }
+}
+
+cosmos_llm_registry::inventory::submit! {
+    MetricPlugin {
+        meta: meta!("rubric_adherence").builtin()
+            .summary("Fraction of rubric rules a self-reported scorecard covers and passes (params: rules, gate)"),
+        build: build_rubric_adherence,
     }
 }
 

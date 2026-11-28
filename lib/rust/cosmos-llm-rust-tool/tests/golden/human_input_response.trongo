@@ -1,0 +1,7 @@
+[
+  {:responded_by "user" :values "dusk"}
+  {:responded_by "cache" :values "dusk"}
+  {:responded_by "timeout" :values false}
+  {:responded_by "default" :values false}
+  {:responded_by "timeout" :values nil}
+]

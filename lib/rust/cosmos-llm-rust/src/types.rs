@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::content::{CacheHint, ContentBlock, Role};
+use crate::integrity::{Marker, StreamWarning};
 use crate::reasoning::{Reasoning, ThinkingDelta};
 use crate::routing::OpenRouterRouting;
 use serde_json::Value;
@@ -1400,6 +1401,15 @@ pub struct StreamChunk {
     /// the accumulator also keeps it as a `Thinking` block for replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<ThinkingDelta>,
+    /// Set by a stream filter ([`crate::integrity`]) that found a problem
+    /// in the model's output, such as a fabricated `## user` line. The
+    /// filter has already removed the offending text from `delta`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<StreamWarning>,
+    /// Control markers a stream filter stripped from `delta`
+    /// ([`crate::integrity::MarkerProtocol`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
 }
 
 impl StreamChunk {
@@ -1438,6 +1448,8 @@ impl StreamChunk {
             && self.tool_calls.is_empty()
             && self.usage.is_none()
             && self.thinking.is_none()
+            && self.warning.is_none()
+            && self.markers.is_empty()
     }
 }
 

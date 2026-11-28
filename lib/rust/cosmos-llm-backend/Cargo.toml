@@ -29,6 +29,8 @@ cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, 
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Digests of session handles, so diagnostics never carry the handle itself.
+sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "time", "rt", "sync", "macros", "fs"] }
 trongoscript = { version = "0.1", optional = true }

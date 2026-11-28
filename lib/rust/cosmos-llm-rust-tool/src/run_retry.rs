@@ -177,7 +177,8 @@ impl CallTraits {
         }
     }
 
-    fn writes(&self) -> bool {
+    /// Whether a successful call writes something.
+    pub fn writes(&self) -> bool {
         self.effect == ToolEffect::Mutating || self.destructive
     }
 }

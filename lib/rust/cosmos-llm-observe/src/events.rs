@@ -18,11 +18,24 @@
 use std::collections::HashMap;
 
 use cosmos_llm::ContentBlock;
-use cosmos_llm_tool::{AgentEvent, ToolOrigin, ToolOutcome};
+use cosmos_llm_tool::human_input::InputError;
+use cosmos_llm_tool::{AgentEvent, Completion, ToolOrigin, ToolOutcome};
 use serde_json::Value;
 
 use crate::payload::{mask_value, tool_placeholder, Direction, PayloadAction, PayloadPolicy};
 use crate::redactor::{merge_counts, placeholder, RedactionCounts, Redactor};
+
+/// The reason codes `AgentEvent::SessionReseeded` carries.
+const RESEED_REASONS: &[&str] = &[
+    "no_record",
+    "unsupported",
+    "backend_changed",
+    "model_changed",
+    "cwd_changed",
+    "missing_cursor",
+    "conversation_advanced",
+    "resume_rejected",
+];
 
 /// Redacts a stream of [`AgentEvent`]s. See the [module docs](self).
 ///
@@ -132,15 +145,75 @@ impl EventRedactor {
                 let tool = self.tool_of(call_id);
                 self.outcome(&tool, result);
             }
+            // The question is the model's (or host's) words; the schema,
+            // default and detail can quote anything, so mask their strings.
+            AgentEvent::InputRequested { request } => {
+                request.prompt = self.text(&request.prompt);
+                request.schema = self.masked_value(&request.schema);
+                if let Some(d) = &request.default {
+                    request.default = Some(self.masked_value(d));
+                }
+                if let Some(d) = &request.detail {
+                    request.detail = Some(self.masked_value(d));
+                }
+            }
+            // What the person typed.
+            AgentEvent::InputResolved { response, .. } => {
+                if let Some(v) = &response.values {
+                    response.values = Some(self.masked_value(v));
+                }
+            }
+            AgentEvent::InputFailed { error, .. } => match error {
+                InputError::Declined {
+                    reason: Some(reason),
+                } => *reason = self.masked(reason),
+                InputError::Invalid { message } => *message = self.masked(message),
+                _ => {}
+            },
             AgentEvent::TurnStarted { .. }
             | AgentEvent::ApprovalResolved { .. }
             | AgentEvent::ToolStarted { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::TurnFinished { .. }
             | AgentEvent::ThinkingTokens { .. }
-            | AgentEvent::Timeline { .. } => {}
+            | AgentEvent::Timeline { .. }
+            // The detail is the filter's own wording; the dropped text is
+            // never on the event.
+            | AgentEvent::StreamWarning { .. }
+            // Which limit and its length: no content.
+            | AgentEvent::DeadlineReached { .. } => {}
+            // Attribute values are the model's words, like a text delta.
+            AgentEvent::Marker { marker } => {
+                for value in marker.attrs.values_mut() {
+                    *value = self.text(value);
+                }
+            }
+            // Todo items are the user's or the model's words; the
+            // contract's path and detail can name a local directory.
+            AgentEvent::RunVerdict { verdict } => {
+                if let Completion::Unfinished { todos } = &mut verdict.completion {
+                    for todo in todos.iter_mut() {
+                        *todo = self.text(todo);
+                    }
+                }
+                if let Some(check) = &mut verdict.deliverable {
+                    check.path = self.masked(&check.path);
+                    if let Some(detail) = &mut check.detail {
+                        *detail = self.masked(detail);
+                    }
+                }
+            }
             // A foreign agent's raw frame can hold anything it printed.
             AgentEvent::Raw { value, .. } => *value = Value::String(placeholder("raw_frame")),
+            // The backend id is ours; the reasons are a fixed vocabulary, and
+            // anything outside it is masked.
+            AgentEvent::SessionReseeded { reasons, .. } => {
+                for r in reasons.iter_mut() {
+                    if !RESEED_REASONS.contains(&r.as_str()) {
+                        *r = placeholder("reseed_reason");
+                    }
+                }
+            }
             // A variant added later: mask every string in it rather than
             // export it unexamined.
             _ => return self.masked_event(event),
@@ -183,6 +256,13 @@ impl EventRedactor {
         let (t, c) = self.redactor.mask(text);
         merge_counts(&mut self.counts, c);
         t
+    }
+
+    fn masked_value(&mut self, value: &Value) -> Value {
+        let mut c = RedactionCounts::new();
+        let v = mask_value(&self.redactor, value, &mut c);
+        merge_counts(&mut self.counts, c);
+        v
     }
 
     fn payload_text(&mut self, tool: &str, direction: Direction, text: &str) -> String {
@@ -312,6 +392,34 @@ mod tests {
     }
 
     #[test]
+    fn markers_and_verdicts_are_redacted() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+        let marker = redact(
+            &mut r,
+            json!({"type": "marker", "marker": {"name": "cosmos-done", "authenticated": true,
+                   "offset": 0, "attrs": {"note": "mail bob@example.com"}}}),
+        );
+        assert_eq!(marker["marker"]["attrs"]["note"], "mail [REDACTED:email]");
+        assert_eq!(marker["marker"]["authenticated"], true);
+
+        let verdict = redact(
+            &mut r,
+            json!({"type": "run_verdict", "verdict": {
+                "completion": {"type": "unfinished", "todos": ["mail bob@example.com"]},
+                "deliverable": {"status": "entry_missing", "path": "/home/eve/out.md"}}}),
+        );
+        assert_eq!(
+            verdict["verdict"]["completion"]["todos"][0],
+            "mail [REDACTED:email]"
+        );
+        assert_eq!(verdict["verdict"]["deliverable"]["status"], "entry_missing");
+        assert_eq!(
+            verdict["verdict"]["deliverable"]["path"],
+            "[REDACTED:local_path]"
+        );
+    }
+
+    #[test]
     fn backend_events_are_redacted_too() {
         let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
         let started = redact(
@@ -346,6 +454,58 @@ mod tests {
         );
         assert_eq!(raw["value"], "[REDACTED:raw_frame]");
         assert_eq!(raw["source"], "codex");
+
+        let reseeded = redact(
+            &mut r,
+            json!({"type": "session_reseeded", "backend": "claude",
+                   "reasons": ["model_changed", "token sk-live-123"]}),
+        );
+        assert_eq!(reseeded["backend"], "claude");
+        assert_eq!(
+            reseeded["reasons"],
+            json!(["model_changed", "[REDACTED:reseed_reason]"])
+        );
+    }
+
+    #[test]
+    fn input_events_are_redacted() {
+        let mut r = EventRedactor::new(Redactor::builtin(), PayloadPolicy::builtin());
+        let asked = redact(
+            &mut r,
+            json!({"type": "input_requested", "request": {
+                "id": "c1", "kind": "choice", "prompt": "Email bob@example.com?",
+                "schema": {"enum": ["/home/eve/a", "b"]},
+                "default": "carol@example.com",
+                "detail": {"path": "/home/eve/notes.md"}}}),
+        );
+        assert_eq!(asked["request"]["prompt"], "Email [REDACTED:email]?");
+        assert_eq!(
+            asked["request"]["schema"]["enum"][0],
+            "[REDACTED:local_path]"
+        );
+        assert_eq!(asked["request"]["default"], "[REDACTED:email]");
+        assert_eq!(asked["request"]["detail"]["path"], "[REDACTED:local_path]");
+        assert_eq!(asked["request"]["kind"], "choice");
+
+        let answered = redact(
+            &mut r,
+            json!({"type": "input_resolved", "request_id": "c1",
+                   "response": {"values": {"email": "dave@example.com", "n": 3},
+                                "responded_by": "user"}}),
+        );
+        assert_eq!(answered["response"]["values"]["email"], "[REDACTED:email]");
+        assert_eq!(answered["response"]["values"]["n"], 3);
+        assert_eq!(answered["response"]["responded_by"], "user");
+
+        let failed = redact(
+            &mut r,
+            json!({"type": "input_failed", "request_id": "c1",
+                   "error": {"type": "declined", "reason": "ask erin@example.com"}}),
+        );
+        assert_eq!(failed["error"]["reason"], "ask [REDACTED:email]");
+        let timed = json!({"type": "input_failed", "request_id": "c2",
+                           "error": {"type": "timed_out", "after_ms": 5}});
+        assert_eq!(redact(&mut r, timed.clone()), timed);
     }
 
     #[test]
