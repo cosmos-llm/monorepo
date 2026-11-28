@@ -254,6 +254,54 @@ listed by path with a hint to read them with the read tool.
 changed, and `digest.attribute(TokenCounts.new(input: n))` splits a token
 count across sections. The hashes match the Rust crate's for the same plan.
 
+### Intent Signals
+
+An `IntentSignal` gates a large section on the user's own words. Its
+detector runs over user-authored text only, and a `SignalLatch` stored with
+the conversation keeps a fired signal on, so the section costs one cache miss
+when it first appears and none after:
+
+```ruby
+deck = Cosmos::Llm::Context::IntentSignal
+         .new(name: 'deck', detector: Cosmos::Llm::Context::Detector.regex('\b(slides?|deck)\b', 'i'))
+         .gating(Cosmos::Llm::Context::SectionKey.labelled(:skill, 'deck'))
+plan = plan.gate_on_signals([deck])
+
+update = latch.update(chat.messages, [deck]) # assistant and tool text never fire it
+latch = update.latch if update.changed?      # write it back with the conversation
+plan.prepare(Cosmos::Llm::Context::RunProfile.with_tools.with_signals(latch.fired))
+```
+
+Regex detectors use Rust `regex` syntax, so one detector file works in both
+languages. Patterns are translated for Onigmo (Unicode classes, Rust's
+`^`/`$` and `s` flag semantics, `(?P<name>`, `\pL`). The shared cases are in
+the Rust crate's `tests/golden/detector_cases.json`.
+
+### Catalogs
+
+A `Catalog` lists reference material by id and label. `catalog.lower(profile,
+bodies)` gives an index plus a `catalog_fetch` instruction for a run with
+tools, and every body inline (under a byte cap) for one without. The
+`catalog_fetch` tool is in `cosmos-llm-tool-preset`
+(`Preset.with_catalogs(chat, catalogs, bodies: fs)`). `SkillSet#lower` is a
+catalog named `skills`.
+
+### Rule Packs
+
+A `RulePack` is a reusable rule fragment (`typography`, `contrast`) kept in
+memory or in `<root>/<slug>.md`. A `RuleRequest` names the packs a run wants,
+and `RuleSet#resolve` returns `(requires ∪ applies ∪ invariants) −
+exemptions`, lowered by `ResolvedRules#to_section` to one `rule_pack`
+section:
+
+```ruby
+set = Cosmos::Llm::Context::RuleSet.new.with_root('.cosmos/rules')
+req = Cosmos::Llm::Context::RuleRequest.new.with_requires('typography').with_applies('contrast')
+resolved = set.resolve(req)          # missing packs are reported in resolved.missing
+set.resolve(req, mode: :strict)      # raises RuleError naming every missing slug (for CI)
+plan = plan.with_section(resolved.to_section)
+```
+
 The string renderers above (`context.render(:anthropic)` and friends) are
 unchanged.
 

@@ -46,6 +46,14 @@
   turns from 1 and has its own `max_steps`; `result[:steps_taken]` and `result[:usage]` count
   every attempt.
 
+- Added: `Tool::IdempotencyKeys`, a bounded, thread-safe LRU set of keys. Its
+  `commit_after_success(key) { ... }` records the key only when the block
+  returns without raising, so a failed attempt can be retried and a
+  successful one is not run again. It mirrors the Rust `IdempotencyKeys`.
+  It has no dependencies and can be required on its own
+  (`cosmos/llm/tool/idempotency_keys`). `cosmos-llm-memory`'s extractor
+  uses it.
+
 - `Loop.run(cancel:, tool_options: { concurrency: :threads })`: no call starts after the
   token is cancelled, so those calls answer `INTERRUPTED`. A tool that stops with
   `CancelToken.check!` interrupts the run, and finished calls keep their results. Subagent
