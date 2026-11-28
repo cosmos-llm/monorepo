@@ -92,6 +92,15 @@ module Cosmos
         self.for(usage, registry.find(model, provider: provider))
       end
 
+      # The {CostStatus} of an estimate at +pricing+: available with a
+      # price, otherwise unpriced with reason +:no_pricing+, never a zero.
+      #
+      # @param pricing [Pricing, Hash, ModelInfo, nil]
+      # @return [CostStatus]
+      def self.status_for(pricing)
+        Pricing.coerce(pricing) ? CostStatus.available : CostStatus.unpriced(:no_pricing)
+      end
+
       # Adds costs up, component by component.
       #
       # @param costs [Array<Cost, nil>]

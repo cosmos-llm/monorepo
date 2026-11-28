@@ -152,7 +152,27 @@ class TestChat < Minitest::Test
     assert_equal :not_user_message, error.kind
   end
 
+  def test_rewind_to_cuts_anywhere_that_leaves_a_valid_history
+    chat = tool_turn_chat
+
+    assert_equal %i[assistant tool], chat.rewind_to(1).map(&:role)
+    assert_equal ['a'], chat.messages.map(&:text)
+  end
+
+  def test_rewind_to_refuses_to_leave_a_call_without_its_result
+    chat = tool_turn_chat
+
+    error = assert_raises(Cosmos::Llm::HistoryError) { chat.rewind_to(2) }
+    assert_equal :dangling_tool_use, error.kind
+    assert_equal 3, chat.messages.size
+  end
+
   private
+
+  def tool_turn_chat
+    call = Message.assistant([Cosmos::Llm::Block::ToolUse.new(id: 'c1', name: 'echo', input: {})])
+    openai_chat.add_message(Message.user('a')).add_message(call).add_tool_result('c1', 'ok')
+  end
 
   def sse_body
     events = [

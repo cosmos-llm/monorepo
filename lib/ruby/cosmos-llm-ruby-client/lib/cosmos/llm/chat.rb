@@ -208,6 +208,19 @@ module Cosmos
         msg
       end
 
+      # Keeps the first +size+ messages and drops the rest, wherever the cut
+      # falls (Rust's +history.truncate+), so a failed attempt can be undone
+      # before it is run again. {#usage} keeps what was spent.
+      #
+      # @param size [Integer]
+      # @return [Array<Message>] the messages dropped
+      # @raise [HistoryError] when the cut would leave a tool call without
+      #   its result
+      def rewind_to(size)
+        kept = messages.take([size, 0].max).tap { |k| History.validate!(k) }
+        messages.drop(kept.size).tap { @state = @state.with(messages: kept) }
+      end
+
       # The request this chat would send next, as a {CompletionRequest}:
       # instructions first, then the history, the settings and the tools
       # (lowered for the current provider's protocol). The tool choice

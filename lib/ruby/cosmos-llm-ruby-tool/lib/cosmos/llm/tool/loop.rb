@@ -156,7 +156,10 @@ module Cosmos
         #   +text_delta+, +tool_call_ready+, +tool_output_delta+ (a tool's
         #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
         #   +loop_halted+, +turn_finished+, and +error+ when the model call
-        #   raises), for {Tool.classify_run} or a session log.
+        #   raises), for {Tool.classify_run} or a session log. A call that
+        #   runs adds +tool_started+; a streamed turn logs a +text_delta+
+        #   (and +thinking_delta+) per chunk, as Rust does, instead of one
+        #   for the whole reply; +retry_decided+ comes with +run_retry:+.
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
@@ -179,6 +182,14 @@ module Cosmos
         #   history: the text a cancelled stream showed is kept, calls that
         #   did not run answer {INTERRUPTED}, and a tool can stop early with
         #   +Cosmos::Llm::CancelToken.check!+ (Rust +090-loop-interrupts+)
+        # @param run_retry [RunRetry, RunRetryPolicy, Hash, true, nil]
+        #   recover from a failed model call when no side effect would
+        #   repeat ({RunRetry}): retry the run from where the attempt began,
+        #   or resume it after tools ran. +true+ is the default policy (one
+        #   recovery). Each decision is a +retry_decided+ event and an
+        #   +on_event+ +:retry_decided+ with +{ attempt:, decision: }+; the
+        #   result's +steps_taken+ and +usage+ count every attempt. Off by
+        #   default.
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -187,13 +198,16 @@ module Cosmos
         #   result, read by {Outcome.from}: text, a Hash sent as JSON (an
         #   error when it has +error+), content blocks, or an Outcome
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
-        #   loop_detections:, chat:, halted: }+ — the model's final text, turns taken,
+        #   loop_detections:, chat:, halted:, ledger: }+ — the model's final text, turns taken,
         #   why the run ended (+:finished+, +:steps+, +:budget+,
         #   +:loop_detected+, +:aborted+ or +:interrupted+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
         #   message when there is one), every {LoopDetection} in order,
         #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
-        #   the text of the first {Tool.halt} result (nil when no tool halted).
+        #   the text of the first {Tool.halt} result (nil when no tool halted),
+        #   and +ledger:+, a {UsageLedger} of each request (subagents'
+        #   usage marked inherited and left out of its +total+), closed
+        #   against the chat's own usage.
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -216,13 +230,34 @@ module Cosmos
         #            context_budget: { per_result: 0.1, per_request: 0.6 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, approver: nil, cancel: nil, tool_options: {}, context_budget: nil, &dispatch)
+                     stream: false, approver: nil, cancel: nil, tool_options: {}, context_budget: nil, run_retry: nil,
+                     &dispatch)
           deprecated_options(schema: schema, format: format)
-          start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
-                budget: budget, on_event: on_event, loop_guard: loop_guard, events: events, stream: stream,
-                approver: approver, cancel: cancel, tool_options: tool_options, context_budget: context_budget,
-                &dispatch).complete
+          retrier = RunRetry.coerce(run_retry)
+          log = []
+          sink = retrier ? EventTee.new(log, events) : events
+          run = start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
+                      budget: budget, on_event: on_event, loop_guard: loop_guard, events: sink, stream: stream,
+                      approver: approver, cancel: cancel, tool_options: tool_options, context_budget: context_budget,
+                      &dispatch)
+          retrier ? retrier.run(run, log: log) : run.complete
         end
+
+        # Sends each event to the retry's log and to the caller's sink.
+        # @api private
+        class EventTee
+          def initialize(log, sink)
+            @log = log
+            @sink = sink
+          end
+
+          def <<(event)
+            @log << event
+            @sink << event if @sink
+            self
+          end
+        end
+        private_constant :EventTee
 
         # Starts a run without running it, for a caller that drives it one
         # verb at a time: {Run#generate}, {Run#run_tools}, {Run#step},
@@ -270,6 +305,24 @@ module Cosmos
 
           def text(text)
             emit('type' => 'text_delta', 'text' => text) unless text.empty?
+          end
+
+          def thinking(text)
+            emit('type' => 'thinking_delta', 'text' => text) unless text.to_s.empty?
+          end
+
+          # One streamed chunk's text and thinking, as Rust's deltas.
+          def chunk(chunk)
+            text(chunk.delta)
+            thinking(chunk.thinking.text) if chunk.thinking.respond_to?(:text)
+          end
+
+          def tool_started(call)
+            emit('type' => 'tool_started', 'call_id' => call.id.to_s)
+          end
+
+          def retry_decided(attempt, decision)
+            emit('type' => 'retry_decided', 'attempt' => attempt, 'decision' => decision.to_h)
           end
 
           def calls_ready(calls)
