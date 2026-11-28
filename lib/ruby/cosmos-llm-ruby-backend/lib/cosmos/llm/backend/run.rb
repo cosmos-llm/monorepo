@@ -13,9 +13,14 @@ module Cosmos
       # no signal (the CLI formats); an ACP agent that cannot load the
       # session gets a new one and +false+. +approvals+ lists each ACP
       # permission request and its answer ({Acp::PermissionRecord}), in
-      # order.
-      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted, :resumed, :approvals) do
-        def initialize(exit:, session_id:, completed:, failed:, interrupted:, resumed: nil, approvals: [])
+      # order. +resume_rejected+ is set when the turn tried to resume and
+      # the backend's structured signal says the stored session was
+      # rejected ({ResumeFailure}); it is always false for a turn that did
+      # not resume.
+      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted, :resumed, :approvals,
+                               :resume_rejected) do
+        def initialize(exit:, session_id:, completed:, failed:, interrupted:, resumed: nil, approvals: [],
+                       resume_rejected: false)
           super
         end
 
@@ -118,7 +123,7 @@ module Cosmos
           end
           normalizer.finish.each(&sink) if !interrupted && !failed
           RunOutcome.new(exit: exit_info, session_id: normalizer.session_id, completed: completed, failed: failed,
-                         interrupted: interrupted)
+                         interrupted: interrupted, resume_rejected: inv.resuming && normalizer.resume_rejected?)
         end
 
         # @api private

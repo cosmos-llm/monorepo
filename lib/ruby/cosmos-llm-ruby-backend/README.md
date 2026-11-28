@@ -169,6 +169,42 @@ The Rust crate's recorded streams (`tests/fixtures/<backend>/*.jsonl`) are
 replayed against their expected `*.events.json` here too, so both languages
 normalize the same way.
 
+## Resuming a stored session
+
+A backend that keeps sessions can be told to continue one, so the prompt only
+needs the new message. That is only right while the stored session matches
+the conversation. `Backend.run_resumable` checks, runs, and recovers:
+
+```ruby
+conversation = B::Conversation.new(transcript: history, last_message_id: 41,
+                                   stable_prefix: rules, stable_prompt_hash: rules_digest)
+ran = B.run_resumable(reg['claude'], found_claude, turn, conversation, stored_record) do |event|
+  ui << event
+end
+ran.report.to_h  # => {"verdict"=>{"type"=>"resume"}, "handle"=>"sha256:…", "attempted"=>true, …}
+store(ran.record.with(last_message_id: 43)) if ran.record
+```
+
+- `ResumeGuard.evaluate(record, state)` resumes only when the backend, model,
+  working directory and message cursor all still match. Otherwise the verdict
+  is `fresh`, with every reason: `model_changed`, `cwd_changed`,
+  `missing_cursor`, `conversation_advanced` (another backend ran, or a message
+  was edited), `backend_changed`.
+- A resumed turn gets only the new message, plus the stable prefix when its
+  digest changed. A fresh one gets the full transcript as `<message
+  role="...">` blocks (never `## user` lines, which the output-integrity
+  guard treats as a fabricated turn). A bare "continue" is replaced by the last
+  real request.
+- `ResumeFailure.detect` catches a backend that rejects the resume anyway,
+  but only for a turn that tried to resume and produced nothing. Structured
+  signals come first: Claude Code's error `result` with no turns and no API
+  time, or an ACP agent that cannot load the session. The spec's
+  `rejected_patterns` are only a fallback. A CLI's resumed attempt is held back
+  until it shows output. A rejected one is dropped, a `session_reseeded` event
+  is sent, and the turn runs fresh, once. The ACP client sends the transcript to
+  the new session itself.
+- The report carries only a digest of the session handle.
+
 ## Development
 
 ```sh

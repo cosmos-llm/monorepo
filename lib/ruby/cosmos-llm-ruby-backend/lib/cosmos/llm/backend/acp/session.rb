@@ -184,9 +184,17 @@ module Cosmos
             Normalize.str(r, 'sessionId') or raise Halt.new(:protocol, 'no sessionId in the response')
           end
 
-          # The text to prompt with. Overridden in -1130 to send a new
-          # session the full transcript.
-          def prompt_text = @turn.prompt
+          # The text to prompt with. A new session in place of the stored
+          # one never saw the conversation: it gets the prompt that carries
+          # it, when the caller gave one (-1130), after a
+          # +session_reseeded+ event.
+          def prompt_text
+            return @turn.prompt unless @turn.fallback_prompt && @resumed == false
+
+            flush
+            @sink.call('type' => 'session_reseeded', 'backend' => @stream.backend, 'reasons' => ['resume_rejected'])
+            @turn.fallback_prompt
+          end
 
           def finish_prompt(result)
             if @failure

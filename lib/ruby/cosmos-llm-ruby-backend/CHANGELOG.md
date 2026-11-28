@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Resume guard and reseed (1130)
+
+- `ResumeRecord` stores a backend session per conversation (id, model, cwd,
+  message cursor, stable prompt digest, last input tokens). `ResumeGuard`
+  compares it with the conversation now (`ResumeState`) and resumes only
+  when nothing changed; otherwise the verdict is fresh, with reasons
+  `model_changed`, `cwd_changed`, `missing_cursor`, `conversation_advanced`
+  or `backend_changed`.
+- `Resume.reseed_prompt` sends a resumed turn only the new message (plus the
+  stable prefix when its digest changed) and a fresh one the full transcript,
+  rendered as `<message role>` blocks rather than `## user` lines, with a bare
+  continuation directive expanded into the last real request.
+- `ResumeFailure.detect` recognizes a backend refusing the resume, only for a
+  turn that tried to resume and produced nothing: Claude Code's error result
+  with no turns and no API time (`RunOutcome#resume_rejected`, from the
+  Claude normalizer), or an ACP agent that cannot load the session, first,
+  and the spec's `rejected_patterns` as a fallback.
+- `Resume.run` (`Backend.run_resumable`) holds a CLI's resumed attempt back
+  until it shows output, drops a rejected one, sends `session_reseeded`, and
+  runs the turn fresh once. The ACP client sends `ProtocolTurn#fallback_prompt`
+  to the new session itself, also when `session/load` returns an error. The
+  `ResumeReport` carries only a digest of the session handle.
+- Tests round-trip the `resume_record`, `resume_report` and `resume_verdicts`
+  goldens and port the Rust fake-CLI and fake-ACP resume tests.
+
 ### ACP client (1128)
 
 - `Runner.run` drives an `acp_json_rpc` spec over the agent's stdio

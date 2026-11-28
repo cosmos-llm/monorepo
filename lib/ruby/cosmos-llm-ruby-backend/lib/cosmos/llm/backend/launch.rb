@@ -72,14 +72,24 @@ module Cosmos
       end
 
       # The parts of a {Turn} a protocol backend receives over its protocol
-      # rather than on the command line. Carried for the protocol drivers
-      # (+-1128+, +-1129+), which this gem does not have yet.
-      ProtocolTurn = Data.define(:prompt, :model, :images, :resume_session_id, :posture) do
+      # rather than on the command line: for the ACP client ({Acp}) here,
+      # and the drivers of -1129, which this gem does not have yet.
+      #
+      # +fallback_prompt+ is sent instead of +prompt+ when the session to
+      # resume cannot be loaded and a new one is made: the prompt with the
+      # full transcript ({Resume.run}, -1130).
+      ProtocolTurn = Data.define(:prompt, :model, :images, :resume_session_id, :posture, :fallback_prompt) do
+        def initialize(prompt:, model: nil, images: [], resume_session_id: nil, posture: :supervised,
+                       fallback_prompt: nil)
+          super
+        end
+
         # @return [ProtocolTurn]
         def self.from_h(hash)
           h = Wire.hash(hash, 'protocol')
           new(prompt: h.fetch('prompt'), model: h['model'], images: h['images'] || [],
-              resume_session_id: h['resume_session_id'], posture: (h['posture'] || :supervised).to_sym)
+              resume_session_id: h['resume_session_id'], posture: (h['posture'] || :supervised).to_sym,
+              fallback_prompt: h['fallback_prompt'])
         end
 
         # @return [Hash]
@@ -89,6 +99,7 @@ module Cosmos
           hash['images'] = images unless images.empty?
           hash['resume_session_id'] = resume_session_id if resume_session_id
           hash['posture'] = posture.to_s
+          hash['fallback_prompt'] = fallback_prompt if fallback_prompt
           hash
         end
       end

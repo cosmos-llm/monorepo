@@ -226,6 +226,13 @@ module Cosmos
 
         # Whether an +error+ event was sent.
         def errored? = @out.errored
+
+        # Whether the stream carried the backend's structured sign that the
+        # turn ended before any model call (for Claude Code, an error
+        # +result+ with no turns and no API time). For a turn that tried to
+        # resume, that means the stored session was rejected; for any other
+        # turn it means nothing. See {ResumeFailure}.
+        def resume_rejected? = @out.resume_rejected
       end
 
       # Shared event bookkeeping: turns, tool-call order, usage totals.
@@ -238,7 +245,7 @@ module Cosmos
         USAGE_KEYS = %w[prompt_tokens completion_tokens total_tokens cache_read_tokens cache_write_tokens
                         reasoning_tokens steps].freeze
 
-        attr_accessor :session_id, :ended
+        attr_accessor :session_id, :ended, :resume_rejected
         attr_reader :errored, :backend
 
         def initialize(backend:, tool_names:, emit_raw:)
@@ -254,6 +261,7 @@ module Cosmos
           @session_id = nil
           @ended = false
           @errored = false
+          @resume_rejected = false
         end
 
         def take

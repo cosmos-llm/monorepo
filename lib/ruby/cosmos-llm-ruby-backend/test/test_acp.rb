@@ -183,6 +183,45 @@ class TestAcp < Minitest::Test
     assert_includes ran.text, 'session=new-1'
   end
 
+  def resumable(scenario)
+    s = acp_spec(scenario).with(resume: B::ResumeSpec.new(mode: :capture))
+    conversation = B::Conversation.new(transcript: [Cosmos::Llm::Message.user('rename the crate'),
+                                                    Cosmos::Llm::Message.assistant('Renamed in Cargo.toml.')],
+                                       last_message_id: 2)
+    record = B::ResumeRecord.new(backend: 'fake-acp', session_id: 'old-9', cwd: @dir, last_message_id: 2)
+    events = []
+    run = B.run_resumable(s, B::Detected.assume('fake-acp', agent_bin), turn('do it'), conversation, record,
+                          events: events)
+    [run, Ran.new(run.outcome, events)]
+  end
+
+  def test_a_session_that_cannot_be_loaded_gets_the_transcript
+    %w[noload loadfail].each do |scenario|
+      run, ran = resumable(scenario)
+      assert run.report.verdict.resume?, scenario
+      assert_equal B::RejectionSignal.structured, run.report.rejection
+      assert run.report.auto_reseeded && run.report.transcript_sent
+      # One process: the client sent the fallback prompt itself.
+      assert_equal 1, run.report.runs
+      assert_equal false, ran.outcome.resumed
+      assert ran.outcome.completed? && !ran.outcome.failed?
+      assert_includes ran.text, 'session=new-1'
+      assert_includes ran.text, '<transcript>'
+      assert_includes ran.text, 'rename the crate'
+      refute_includes ran.text, 'OLD HISTORY'
+      assert_equal({ 'type' => 'session_reseeded', 'backend' => 'fake-acp', 'reasons' => ['resume_rejected'] },
+                   ran.events[0])
+      assert_equal 'new-1', run.record.session_id
+    end
+  end
+
+  def test_a_loaded_session_gets_only_the_new_message
+    run, ran = resumable('echo')
+    assert run.report.attempted && !run.report.auto_reseeded
+    assert_nil run.report.rejection
+    assert ran.text.start_with?('prompt=do it model=default session=old-9'), ran.text
+  end
+
   def test_the_model_falls_back_to_set_model
     ran = go('set_model', turn('do it', model: 'm2'))
     assert_includes ran.text, 'model=m2'
