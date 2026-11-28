@@ -277,6 +277,15 @@ languages. Patterns are translated for Onigmo (Unicode classes, Rust's
 `^`/`$` and `s` flag semantics, `(?P<name>`, `\pL`). The shared cases are in
 the Rust crate's `tests/golden/detector_cases.json`.
 
+### Catalogs
+
+A `Catalog` lists reference material by id and label. `catalog.lower(profile,
+bodies)` gives an index plus a `catalog_fetch` instruction for a run with
+tools, and every body inline (under a byte cap) for one without. The
+`catalog_fetch` tool is in `cosmos-llm-tool-preset`
+(`Preset.with_catalogs(chat, catalogs, bodies: fs)`). `SkillSet#lower` is a
+catalog named `skills`.
+
 The string renderers above (`context.render(:anthropic)` and friends) are
 unchanged.
 

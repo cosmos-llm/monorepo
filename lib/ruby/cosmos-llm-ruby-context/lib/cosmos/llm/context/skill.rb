@@ -3,6 +3,7 @@
 require 'json'
 require_relative 'errors'
 require_relative 'plan'
+require_relative 'catalog'
 require_relative 'skill_frontmatter'
 
 module Cosmos
@@ -23,7 +24,7 @@ module Cosmos
       # - {SkillSpec}: one loaded skill, with its side files and pre-flight
       #   reads worked out at load time.
       # - {SkillSet}: what {SkillRegistry#load} found. The one value behind
-      #   both the prompt index ({SkillSet#lower}) and the +load_skill+ tool
+      #   both the prompt index ({SkillSet#lower}, through {SkillSet#catalog}) and the +load_skill+ tool
       #   (+Cosmos::Llm::Tool::Preset.load_skill+), so the two cannot
       #   disagree: the tool takes the set, never a path.
       #
@@ -83,7 +84,7 @@ module Cosmos
         MAX_DESCRIPTION_LENGTH = 1024
 
         # Byte cap of the inline (tool-less) form of the index.
-        INLINE_CAP_BYTES = 32 * 1024
+        INLINE_CAP_BYTES = Catalogs::DEFAULT_INLINE_CAP_BYTES
 
         # @api private
         def self.origin(value) = Plan.symbol(value, ORIGINS, 'skill origin')
@@ -614,55 +615,40 @@ module Cosmos
             'Do not work from the description alone.'
         end
 
+        # The set as a {Catalog} named +skills+: one entry per skill,
+        # labelled with its description, its lowered text inline, and
+        # {#fetch_hint} under the index. Rust's +SkillSet::catalog+.
+        #
+        # @return [Catalog]
+        def catalog
+          entries = skills.map do |s|
+            CatalogEntry.new(id: s.id, label: s.description, body: BodyRef.inline(lowered(s)))
+          end
+          Catalog.new(name: Skills::INDEX_LABEL, entries: entries, fetch_hint: fetch_hint)
+        end
+
         # The index: a header, one +- id: description+ line per skill, then
-        # the instruction to call +load_skill+. Byte for byte the text of
-        # Rust's +SkillSet::catalog().index_text()+.
+        # the instruction to call +load_skill+ ({Catalog#index_text}).
         #
         # @return [String]
-        def index_text
-          lines = skills.map { |s| "- #{s.id}: #{s.description}\n" }
-          "Catalog \"#{Skills::INDEX_LABEL}\":\n#{lines.join}#{fetch_hint}"
-        end
+        def index_text = catalog.index_text
 
         # Every skill in full, for a run that cannot call +load_skill+: the
-        # first ones that fit in 32 KiB, then a line naming those left out.
-        # Rust's catalog inline form.
+        # first ones that fit in 32 KiB, then a line naming those left out
+        # ({Catalog#inline_text}).
         #
         # @return [String]
-        def inline_text
-          out = "Catalog \"#{Skills::INDEX_LABEL}\", every entry in full:"
-          omitted = []
-          skills.each do |s|
-            chunk = "\n\n## #{s.id}: #{s.description}\n\n#{lowered(s)}"
-            if !omitted.empty? || out.bytesize + chunk.bytesize > Skills::INLINE_CAP_BYTES
-              omitted << s.id
-            else
-              out << chunk
-            end
-          end
-          unless omitted.empty?
-            n = omitted.length
-            out << "\n\n(#{n} more #{n == 1 ? 'entry' : 'entries'} left out to stay under " \
-                   "#{Skills::INLINE_CAP_BYTES} bytes: #{omitted.join(', ')}.)"
-          end
-          out
-        end
+        def inline_text = catalog.inline_text.first
 
-        # The prompt sections for a run: one +:skill+ section labelled
-        # +skills+. With tools it is the index and requires tools; without, it
-        # holds every lowered body and requires no tools. Empty for an empty
-        # set. Not a message: lower it into the system prompt each request.
+        # The prompt sections for a run, from {#catalog}: one
+        # +:catalog_index+ section labelled +skills+. With tools it is the
+        # index and requires tools; without, it holds every lowered body and
+        # requires no tools. Empty for an empty set. Not a message: lower it
+        # into the system prompt each request.
         #
         # @param profile [RunProfile]
         # @return [Array<PromptSection>]
-        def lower(profile = RunProfile.with_tools)
-          return [] if empty?
-
-          text, requires = if profile.tools then [index_text, ProfilePredicate.tools]
-                           else [inline_text, ProfilePredicate.no_tools]
-                           end
-          [PromptSection.text(:skill, text, label: Skills::INDEX_LABEL, requires: requires)]
-        end
+        def lower(profile = RunProfile.with_tools) = catalog.lower(profile).sections
 
         # @return [Hash] the Rust serde shape
         def to_h
