@@ -272,6 +272,59 @@ handle.inject('also update the README') # => :ok
 `inject!` raises `SteerRefused` instead. Each delivered message is followed by
 an `input_delivered` event.
 
+## Giving the agent tools over MCP
+
+A `Mcp::ToolBundle` on the turn (`tools:`) lists the MCP servers the backend
+gets for that turn. `Mcp.lower` turns it into what each backend reads, from
+its spec's `mcp_injection`:
+
+| `mcp_injection` | Backend sees |
+|---|---|
+| `claude_mcp_json` | a `--mcp-config` file (see below) |
+| `acp_merge` | `mcpServers` on ACP `session/new` and `session/load` |
+| `opencode_env_content` | `OPENCODE_CONFIG_CONTENT` (`{"mcp": {...}}`) |
+| `codex_config_args` | `-c mcp_servers.<name>.…` through the `{mcp_arg}` rule (stdio servers only) |
+
+A bundle for a backend with no injection is refused (`McpRefused`).
+
+For Claude Code the lowering is a `.mcp.json`, as in Rust, but by default
+the planner writes it to a private temporary file instead of the working
+directory and passes `--mcp-config <file> --strict-mcp-config`. Claude Code
+does not use a project's `.mcp.json` in `-p` mode until it is approved, two
+runs in one directory would overwrite each other's file, and a crash would
+leave it behind. A file per run avoids all three. `--strict-mcp-config`
+also hides the user's own MCP servers from the run. Pass
+`claude_mcp: :mcp_json` to `Backend.run` for the Rust behavior: the
+servers are merged into the directory's `.mcp.json`, and the file is put
+back byte for byte after the run.
+
+`Mcp::ToolServer` serves our own `Cosmos::Llm::Tool::Definition`s to the
+agent. It needs the `cosmos-llm-tool` gem:
+
+```ruby
+require 'cosmos/llm/backend/tool_server'
+
+server = B::Mcp::ToolServer.new([read_file, write_file], approver: approver, backend: 'claude',
+                                events: ->(e) { ui << e })
+handle = server.listen
+turn = B::Turn.new(prompt: 'tidy the docs', cwd: '/src/app', posture: :unattended,
+                   tools: handle.bundle(B::Mcp::ServerHandle.relay_path))
+redactor = handle.redactor(Cosmos::Llm::Observe::Redactor.builtin)
+B.run(reg['claude'], found_claude, turn) { |e| ui << e }
+handle.close
+```
+
+The agent starts MCP servers as subprocesses, but the tools and the approver
+live in the host. So `listen` binds a loopback port with a per-run bearer
+token, and the bundle entry is `exe/cosmos-llm-mcp-relay`, which connects
+back, presents the token and relays stdio. Every `tools/call` goes to the
+approver as an `ApprovalRequest` with origin `{"type": "served", "id":
+"claude"}`, one at a time, exactly as one of our own calls would.
+`allow_always` grants last for the server, `abort` refuses every later call
+(and cancels `abort:`), and `events:` gets the loop's tool and approval
+events. The token is in the agent's config, so add it to the trace redactor
+with `handle.redactor` (`Observe::Redactor#with_secret`).
+
 ## Development
 
 ```sh
@@ -280,9 +333,9 @@ bundle exec rake test
 bundle exec rubocop
 ```
 
-The tests use fake CLIs (shell scripts, and scripted servers in
-`test/fake_acp_agent.rb`, `test/fake_codex_server.rb` and `test/fake_pi.rb`)
-and the Rust crate's golden files. They never run a
+The tests use fake CLIs (shell scripts, and scripted servers and agents in
+`test/fake_acp_agent.rb`, `test/fake_codex_server.rb`, `test/fake_pi.rb` and
+`test/fake_mcp_agent.rb`) and the Rust crate's golden files. They never run a
 real agent.
 
 `rake build` runs `rake data:sync` first. It copies the crate's data files

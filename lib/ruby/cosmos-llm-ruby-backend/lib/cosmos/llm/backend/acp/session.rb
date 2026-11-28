@@ -181,7 +181,7 @@ module Cosmos
               @replaying = true
               begin
                 call('session/load', { 'sessionId' => @turn.resume_session_id, 'cwd' => @inv.cwd,
-                                       'mcpServers' => [] })
+                                       'mcpServers' => @turn.mcp_servers })
                 @resumed = true
                 return @turn.resume_session_id
               rescue Halt => e
@@ -194,7 +194,7 @@ module Cosmos
               end
             end
             @stage = 'session/new'
-            r = call('session/new', { 'cwd' => @inv.cwd, 'mcpServers' => [] })
+            r = call('session/new', { 'cwd' => @inv.cwd, 'mcpServers' => @turn.mcp_servers })
             @resumed = false if @turn.resume_session_id
             Normalize.str(r, 'sessionId') or raise Halt.new(:protocol, 'no sessionId in the response')
           end

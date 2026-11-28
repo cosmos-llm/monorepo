@@ -27,7 +27,9 @@ module Cosmos
       # The process runs in its own process group, so {#kill} also stops
       # anything it started. Mirrors the Rust +BackendProcess+.
       class BackendProcess
-        # Starts an invocation: writes the prompt file if there is one,
+        # Starts an invocation: writes the prompt file if there is one, the
+        # MCP files ({Invocation#files}, merged into what is there) and the
+        # Claude MCP config ({Invocation#mcp_config}, readable only by us),
         # spawns the process with piped stdout and stderr, and writes the
         # stdin payload from a thread (so a large prompt cannot deadlock
         # against a full stdout pipe) before closing stdin.
@@ -42,24 +44,38 @@ module Cosmos
         # @raise [SpawnError]
         def self.spawn(inv)
           write_prompt_file(inv.prompt_file)
-          new(inv)
+          written = write_mcp(inv)
+          new(inv, written)
         end
 
         # @api private
-        def self.write_prompt_file(file)
-          File.write(file.path, file.contents) if file
+        def self.write_prompt_file(file, perm: 0o644)
+          File.write(file.path, file.contents, perm: perm) if file
         rescue SystemCallError => e
           raise SpawnError, "could not write prompt file #{file.path}: #{e.message}"
+        end
+
+        # @api private
+        def self.write_mcp(inv)
+          write_prompt_file(inv.mcp_config, perm: 0o600)
+          begin
+            Mcp.write_files(inv.cwd, inv.files)
+          rescue Mcp::InjectError => e
+            File.delete(inv.mcp_config.path) if inv.mcp_config && File.exist?(inv.mcp_config.path)
+            raise SpawnError, e.message
+          end
         end
 
         # @return [Integer] the process id
         attr_reader :pid
 
-        def initialize(inv)
+        def initialize(inv, written = nil)
           @prompt_file = inv.prompt_file&.path
+          @mcp_config = inv.mcp_config&.path
+          @written = written
           start(inv)
         rescue SystemCallError => e
-          remove_prompt_file
+          remove_files
           raise SpawnError, "could not start #{inv.program}: #{e.message}"
         end
 
@@ -87,8 +103,11 @@ module Cosmos
           out
         end
 
-        # Kills the process group.
-        def kill = Probe.kill_group(@pid)
+        # Kills the process group, and puts back the files written for it.
+        def kill
+          Probe.kill_group(@pid)
+          remove_files
+        end
 
         # Writes to the open stdin of a +:protocol+ process.
         #
@@ -151,7 +170,7 @@ module Cosmos
           Probe.kill_group(@pid)
           ExitInfo.new(code: status.exitstatus, stderr_tail: tail, signal: status.termsig)
         ensure
-          remove_prompt_file
+          remove_files
         end
 
         # Ends a process whose stdin is the protocol channel, by the rules
@@ -235,10 +254,13 @@ module Cosmos
           Probe.lossy(tail)
         end
 
-        def remove_prompt_file
-          File.delete(@prompt_file) if @prompt_file && File.exist?(@prompt_file)
-        rescue SystemCallError
-          nil
+        def remove_files
+          @written&.restore
+          [@prompt_file, @mcp_config].each do |path|
+            File.delete(path) if path && File.exist?(path)
+          rescue SystemCallError
+            nil
+          end
         end
       end
     end

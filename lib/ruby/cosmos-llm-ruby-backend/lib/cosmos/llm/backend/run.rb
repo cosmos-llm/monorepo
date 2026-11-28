@@ -48,6 +48,8 @@ module Cosmos
         # @param detected [Detected]
         # @param turn [Turn]
         # @param prompt_dir [String, nil] where prompt files go, for specs that deliver by file
+        # @param claude_mcp [Symbol] how a Claude Code turn gets its MCP servers
+        #   ({Planner::CLAUDE_MCP_MODES})
         # @param tool_names [ToolNameMap, nil] the built-in map when nil
         # @param emit_raw [Boolean] send frames no other event carries as +raw+
         # @param cancel [#cancelled?, nil] a +Cosmos::Llm::CancelToken+: the
@@ -73,8 +75,8 @@ module Cosmos
         # @return [RunOutcome]
         # @raise [LaunchError, SpawnError, UnsupportedFormat, ProtocolError] when the turn
         #   cannot start. Once the process runs, failures are events.
-        def run(spec, detected, turn, prompt_dir: nil, **options, &)
-          inv = Planner.plan(spec, detected, steered(turn, options), prompt_dir: prompt_dir)
+        def run(spec, detected, turn, prompt_dir: nil, claude_mcp: :strict_config, **options, &)
+          inv = Planner.plan(spec, detected, steered(turn, options), prompt_dir: prompt_dir, claude_mcp: claude_mcp)
           run_invocation(inv, spec.stream_format, **options, &)
         end
 

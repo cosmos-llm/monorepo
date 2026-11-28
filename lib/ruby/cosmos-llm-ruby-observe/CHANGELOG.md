@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Known secrets (1132)
+
+- `Redactor#with_secret(kind, secret)` returns a copy that redacts one
+  literal value before every other rule, as the Rust
+  `Redactor::with_secret`: the backend gem registers its MCP tool server's
+  per-run bearer token this way.
+
 ### AG-UI encoder (1135)
 
 - `AgUi::Encoder` lowers events in the Rust `AgentEvent` shape (`Tool::Loop.run(events:)`,

@@ -9,6 +9,7 @@ require_relative 'backend/spec'
 require_relative 'backend/registry'
 require_relative 'backend/probe'
 require_relative 'backend/detect'
+require_relative 'backend/mcp'
 require_relative 'backend/launch'
 require_relative 'backend/process'
 require_relative 'backend/approvals'
@@ -40,7 +41,7 @@ module Cosmos
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
     # OpenCode, Gemini CLI, any ACP agent) instead of running our own loop.
     # The Ruby half of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126,
-    # -1127, -1128, -1129, -1130, -1131).
+    # -1127, -1128, -1129, -1130, -1131, -1132).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -68,6 +69,10 @@ module Cosmos
     #   {ResumeGuard} says it still matches the conversation, and reseeds a
     #   new one with the transcript when it does not, or when the backend
     #   rejects the resume ({ResumeFailure}).
+    # - A {Mcp::ToolBundle} on the {Turn} (+tools:+) hands the backend MCP
+    #   servers, lowered per backend by {Mcp.lower}; {Mcp::ToolServer}
+    #   (+cosmos/llm/backend/tool_server+) serves our own tools to it, with
+    #   every call going through our approver.
     # - A {SteerHandle} passed as +steer:+ pushes more user messages into a
     #   running turn, for a backend that keeps an input channel open
     #   ({BackendSpec#steering}).
@@ -97,8 +102,8 @@ module Cosmos
       # See {Planner.plan}.
       #
       # @return [Invocation]
-      def self.plan(spec, detected, turn, prompt_dir: nil)
-        Planner.plan(spec, detected, turn, prompt_dir: prompt_dir)
+      def self.plan(spec, detected, turn, prompt_dir: nil, claude_mcp: :strict_config)
+        Planner.plan(spec, detected, turn, prompt_dir: prompt_dir, claude_mcp: claude_mcp)
       end
 
       # See {BackendProcess.spawn}.

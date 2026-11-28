@@ -339,7 +339,7 @@ module Cosmos
       #   {cwd}          the working directory
       #   {dir}          each extra directory; the rule repeats once per directory
       #   {image}        each image path; the rule repeats once per image
-      #   {mcp_arg}      each MCP lowering argument (-1132); none yet in Ruby
+      #   {mcp_arg}      each MCP lowering argument (-1132, {Mcp.lower})
       #
       # Substitution is a single pass, so a prompt that contains +{model}+ is
       # passed through untouched.

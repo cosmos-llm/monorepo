@@ -36,14 +36,17 @@ module Cosmos
         # @yieldparam event [Hash]
         # @return [ResumeRun]
         # @raise as {Runner.run}
-        def run(spec, detected, turn, conversation, record, prompt_dir: nil, events: nil, **options, &block)
+        def run(spec, detected, turn, conversation, record, prompt_dir: nil, events: nil, claude_mcp: :strict_config,
+                **options, &block)
           sink = block || (events ? ->(e) { events << e } : ->(_) {})
           state = conversation.state(spec.id, turn)
           verdict = spec.resume.none? ? ResumeVerdict.fresh(:unsupported) : ResumeGuard.evaluate(record, state)
           report = { verdict: verdict, handle: record&.handle_digest, attempted: false, rejection: nil,
                      auto_reseeded: false, runs: 1 }
           fresh = reseed_prompt(conversation, turn.prompt, stable: true, transcript: true)
-          plan = ->(t) { Planner.plan(spec, detected, Runner.steered(t, options), prompt_dir: prompt_dir) }
+          plan = lambda do |t|
+            Planner.plan(spec, detected, Runner.steered(t, options), prompt_dir: prompt_dir, claude_mcp: claude_mcp)
+          end
 
           outcome, tap =
             if verdict.resume? && record

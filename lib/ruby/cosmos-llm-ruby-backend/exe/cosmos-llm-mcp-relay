@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# The stdio relay to a cosmos-llm-backend MCP tool server: a foreign agent
+# starts this as an MCP server, and it connects back to the host's loopback
+# listener (COSMOS_MCP_ADDR) with the run's token (COSMOS_MCP_TOKEN).
+
+require_relative '../lib/cosmos/llm/backend/mcp_relay'
+
+begin
+  Cosmos::Llm::Backend::Mcp.relay_from_env
+rescue ArgumentError, SystemCallError => e
+  warn "cosmos-llm-mcp-relay: #{e.message}"
+  exit 1
+end

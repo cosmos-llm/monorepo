@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+### Tool bundles and MCP injection (1132)
+
+- `Mcp::ToolBundle` (MCP servers as `McpServerSpec`s with a stdio or http
+  `McpTransport`, plus the host server's `local_tools` specs) rides on
+  `Turn#tools`. `ToolBundle#checked` sanitizes names, merges identical
+  duplicates and checks the host rules (`McpError`).
+- `Mcp.lower(bundle, injection)` is pure, one case per `mcp_injection`:
+  `.mcp.json` for Claude Code, `mcpServers` on ACP `session/new` and
+  `session/load`, `OPENCODE_CONFIG_CONTENT` for OpenCode, and
+  `-c mcp_servers.…` through the spec's `{mcp_arg}` rule for Codex (stdio
+  only). `Planner.plan` applies it (`Invocation#files`, `#env`, `#args`,
+  `ProtocolTurn#mcp_servers`) and refuses a bundle for a backend with no
+  injection (`McpRefused`).
+- Claude Code defaults to `claude_mcp: :strict_config`: the `.mcp.json`
+  contents go to a private temporary file (mode 0600,
+  `Invocation#mcp_config`) passed as `--mcp-config <file>
+  --strict-mcp-config` and removed after the run, so `-p` mode reads it
+  without project approval, concurrent runs do not share a file, and a crash
+  leaves nothing in the project. `claude_mcp: :mcp_json` keeps the Rust
+  behavior: `Mcp.write_files` merges into the directory's `.mcp.json` and
+  `BackendProcess` puts it back byte for byte.
+- `Mcp::ToolServer` (`require 'cosmos/llm/backend/tool_server'`, needs
+  `cosmos-llm-tool`) serves `Tool::Definition`s over MCP (`initialize`,
+  `ping`, `tools/list` with schema and annotations, `tools/call`). Every call
+  asks the approver with an `ApprovalRequest` whose origin is
+  `{"type": "served", "id": backend}`, one question at a time, with
+  `allow_always` grants and `abort` refusing later calls, and sends the
+  loop's events. `ToolServer#listen` binds a loopback socket with a per-run
+  bearer token; `exe/cosmos-llm-mcp-relay` (`Mcp.relay_stdio`) is the stdio
+  server the agent spawns. `ServerHandle#bundle` builds the bundle entry and
+  `ServerHandle#redactor` adds the token to an observe `Redactor`.
+- Tests round-trip the `tool_bundle` and `mcp_lowering_claude` goldens, port
+  the Rust lowering, merge-and-restore and server tests, call the served
+  tools with the `cosmos-llm-mcp` client, and run fake ACP and Claude Code
+  agents (`test/fake_mcp_agent.rb`) that call our tools through the relay.
+
 ### Codex app-server and pi RPC drivers (1129)
 
 - `codex_app_server` specs run through `CodexApp::Session`: `initialize` /
