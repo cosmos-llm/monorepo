@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- Changed: the `messages:` of a `Loop.run` result start with the chat's
+  `system_prompt` (instructions plus any `Chat#with_extra_instructions`), the system
+  message the model was actually sent, instead of the instructions alone.
+
 - Added: `Tool.halt(result)` (and `Base#halt`) returns a `Tool::Halt`; a tool that returns
   it ends the turn. In a `Chat` the chat stops without another request (`halted?`); in
   `Loop.run` the run ends with reason `:finished` (the Rust `StopReason` a

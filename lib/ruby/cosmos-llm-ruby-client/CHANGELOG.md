@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- Added `Chat#with_extra_instructions(key, text = nil, &block)` and `Chat#system_prompt`.
+  An addition is sent after the instructions on every request but kept on the chat
+  object, out of `ChatState`, `to_h` and `messages`, so a skill index (1073) is worked
+  out again rather than saved stale. A block is called per request; `nil` removes the
+  addition under `key`.
+
 - Reworked the error hierarchy so the classes are the ones actually raised (1053).
   `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,
   `code`, `param`, `provider_message` and `retry_after` (seconds, from `Retry-After`), plus
