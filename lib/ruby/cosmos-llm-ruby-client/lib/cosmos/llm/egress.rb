@@ -48,8 +48,13 @@ module Cosmos
       # search, checked against the search provider's API root, and a page
       # a tool fetches, checked against the page's origin ({.origin}), so
       # allowlist an origin to allow its pages. The client itself never sends
-      # those.
-      ROUTES = %i[completion stream models embedding attachment mcp search fetch].freeze
+      # those. +:media+ and +:media_download+ are the Rust routes for media
+      # generation jobs ({Media::MediaClient}): +:media+ for submitting,
+      # polling and cancelling, checked against the media provider's API
+      # root and the model; +:media_download+ for fetching a finished asset,
+      # checked against the asset URL's origin ({.url_origin}), since assets
+      # are often on a CDN.
+      ROUTES = %i[completion stream models embedding attachment mcp search fetch media media_download].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.
@@ -273,6 +278,17 @@ module Cosmos
         path_start = s.index('/', authority) || s.length
         s[0...path_start].downcase(:ascii) + s[path_start..]
       end
+
+      # The origin checked for +:media_download+; the same as {.origin}
+      # (http and https only, so an asset URL with another scheme is nil and
+      # is refused).
+      #
+      # @param url [String]
+      # @return [String, nil]
+      # @example
+      #   Cosmos::Llm::Egress.url_origin('HTTPS://Cdn.Example.com:443/v/1.mp4?sig=x') # => "https://cdn.example.com"
+      #   Cosmos::Llm::Egress.url_origin('not a url') # => nil
+      def self.url_origin(url) = origin(url)
 
       # The API root a provider sends requests to, or nil when it cannot be
       # told (Azure OpenAI, for one, builds its URL per request).

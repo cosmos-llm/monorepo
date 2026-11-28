@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### AG-UI encoder (1135)
+
+- `AgUi::Encoder` lowers events in the Rust `AgentEvent` shape (`Tool::Loop.run(events:)`,
+  cosmos-llm-backend's normalizers) into AG-UI 1.0 `Frame`s numbered with a per-run `seq`, as
+  the Rust `cosmos-llm-agent-core` `AgUiEncoder` does, byte for byte: the Ruby test encodes the
+  Rust test's recorded run and matches the `ag_ui_run.json` golden. Approvals and questions are
+  `ACTIVITY_SNAPSHOT`s, events with no AG-UI counterpart are `CUSTOM` `cosmos.<type>`, and
+  `finish` decides `RUN_FINISHED` (outcome `success`, `interrupt` or `cancelled`) or
+  `RUN_ERROR`. Every known type is listed in `NATIVE_TYPES` or `CUSTOM_TYPES`; a test fails if
+  an `AgentEvent` variant in the Rust source, or a type the Ruby tool loop or backend gem
+  emits, has no encoding. An unknown type is sent whole as `CUSTOM`. `redactor:` (an
+  `AgentEventRedactor`) runs before encoding.
+- `AgUi.frames_after(frames, seq)` and `Frame#to_sse` for resuming with `Last-Event-ID`.
+- `AgUi::SseBody`, a Rack response body that streams a run as Server-Sent Events from any
+  `#each` of events (a live queue included) and skips frames a reconnecting client has seen;
+  `AgUi.rack_response`, `AgUi.last_event_id(env)` and `SSE_HEADERS`. The README shows it in a
+  Rails `ActionController::Live` action. No Rack or Rails dependency.
+
 ### Run crystallization (1115)
 
 - `SourcePacket`, `PacketMessage`, `Compression` and `CrystallizeCaps`: a run compressed for a

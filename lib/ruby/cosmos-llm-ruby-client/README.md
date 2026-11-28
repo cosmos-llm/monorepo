@@ -597,7 +597,10 @@ Cosmos::Llm::Egress::Policy.from_h(
 ```
 
 The routes are `completion`, `stream`, `models` and `embedding`. `embedding`
-is Ruby-only for now, since the Rust client has no embeddings call.
+is Ruby-only for now, since the Rust client has no embeddings call. Media
+jobs (below) use `media`, checked against the media provider's API root and
+the model, and `media_download`, checked against a finished asset's origin
+(`Egress.url_origin`), since assets are often served from a CDN.
 
 ### Instrumentation and Logging
 
@@ -864,6 +867,51 @@ registry.refresh!(providers: [:openai])             # merge the live model list
 Entries in `~/.config/cosmos-llm/models.json` (or the file named by
 `CLLM_MODELS_FILE`) are laid over the snapshot: `{"models": [{"id": "gpt-4o",
 "provider": "openai", "context_window": 64000}]}`. Only the fields given change.
+
+### Media Generation
+
+`Cosmos::Llm::Media` holds the data for async image and video generation,
+shared with the Rust client: what a model accepts (`MediaCapability`, also
+`ModelInfo#media`), jobs, failures that say what to do next, and prompt
+templates.
+
+```ruby
+cap = Cosmos::Llm::Media::MediaCapability.new(kind: :video, supported_durations: [5, 10],
+                                              supported_resolutions: %w[480p 720p 1080p])
+snapped = Cosmos::Llm::Media::MediaRequest.new(model: 'wan-2.5', kind: :video, prompt: 'A heron',
+                                               duration_s: 7, size: '1280x720').snap(cap)
+snapped.request.duration_s               # => 5
+snapped.request.resolution               # => "720p"
+snapped.adjustments.map(&:to_s).first    # => "duration_s: 7 -> 5 (nearest_allowed)"
+```
+
+`snap` is pure and reports every change, so a caller can tell the user they
+got 5 seconds, not 7. A `MediaError` has a stable `code`, a `subject`, and
+`retryable` and `next_step` (`revise_request`, `switch_model`,
+`open_settings`, `add_credit`, `confirm_paid_resubmission`, `retry_later`,
+`contact_support`) that are nil unless something proves them.
+
+`require 'cosmos/llm/media/client'` adds `MediaClient`, which drives any
+object with the `JobBackend` methods (`submit`, `poll`, `cancel`,
+`download`): it submits once and never retries a submit (it may have been
+billed), reports progress before the first poll, follows `Retry-After`,
+stops at a ceiling with an error naming the elapsed time, last status and
+the setting to raise, and sends credentials only to the provider's own
+origin. `FakeJobBackend` (`cosmos/llm/media/fake_job_backend`) scripts one
+for tests. There is no real provider backend in Ruby yet.
+
+```ruby
+client = Cosmos::Llm::Media::MediaClient.new(backend)
+sub = client.submit(request, capability: info.media)
+options = Cosmos::Llm::Media::WaitOptions.new(ceiling_ms: 30 * 60 * 1000, setting: 'media.poll_ceiling_ms')
+job = client.wait(sub.job, options) { |progress| warn progress.line }
+files = client.download_all(job)
+```
+
+`PromptTemplate` reads curated prompts with inline slots
+(`{argument name="subject" default="red fox"}`) and license attribution;
+`Media.load_templates(root)` loads `<root>/{image,video}/*.json` and reports
+each rejected file with its reason.
 
 ### Provider Utilities
 
