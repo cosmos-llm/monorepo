@@ -47,7 +47,9 @@ module Cosmos
         def level_for(event)
           case event.name
           when 'request', 'chat' then event.payload.status == :error ? :warn : :info
-          when 'retry_decided', 'tool_calls_capped' then :warn
+          when 'cancelled' then :info
+          when 'retry_decided', 'fallback', 'tool_calls_capped' then :warn
+          when 'mcp_server' then event.payload.status == :outage ? :warn : :info
           else :debug
           end
         end

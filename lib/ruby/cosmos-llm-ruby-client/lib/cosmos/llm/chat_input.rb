@@ -100,7 +100,7 @@ module Cosmos
       # - +:ready+: {Chat#complete} has work to do (calls to run, or a
       #   message to answer);
       # - +:idle+: the model has answered, a tool halted, or the turn was
-      #   aborted.
+      #   aborted or cancelled.
       #
       # {ChatLoop#phase} says the same in more detail.
       #
@@ -108,11 +108,11 @@ module Cosmos
       def status
         case phase
         when :needs_generate then :ready
-        when :complete, :halted, :aborted then :idle
+        when :complete, :halted, :aborted, :cancelled then :idle
         else
           return :waiting if waiting?
 
-          uncapped_open_calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
+          uncapped_open_calls.all? { |call| tool_handlers.key?(call.name.to_s) } ? :ready : :tool_calls
         end
       end
 
@@ -202,19 +202,7 @@ module Cosmos
 
       def open_calls = OpenTurn.of(messages)&.calls || []
 
-      # Open calls past the call cap ({ChatToolOptions#with_tool_options}
-      # +calls:+): they are answered with an error, never run or asked about.
-      def capped_open_calls
-        turn = OpenTurn.of(messages)
-        return [] unless turn
-
-        capped = capped_call_ids(turn.message)
-        turn.calls.select { |call| capped.include?(call.id) }
-      end
-
-      def uncapped_open_calls = open_calls - capped_open_calls
-
-      def input_gate = Gate.new(@handlers, @approval_policy, OpenTurn.grants(messages))
+      def input_gate = Gate.new(tool_handlers, @approval_policy, OpenTurn.grants(messages))
 
       # Open calls the chat has handlers for, with their recorded state.
       # Calls past the call cap are left out.
@@ -222,9 +210,9 @@ module Cosmos
         turn = OpenTurn.of(messages)
         return [] unless turn
 
-        capped = capped_call_ids(turn.message)
-        turn.calls.select { |call| @handlers.key?(call.name.to_s) && !capped.include?(call.id) }
-            .map { |call| [call, turn.state(call.id)] }
+        handlers = tool_handlers
+        (turn.calls - capped_calls(turn)).select { |call| handlers.key?(call.name.to_s) }
+                                         .map { |call| [call, turn.state(call.id)] }
       end
 
       def open_call?(id) = open_calls.any? { |call| call.id == id }

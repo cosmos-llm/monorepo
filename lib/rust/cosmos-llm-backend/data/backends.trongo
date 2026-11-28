@@ -169,6 +169,64 @@
       :version_args ["--version"]
     }
     {
+      :approvals "routed"
+      :args [
+        {
+          :args ["app-server"]
+        }
+        {
+          :args ["{mcp_arg}"]
+        }
+      ]
+      :auth_probe {
+        :args ["login" "status"]
+        :missing_patterns ["not logged in"]
+      }
+      :bins ["codex"]
+      :help_args ["app-server" "--help"]
+      :id "codex-app-server"
+      :mcp_injection "codex_config_args"
+      :models {
+        :args ["debug" "models"]
+        :fallback [
+          {:id "default"}
+        ]
+        :format "json"
+        :type "command"
+      }
+      :name "Codex (app-server)"
+      :prompt_delivery {
+        :methods ["protocol"]
+        :stdin_format "text"
+      }
+      :resume {:mode "capture"}
+      :stream_format "codex_app_server"
+      :version_args ["--version"]
+    }
+    {
+      :approvals "none"
+      :args [
+        {
+          :args ["--mode" "rpc"]
+        }
+        {
+          :args ["--model" "{model}"]
+        }
+      ]
+      :bins ["pi"]
+      :help_args ["--help"]
+      :id "pi"
+      :name "pi"
+      :prompt_delivery {
+        :methods ["protocol"]
+        :stdin_format "text"
+      }
+      :resume {:mode "capture"}
+      :steering {:method "steer" :type "rpc"}
+      :stream_format "pi_rpc"
+      :version_args ["--version"]
+    }
+    {
       :approvals "none"
       :args [
         {

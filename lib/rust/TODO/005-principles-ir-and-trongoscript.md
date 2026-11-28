@@ -62,6 +62,9 @@ truncation) are functions IR → IR.
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
 | `UntrustedContent`, `Citation` | `cosmos-llm-tool` | tools returning external text (`webfetch`, `web_search`) | `untrusted::render_tool_value` (via `Executor::limit_result`) → keyed blocks in the tool result; grounding checks | ../TODO/-1138 |
 | `SearchRequest`, `SearchResults`, `SearchSource`, `Summary`, `SearchError`, `WebSearchConfig` | `cosmos-llm-tool` | `SearchProvider` impls; config | `web_search` tool → `UntrustedContent` envelopes | ../TODO/-1138 |
+| `MediaCapability`, `MediaRequest`, `Snapped`, `Adjustment`, `Modalities` | `cosmos-llm` | `ModelInfo` (table, models.dev snapshot, OpenRouter listings); callers | `MediaRequest::snap` → `JobBackend::submit` | ../TODO/-1137 |
+| `Job`, `JobStatus`, `JobProgress`, `WaitOptions`, `MediaError`, `PollTimeout` | `cosmos-llm` | `JobBackend` impls; config; `MediaClient::wait` | hosts (task stores, `interrupt_in_flight`), progress sinks, error cards | ../TODO/-1137 |
+| `PromptTemplate`, `TemplateSource`, `Slot`, `TemplateError` | `cosmos-llm` | `<root>/{image,video}/*.json` (`media::load_dir`) | `PromptTemplate::render` → `MediaRequest::prompt` | ../TODO/-1137 |
 | `StreamWarning`, `MarkerProtocol`, `Marker` | `cosmos-llm` | `integrity` stream filters | loop (`AgentEvent::StreamWarning`, `::Marker`), completion verdict | ../TODO/-1119 |
 | `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
 | `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |
@@ -88,6 +91,7 @@ truncation) are functions IR → IR.
 | `AgUiFrame`, `AgUiEvent`, `AgUiKind` | `cosmos-llm-agent-core` | `AgUiEncoder` (from `AgentEvent`) | AG-UI frontends over SSE (`exec --output ag-ui`) | ../TODO/-1135 |
 | `ReplayableCall`, `OutputMapping`, `ReplayResult` | `cosmos-llm-tool` | `ReplayableCall::record` from a `ToolOutcome`; stored reports | `replay::refresh` (no model) | ../TODO/-1136 |
 | `ToolBundle`, `McpServerSpec`, `McpTransport`, `McpLowering`, `InjectedFile` | `cosmos-llm-backend` | host (`Turn::tools`, `ServerHandle::bundle`); `mcp::lower` per `McpInjection` | `plan` → `Invocation` (files, env, `{mcp_arg}`, ACP `mcpServers`) | ../TODO/-1132 |
+| `ProfileCommand`, `ProfileFrame`, `ProfileLine`, `HostRequest` | `cosmos-llm-agent-core` | open-design's host (JSONL lines); `HostRequest` from ACP `session/new`/`load` or a profile `execute` | `host::profile::serve_profile`, `host::acp::serve_acp`, a `CoreFactory` | ../TODO/-1133 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is

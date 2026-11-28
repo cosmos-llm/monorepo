@@ -89,6 +89,41 @@
   network under the same policy: a web search is checked against the search
   provider's API root, a fetched page against its origin. The client never
   sends these routes itself.
+- `EgressRoute::Media` (submitting, polling and cancelling a media job,
+  checked against the media provider's API root and the model) and
+  `EgressRoute::MediaDownload` (a finished asset, checked against its URL's
+  origin). `egress::url_origin` computes the origin for `Fetch` and
+  `MediaDownload`.
+- `media` module (lib/TODO/-1137). Always compiled, as plain serde IRs with
+  JSON and trongo goldens: `MediaCapability` (field names follow OpenRouter's
+  `/videos/models`; `None` lists constrain nothing, empty lists allow
+  nothing), `MediaRequest::snap` (pure; nearest duration with ties to the
+  shorter, pixel sizes to resolution tokens, sizes within their orientation,
+  nearest aspect ratio, frame roles and passthrough parameters filtered,
+  defaults filled), each change reported as an `Adjustment`; `Job`,
+  `JobStatus` (`queued | running | done | failed | cancelled | interrupted`),
+  `interrupt_in_flight` for jobs reloaded after a restart, `JobProgress`,
+  `WaitOptions` (12-minute ceiling, 5-second interval, the setting name a
+  timeout names, `bounded_by` for a run deadline); `MediaError { code,
+  subject, retryable: Option, next_step: Option, ... }` where `None` is "not
+  proven", classified by `next_step_for` from code, then status, then the
+  producer's retry verdict, with the provider's own text kept apart in
+  `provider_message`; `PromptTemplate` with inline
+  `{argument name="…" default="…"}` slots, license attribution, validation
+  (20-character minimum, surface must match its folder, id must match its
+  file) and `load_dir`.
+- `ModelInfo::modalities` (`Modalities { input, output }`, read from
+  `data/models.json` and OpenRouter's `architecture`) and `ModelInfo::media`
+  (a `MediaCapability`). Both default to `None`, so existing fixtures and
+  overrides are unchanged.
+- `media` feature: `JobBackend` (one provider call per method),
+  `MediaClient` (egress checks, snapping, one submit that is never retried,
+  a wait that reports progress before the first poll, follows
+  `Retry-After`, retries retryable poll and download failures on a
+  `RetryPolicy`, and fails past the ceiling with the elapsed time, last
+  status, ceiling and setting to raise), `attach_auth` (credentials only to
+  the provider's own origin, never a CDN), and the network-free
+  `FakeJobBackend`. `media-openrouter` feature: `OpenRouterVideoBackend`.
 - Content blocks: `ContentBlock` (`Text`, `Image`, `Thinking`,
   `RedactedThinking`, `ToolUse`, `ToolResult`), `ImageSource`, `Role`,
   `Message::user_blocks` / `assistant_blocks` / `tool_result_blocks` /

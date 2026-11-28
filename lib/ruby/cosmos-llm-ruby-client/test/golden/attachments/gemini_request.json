@@ -1,0 +1,33 @@
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "inlineData": {
+            "mimeType": "image/png",
+            "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+          }
+        },
+        {
+          "inlineData": {
+            "mimeType": "application/pdf",
+            "data": "JVBERi0xLjQKMSAwIG9iaiA8PCA+PiBlbmRvYmoKdHJhaWxlciA8PCA+PgolJUVPRgo="
+          }
+        },
+        {
+          "inlineData": {
+            "mimeType": "audio/mpeg",
+            "data": "SUQzBAAAAAAAAP/7kGQAAAAA"
+          }
+        },
+        {
+          "text": "<file name=\"notes.md\" mime_type=\"text/markdown\">\n# Notes\n\nShip it.\n</file>"
+        },
+        {
+          "text": "Summarize these."
+        }
+      ]
+    }
+  ]
+}

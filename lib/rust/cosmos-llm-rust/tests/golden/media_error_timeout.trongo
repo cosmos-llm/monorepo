@@ -1,0 +1,7 @@
+{
+  :code "poll_timeout"
+  :job_id "vid-1"
+  :message "media job vid-1 timed out after 720s waiting for it to finish (last status: running, ceiling 720s); if jobs legitimately take longer, raise media.poll_ceiling_ms"
+  :next_step "retry_later"
+  :timeout {:ceiling_ms 720000 :elapsed_ms 720000 :last_status "running" :setting "media.poll_ceiling_ms"}
+}

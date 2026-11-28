@@ -1,0 +1,15 @@
+[
+  {
+    :cwd "/repo"
+    :mcp_servers []
+    :model {:id "claude-x" :provider "anthropic"}
+    :prompt "make the logo"
+    :reasoning_effort "high"
+    :request_id "r1"
+    :resume_session_id "s-1"
+    :type "execute"
+    :v 1
+  }
+  {:request_id "r1" :type "cancel" :v 1}
+  {:type "probe" :v 1}
+]

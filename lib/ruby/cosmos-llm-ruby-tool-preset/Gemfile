@@ -3,6 +3,7 @@
 source "https://rubygems.org"
 
 gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
+gem 'cosmos-llm-context', path: '../cosmos-llm-ruby-context'
 gem 'cosmos-llm-tool', path: '../cosmos-llm-ruby-tool'
 gem 'cosmos-llm-virtual-filesystem', path: '../cosmos-llm-ruby-virtual-filesystem'
 

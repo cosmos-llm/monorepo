@@ -1,0 +1,17 @@
+[
+  {:cwd "/repo"}
+  {
+    :cwd "/repo"
+    :mcp_servers [
+      {
+        :args []
+        :command "docs-mcp"
+        :name "docs"
+      }
+    ]
+    :model "claude-x"
+    :provider "anthropic"
+    :reasoning_effort "high"
+    :resume "s-1"
+  }
+]

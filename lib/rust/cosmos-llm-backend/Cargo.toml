@@ -41,6 +41,10 @@ thiserror = "2"
 tokio = { version = "1", features = ["process", "io-util", "time", "rt", "sync", "macros", "fs"] }
 trongoscript = { version = "0.1", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+# `SIGTERM` for the protocol drivers' shutdown (`BackendProcess::shutdown`).
+libc = "0.2"
+
 [dev-dependencies]
 # Exports the served-tool events in `tests/mcp_fake.rs`, to check the token is redacted.
 cosmos-llm-observe = { path = "../cosmos-llm-observe", features = ["agent"] }
@@ -61,3 +65,15 @@ required-features = ["acp", "mcp"]
 name = "acp_fake"
 harness = false
 required-features = ["acp"]
+
+[[test]]
+name = "codex_app_fake"
+harness = false
+
+[[test]]
+name = "pi_rpc_fake"
+harness = false
+
+[[example]]
+name = "mcp_stdio_server"
+required-features = ["mcp"]

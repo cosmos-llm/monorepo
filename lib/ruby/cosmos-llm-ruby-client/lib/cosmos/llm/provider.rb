@@ -8,6 +8,7 @@ require 'cosmos/llm/protocol'
 require 'cosmos/llm/stream_accumulator'
 require 'cosmos/llm/providers/base'
 require 'cosmos/llm/provider_errors'
+require 'cosmos/llm/attachment'
 
 module Cosmos
   module Llm
@@ -208,6 +209,18 @@ module Cosmos
       # @param value [Boolean] see {#assume_model_exists?}
       attr_writer :assume_model_exists
 
+      # Fetches attachment URLs the protocol cannot pass on
+      # ({Attachment::Fetcher}). A {Client} sets one that checks its egress
+      # policy; a provider used on its own gets one with no policy.
+      #
+      # @return [#call]
+      def attachment_fetcher
+        @attachment_fetcher ||= Attachment::Fetcher.new(max_bytes: Cosmos::Llm.configuration.attachment_max_bytes)
+      end
+
+      # @param fetcher [#call, nil]
+      attr_writer :attachment_fetcher
+
       # The protocol to use for +model+ and +operation+. Every provider has
       # one protocol today; this is where one that speaks several (OpenAI
       # chat completions and Responses) would choose.
@@ -400,7 +413,26 @@ module Cosmos
         request = resolve_reasoning(request)
         protocol = protocol_for(request.model, operation: operation)
         protocol.check_options!(operation, request, provider: slug)
-        [request, protocol]
+        [prepare_attachments(request, protocol), protocol]
+      end
+
+      # Fits the request's images, documents and audio to the protocol and
+      # model ({Attachment::Preparer}): kept, fetched, converted to text, or
+      # refused with {UnsupportedAttachmentError}, before anything is sent.
+      def prepare_attachments(request, protocol)
+        return request unless request.ir_messages? && request.messages.any? { |m| attachments?(m) }
+
+        preparer = Attachment::Preparer.new(protocol: protocol, provider: slug, model: request.model,
+                                            model_info: registry_info(request.model), fetcher: attachment_fetcher)
+        messages = preparer.call(request.messages)
+        messages == request.messages ? request : request.with(messages: messages)
+      end
+
+      def attachments?(message)
+        return false unless message.is_a?(Message)
+
+        media = ->(b) { Attachment::Preparer.media?(b) }
+        message.content.any? { |b| media[b] || (b.is_a?(Block::ToolResult) && b.content.any?(&media)) }
       end
 
       # Fits the request's reasoning to what the model registry lists for

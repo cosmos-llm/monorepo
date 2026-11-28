@@ -303,6 +303,7 @@ dependencies = [
  "cosmos-llm",
  "cosmos-llm-tool",
  "futures-util",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

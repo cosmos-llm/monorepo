@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+- With fallbacks, cancellation, toolsets and subagents (1062, 1063, 1074, 1076): every
+  request a chat sends, a fallback's included, is built in one place (`ChatRequest`), so it
+  gets the context budget (fitted to that route's model window), the relaxed forced tool
+  choice, the extra instructions and the toolsets' tools. The tool pool covers toolset tools
+  and call caps count them. It checks the run's `CancelToken` before starting each call,
+  on whichever thread runs it. After a cancel, finished calls keep their results, and the
+  calls that were running or never started are closed as 1063 describes. Each worker gets
+  the cancel token, the instrumentation context and the fiber-locals registered with
+  `ToolPool.carry` (the subagent depth). Usage that subagents report from worker threads is
+  charged to the chat on the caller's thread. `failure.rb` maps `InvalidToolChoiceError`
+  explicitly.
+
 - Added `Chat#with_context_budget(per_result:, per_request:, window:, step:,
   chars_per_token:)` and the `Cosmos::Llm::ContextBudget` IR (1065), saved with the chat
   (`ChatSettings#context_budget`). Just before each request the history goes through
@@ -44,6 +56,98 @@
   `InvalidToolChoiceError`. A forced `Chat` tool choice set with `with_tool_choice` no longer
   applies to the requests that answer tool results. A shape it cannot read is sent as
   before.
+- Added `Chat#with_toolset(key, source = nil, &block)`: tools worked out again for every
+  request from an object that responds to `tools` (or `call`), such as a
+  `cosmos-llm-mcp` server whose tools come and go. Like `with_extra_instructions` it is
+  kept on the chat object, out of `ChatState`, `to_h` and `Chat#tools`. The calls in a
+  reply run on the tools that request offered, and a `with_tools` tool wins over a
+  toolset tool of the same name.
+- Added the `:mcp` egress route (Ruby-only), which `cosmos-llm-mcp` checks before each
+  request to an HTTP MCP server, and the `mcp_server` instrumentation event
+  (`Instrumentation::McpServerEvent`: server, transport, status, tools, error class,
+  `retry_in_ms`). It is logged at `warn` on an outage.
+
+- Added `Cosmos::Llm::InheritedUsage`: a tool reports usage it spent on the chat's behalf
+  (`InheritedUsage.report(usage, source:)`, a subagent's requests) and the chat running
+  the tool adds it to `Chat#usage`, kept apart by source in `Chat#inherited_usage`,
+  `#inherited_usage_by_source` and `#own_usage` (Rust's inherited ledger entries).
+  `Chat#add_inherited_usage(usage, source:)` adds it directly. `ChatState` has a new
+  `inherited` field, saved as `inherited_usage` only when there is some, so saved chats
+  without it load unchanged.
+- Added `HumanInput.recorded`: what earlier runs of the current tool call asked, with
+  each question's `detail`, so a tool can keep its state in a question it asks.
+
+- Added `Chat#with_extra_instructions(key, text = nil, &block)` and `Chat#system_prompt`.
+  An addition is sent after the instructions on every request but kept on the chat
+  object, out of `ChatState`, `to_h` and `messages`, so a skill index (1073) is worked
+  out again rather than saved stale. A block is called per request; `nil` removes the
+  addition under `key`.
+
+- Attachments (1046): `Chat#ask(text, with:)` and `ask_later(text, with:)` take paths,
+  `Pathname`s, IOs, http(s) and `data:` URLs, raw bytes, hashes and blocks.
+  `Cosmos::Llm::Attachment.from(source, mime_type:, filename:)` lowers one to an `Image`,
+  `Document` or `Audio` block, detecting the MIME type from magic bytes, then the extension
+  (`Attachment::MimeType`, no new dependency). Before a request is rendered,
+  `Attachment::Preparer` fits every attachment, in messages and tool results, to the protocol
+  and the model: URLs the API fetches itself are passed through; others (a PDF or audio URL on
+  chat completions) are fetched by the client under its egress policy
+  (`Client#attachment_fetcher`, route `:attachment`, `Egress::Policy#check_fetch`, redirects
+  rechecked, a 20 MiB cap set by `config.attachment_max_bytes`); a type the protocol cannot
+  carry, or one the model registry's `modalities` say the model lacks (skipped with
+  `assume_model_exists`), goes through `config.attachment_converters` (keyed by exact type,
+  `type/*` and `*`; the shipped converter sends text files as a `<file>`-tagged text block),
+  and otherwise raises the new `UnsupportedAttachmentError` (`< InvalidRequestError`, variant
+  `unsupported_attachment`). Unreadable sources raise `AttachmentError` (a `LocalError`).
+  `Block::Document` has an optional `filename`, sent as the chat-completions `file.filename`.
+- **Behaviour changes (1046).** Gemini sends images, documents and audio from tool results as
+  parts after the function responses, with a note in the response text; it used to drop them.
+  Chat completions moves audio out of tool results, as it already moved images and
+  documents. Gemini's legacy hash path lowers `image` / `document` / `audio` and `image_url`
+  hashes and raises for other unknown blocks instead of sending empty text. Every protocol
+  raises `UnsupportedAttachmentError` (an `InvalidRequestError`, as before) for media it cannot
+  carry, now including image types the API rejects (TIFF, SVG, ...) and audio other than
+  WAV/MP3 on chat completions, where it used to send them.
+
+- Added cancellation (1063). `Chat#cancel(reason = nil)` is thread-safe and stops the verb running
+  on the chat (`complete`, `ask`, `generate`, `run_tools`, `step`), which raises the new
+  `Cosmos::Llm::CancelledError` (a `LocalError`, category `:cancelled`, never retried and never a
+  fallback). Each verb runs under a `CancelToken`, checked before each request and each HTTP attempt,
+  at every stream event (aborting the read), during a retry backoff (which it cuts short) and before
+  each tool. The history stays valid: a cancelled stream leaves an assistant message with the text the
+  caller saw (`Message#cancelled?`, `finish_reason: "cancelled"`; half-streamed tool calls and
+  thinking dropped); a reply that arrives after the cancel is dropped but its usage counted; tool calls
+  that did not finish get an `is_error` result (`ChatCancel::CANCELLED_NOT_RUN` /
+  `CANCELLED_RUNNING`) marked `turn_end: "cancelled"`. A `cancelled` event
+  (`Instrumentation::CancelledEvent`: stage, kept partial, closed calls) is sent.
+  `Chat#with_cancel_token(token)` runs every verb under a child of a caller's token; `Chat#running?`.
+  `CancelToken` (`cancel`, `cancelled?`, `check!`, `wait`, `child`, and the fiber-local
+  `CancelToken.current` / `.with_current` / `.check!` / `.pause`) works without a `Chat` too.
+- **Behaviour changes.** `ChatLoop::PHASES` gains `:cancelled` (after a cancel during tools; `complete?`
+  is true, `status` is `:idle`). `ToolRun` lets `CancelledError` through instead of turning it into an
+  error result. The scripted provider checks the current token before each step and each streamed
+  chunk, and `Scripted.error(:cancelled)` now gives a `CancelledError` instead of raising
+  `ArgumentError`. `HttpClient#status_for` is a table lookup (same results).
+
+- Added model fallbacks to `Chat` (1062). `chat.with_fallbacks('gpt-4o-mini', { model: 'claude-haiku-4-5',
+  provider: :anthropic }, on:, drop_unsupported:, health:)` sends the same request (history, instructions,
+  tools lowered for the fallback's protocol, settings) to the next model when one fails with a category that
+  implicates the model or its provider (`ChatFallbacks::DEFAULT_ON`: rate limit, server, timeout, network,
+  model not found, empty output, invalid response, streaming). Invalid requests, context overflows, content
+  filters, configuration, authentication and quota errors are raised as before, and so is any failure after
+  stream chunks reached the caller. Signed thinking is stripped for another model by the existing replay
+  rule. A fallback that answered takes the rest of that `complete`; each such reply has
+  `meta[:fallback_for]`. `drop_unsupported: true` retries the same model once without a parameter it
+  rejected (`UnsupportedParameterError`, or a 400 naming the `param`). Each move sends a `fallback` event
+  (`Instrumentation::FallbackEvent`) and calls `before_fallback { |event| }`.
+- Fallbacks are coordinated with the transport's retries: inside `Transport.with_fallback_ready`, which a
+  chat with a fallback left sets, a timeout or failed connection is not retried on the same model and a
+  retry wait longer than `Transport::FALLBACK_WAIT_MS` (2 s) stops with `stopped_because: :fallback_ready`.
+  `RetryPolicy#decide` takes `fallback_wait_ms:`. The scripted provider follows the same rule.
+- Added `ModelHealth` and `HealthMark`, a port of the Rust health registry (`first_healthy`, `mark_failure`,
+  TTL marks on an injectable clock, the Rust `health_marks.json` serde shape). A chat given `health:` skips
+  degraded models and marks the ones that fail.
+- `ProviderUtilities.complete_with_fallback` is deprecated in favour of `Chat#with_fallbacks`; its behaviour
+  is unchanged.
 
 - Reworked the error hierarchy so the classes are the ones actually raised (1053).
   `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,

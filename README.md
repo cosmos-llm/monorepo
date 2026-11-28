@@ -16,6 +16,7 @@ The Ruby set is the most developed, followed by the Rust crates, then the JS and
 | `cosmos-llm-context` | DSL for building structured agentic contexts with virtual filesystem support |
 | `cosmos-llm-tool` | Tool registration and execution for LLM function calling |
 | `cosmos-llm-tool-preset` | Ready-to-use tools: file read/write, grep, web fetch |
+| `cosmos-llm-mcp` | MCP client: a server's tools (stdio or Streamable HTTP) offered to a chat |
 | `cosmos-llm-virtual-filesystem` | Hierarchical in-memory filesystem for LLM context sandboxing |
 | `cosmos-llm-signature` | Declarative typed input/output signatures for a single LLM call |
 | `cosmos-llm-predict` | Runs signatures against models: adapters, few-shot demos, caching, composable modules |

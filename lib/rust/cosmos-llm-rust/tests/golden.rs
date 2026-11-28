@@ -128,3 +128,48 @@ impl PartialEq for CompletionRequestEq {
         serde_json::to_value(&self.0).unwrap() == serde_json::to_value(&other.0).unwrap()
     }
 }
+
+#[test]
+fn media_capability_and_model_info_with_media() {
+    check::<cosmos_llm::media::MediaCapability>("media_capability");
+    check::<ModelInfo>("model_info_media");
+}
+
+#[test]
+fn media_snapped_request() {
+    use cosmos_llm::media::{FrameImage, MediaCapability, MediaKind, MediaRequest, Snapped};
+
+    check::<Snapped>("media_snapped");
+    // The fixture is what snapping really produces.
+    let cap: MediaCapability =
+        serde_json::from_str(&fs::read_to_string(path("media_capability", "json")).unwrap())
+            .unwrap();
+    let asked = MediaRequest::new(
+        "wan-2.5",
+        MediaKind::Video,
+        "A heron lands on a wooden pier at dusk",
+    )
+    .with_duration(7)
+    .with_size("1280x720")
+    .with_frame_image(FrameImage::new(
+        "first_frame",
+        "https://example.com/first.png",
+    ))
+    .with_param("seed", 7)
+    .with_param("style", "noir");
+    let fixture: Snapped =
+        serde_json::from_str(&fs::read_to_string(path("media_snapped", "json")).unwrap()).unwrap();
+    assert_eq!(asked.snap(&cap), fixture);
+}
+
+#[test]
+fn media_job_error_and_wait_options() {
+    check::<cosmos_llm::media::Job>("media_job");
+    check::<cosmos_llm::media::MediaError>("media_error_timeout");
+    check::<cosmos_llm::media::WaitOptions>("wait_options");
+}
+
+#[test]
+fn prompt_template() {
+    check::<cosmos_llm::media::PromptTemplate>("prompt_template");
+}

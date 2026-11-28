@@ -30,29 +30,38 @@ module Cosmos
     #   chat.complete
     module ChatLoop
       # What {#phase} can be.
-      PHASES = %i[needs_generate needs_tools waiting tool_calls complete halted aborted].freeze
+      PHASES = %i[needs_generate needs_tools waiting tool_calls complete halted aborted cancelled].freeze
 
       # Appends a user message and runs {#complete}.
       #
       # @param content [String, Array<Block>, Message] a {Message} is added as it is
+      # @param with [Object, Array, nil] attachments: paths, URLs, IOs,
+      #   bytes, hashes or blocks ({Attachment.from}); they go before the
+      #   text
       # @yield [StreamChunk] streams when given
       # @return [Message, nil] as for {#complete}
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are open
-      def ask(content, &)
-        ask_later(content)
+      # @raise [AttachmentError] for an attachment that cannot be read
+      # @example
+      #   chat.ask('What is in this picture?', with: 'shot.png')
+      #   chat.ask('Compare them', with: ['spec.pdf', 'https://example.com/v2.pdf'])
+      def ask(content, with: nil, &)
+        ask_later(content, with: with)
         complete(&)
       end
 
       # Appends a user message and does nothing else.
       #
       # @param content [String, Array<Block>, Message]
+      # @param with [Object, Array, nil] attachments, as for {#ask}
       # @return [self]
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are
       #   open: a user message after them would make the history invalid.
       #   Answer, approve or decline them first.
-      def ask_later(content)
+      def ask_later(content, with: nil)
         refuse_open_calls!('add a user message')
-        add_message(content.is_a?(Message) ? content : Message.user(content))
+        message = content.is_a?(Message) ? content : Message.user(content)
+        add_message(with.nil? ? message : with_attachments(message, with))
       end
 
       # Requests one reply to the history as it stands and appends it. Its
@@ -63,7 +72,7 @@ module Cosmos
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are open
       def generate(&)
         refuse_open_calls!('generate')
-        Instrumentation.with_context(chat_id: id) { request(&) }
+        cancellable { Instrumentation.with_context(chat_id: id) { request(&) } }
       end
 
       # Runs what the open calls of the last turn allow, as {#complete}
@@ -75,7 +84,7 @@ module Cosmos
       #
       # @return [self]
       def run_tools
-        Instrumentation.with_context(chat_id: id) { run_open_calls } unless pending_tool_calls.empty?
+        cancellable { Instrumentation.with_context(chat_id: id) { run_open_calls } } unless pending_tool_calls.empty?
         self
       end
 
@@ -87,13 +96,19 @@ module Cosmos
       # @return [Message, nil] the reply, the last tool result added, or nil
       #   when there was nothing to do or nothing changed
       def step(&)
-        case phase
-        when :needs_generate then generate(&)
-        when :needs_tools then tools_move
-        when :waiting then pending_tasks.empty? ? nil : tools_move
+        cancellable do
+          case phase
+          when :needs_generate then generate(&)
+          when :needs_tools then tools_move
+          when :waiting then pending_tasks.empty? ? nil : tools_move
+          end
         end
       end
 
+      # Each verb here can be stopped from another thread with
+      # {ChatCancel#cancel}; it then raises {CancelledError} and leaves a
+      # valid history.
+      #
       # Steps until the chat is complete, waits on a person or a task
       # ({#waiting?}), halts, or has made +max_steps+ requests. With a
       # +rounds:+ limit ({ChatToolOptions#with_tool_options}) it raises
@@ -112,10 +127,7 @@ module Cosmos
       #   halted, else the last assistant message (the one whose calls wait,
       #   when the chat waits)
       def complete(&)
-        Instrumentation.chat(self) do
-          run_moves(messages.size, &)
-          turn_result
-        end
+        Instrumentation.chat(self) { cancellable { fallback_run { complete_steps(messages.size, &) } } }
       end
 
       # What the chat would do next, read from the transcript:
@@ -128,7 +140,9 @@ module Cosmos
       #   with {Chat#add_tool_result};
       # - +:complete+: the model has answered (or the chat is empty);
       # - +:halted+: a tool ended the turn ({ToolHalt});
-      # - +:aborted+: the person aborted the turn.
+      # - +:aborted+: the person aborted the turn;
+      # - +:cancelled+: the turn was cancelled ({ChatCancel#cancel}) while
+      #   its tools ran.
       #
       # @return [Symbol] one of {PHASES}
       def phase
@@ -141,10 +155,10 @@ module Cosmos
       end
 
       # Whether nothing is left to do until a new message: the model has
-      # answered, a tool halted, or the turn was aborted.
+      # answered, a tool halted, or the turn was aborted or cancelled.
       #
       # @return [Boolean]
-      def complete? = %i[complete halted aborted].include?(phase)
+      def complete? = %i[complete halted aborted cancelled].include?(phase)
 
       # Whether a tool ended the turn ({ToolHalt}).
       #
@@ -158,6 +172,18 @@ module Cosmos
 
       private
 
+      # The moves of {#complete}, until {#next_move} says to stop.
+      def complete_steps(start, &)
+        requests = 0
+        last = nil
+        while (move = next_move(requests, last, start))
+          requests += 1 if move == :generate
+          Instrumentation.with_context(turn: requests.positive? ? requests : nil) { make(move, &) }
+          last = move
+        end
+        turn_result
+      end
+
       # The move {#complete} makes next, or nil to stop. Tools never run
       # twice in a row: a second pass would change nothing, so a call that
       # is still waiting ends the loop. +start+ is where this {#complete}
@@ -168,17 +194,6 @@ module Cosmos
         case (now = phase)
         when :needs_generate then generate_move(start)
         when :needs_tools, :waiting then :tools if last != :tools && (now == :needs_tools || !pending_tasks.empty?)
-        end
-      end
-
-      # The moves of one {#complete}, from history index +start+.
-      def run_moves(start, &)
-        requests = 0
-        last = nil
-        while (move = next_move(requests, last, start))
-          requests += 1 if move == :generate
-          Instrumentation.with_context(turn: requests.positive? ? requests : nil) { make(move, &) }
-          last = move
         end
       end
 
@@ -204,6 +219,7 @@ module Cosmos
       def turn_end(turn)
         ends = messages.drop(turn.index + 1).filter_map { |m| m.meta[ChatInput::TURN_END]&.to_s }
         return :aborted if ends.include?(ChatInput::TURN_ABORTED)
+        return :cancelled if ends.include?(ChatCancel::TURN_CANCELLED)
 
         :halted if ends.include?(ChatInput::HALTED)
       end
@@ -224,6 +240,14 @@ module Cosmos
         end
 
         messages.reverse_each.find { |m| m.role == :assistant }
+      end
+
+      # +message+ with the blocks for +sources+ before its content. A URL
+      # whose type its name does not tell is fetched through the client.
+      def with_attachments(message, sources)
+        fetcher = @client.respond_to?(:attachment_fetcher) ? @client.attachment_fetcher : nil
+        blocks = Attachment.blocks(sources, fetcher: fetcher)
+        message.with(content: [*blocks, *message.content])
       end
 
       def refuse_open_calls!(action)

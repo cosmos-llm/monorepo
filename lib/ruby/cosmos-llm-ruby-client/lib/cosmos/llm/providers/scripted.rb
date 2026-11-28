@@ -26,7 +26,9 @@ module Cosmos
       #   transport retries a 429 or a 5xx. The backoffs are recorded on the
       #   script, not slept. A timeout is not retried: the transport does not
       #   replay a POST that may have been sent. +max_retries: 0+ on the client
-      #   turns retries off.
+      #   turns retries off. While a fallback model is ready
+      #   ({Chat#with_fallbacks}), a connection failure or a long wait moves
+      #   to it instead, as in the HTTP transport.
       #
       # @example
       #   script = Cosmos::Llm::Scripted::Script.new('Hello')
@@ -128,6 +130,7 @@ module Cosmos
         def next_step(request)
           failing = nil
           (1..).each do |attempt|
+            CancelToken.check!
             step = script.take(request, failing: failing)
             return step unless step.is_a?(Llm::Scripted::Fail) && !step.mid_stream?
 
@@ -140,13 +143,26 @@ module Cosmos
         end
 
         # The backoff before the next attempt, or nil to give up.
+        # While a fallback model is ready for the error's category
+        # ({Transport.with_fallback_ready}), a connection failure is not
+        # retried and a long wait goes to the fallback, as in the HTTP
+        # transport.
         def retry_delay(error, attempt)
           return nil unless RETRIED.any? { |klass| error.is_a?(klass) }
 
+          wait = fallback_wait_ms(error)
+          return nil if wait && error.is_a?(NetworkError)
+
           decision = transport.retry_policy.decide(attempt: attempt, retryable: true,
                                                    retry_after_ms: Llm::Failure.retry_after_ms(error),
-                                                   random: Transport.random.call)
+                                                   random: Transport.random.call, fallback_wait_ms: wait)
           decision.retry? ? decision.delay_ms : nil
+        end
+
+        # The fallback's wait when a fallback would take +error+.
+        def fallback_wait_ms(error)
+          ready = Transport.fallback_ready
+          ready.wait_ms if ready&.accepts?(Llm::Failure.error_category(error))
         end
 
         def chunks_of(step)
@@ -157,10 +173,17 @@ module Cosmos
           end
         end
 
+        # Waits the script's interval before a streamed chunk, then checks
+        # for a cancel.
+        def pace
+          sleep(script.interval) if script.interval
+          CancelToken.check!
+        end
+
         def accumulate(chunks, request)
           acc = StreamAccumulator.new
           chunks.each do |chunk|
-            sleep(script.interval) if block_given? && script.interval
+            pace if block_given?
             acc.push(chunk)
             yield chunk if block_given? && !chunk.empty?
           end

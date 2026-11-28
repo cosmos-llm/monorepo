@@ -17,7 +17,10 @@ module Cosmos
       #   (looked up from the matching tool call). A user message right after
       #   the responses joins their turn.
       # - Images, documents and audio become +inlineData+ (base64) or
-      #   +fileData+ (URL or uploaded file).
+      #   +fileData+ (URL or uploaded file). In a tool result they follow
+      #   the function responses as parts of their own, and the response's
+      #   text notes it ({MEDIA_NOTE}): +functionResponse+ carries text only.
+      #   A type Gemini does not read raises {UnsupportedAttachmentError}.
       # - Thought text is not sent back, but thought signatures are: a
       #   signed thinking block from the same model puts its +thoughtSignature+
       #   on the part that follows it, which is where Gemini put it (Gemini 3
@@ -45,6 +48,28 @@ module Cosmos
 
         def self.operations = %i[chat stream embed]
         def self.label = 'Gemini'
+
+        # The media types Gemini reads: images, audio, video and PDF.
+        MEDIA_TYPES = %w[
+          image/png image/jpeg image/webp image/heic image/heif
+          audio/wav audio/mpeg audio/aiff audio/aac audio/ogg audio/flac
+          video/mp4 video/mpeg video/quicktime video/x-msvideo video/x-flv video/webm video/x-ms-wmv video/3gpp
+          application/pdf
+        ].freeze
+
+        # Inline data, a URL or an uploaded file, for {MEDIA_TYPES}. A URL
+        # with no known type is fetched by the client, since +fileData+
+        # needs one. Text and other documents are converted.
+        def self.media_support(blk)
+          src = blk.source
+          return :fetch if src.kind == :url && Attachment::Preparer.mime_type(blk).nil?
+
+          media_from(blk, types: MEDIA_TYPES, sources: %i[base64 url file_id])
+        end
+
+        # The note a function response gets when its result's attachments
+        # follow the responses as parts of their own.
+        MEDIA_NOTE = '[attachment follows the function responses]'
 
         # The options a chat request lowers. Gemini's body is built field by
         # field, so any other option (+system+, +frequency_penalty+, a
@@ -299,17 +324,32 @@ module Cosmos
 
         # @api private
         def self.contents(messages, names)
-          messages.each_with_object([]) do |msg, wire|
+          wire = messages.each_with_object([]) do |msg, out|
             parts = parts_for(msg, names)
             next if parts.empty?
 
-            if joins_responses?(wire.last, msg)
-              wire.last['parts'].concat(parts)
+            if joins_responses?(out.last, msg)
+              out.last['parts'].concat(parts)
             else
-              wire << { 'role' => msg.role == :assistant ? 'model' : 'user', 'parts' => parts }
+              out << { 'role' => msg.role == :assistant ? 'model' : 'user', 'parts' => parts }
             end
           end
+          wire.each { |turn| responses_first!(turn) }
         end
+
+        # Puts a turn's function responses before its other parts (the
+        # media of tool results, a reminder), keeping each group's order.
+        #
+        # @api private
+        def self.responses_first!(turn)
+          parts = turn['parts']
+          return unless parts.any? { |p| p.key?('functionResponse') }
+
+          turn['parts'] = parts.partition { |p| p.key?('functionResponse') }.flatten
+        end
+
+        # @return [Boolean] whether +part+ carries media
+        def self.media_part?(part) = part.key?('inlineData') || part.key?('fileData')
 
         # Whether +msg+ goes into +prev+, a user turn of function responses.
         # Parallel responses belong in one turn. A user message right after
@@ -320,7 +360,7 @@ module Cosmos
         def self.joins_responses?(prev, msg)
           return false unless prev && prev['role'] == 'user' && msg.role != :assistant
 
-          responses = prev['parts'].map { |p| p.key?('functionResponse') }
+          responses = prev['parts'].reject { |p| media_part?(p) }.map { |p| p.key?('functionResponse') }
           return false unless responses.any?
 
           msg.tool_result? ? responses.all? : true
@@ -340,20 +380,47 @@ module Cosmos
             wire['thoughtSignature'] = signature if signature
             signature = nil
             parts << wire
+            parts.concat(result_media(blk)) if blk.is_a?(Block::ToolResult)
           end
+        end
+
+        # The images, documents and audio of a tool result, as parts that
+        # follow the function responses: +functionResponse+ carries text
+        # only.
+        #
+        # @api private
+        def self.result_media(blk)
+          blk.content.select { |b| Attachment::Preparer.media?(b) }.map { |b| media_part(b) }
+        end
+
+        # @api private
+        def self.media_part(blk)
+          if media_support(blk) == :unsupported
+            unsupported_attachment!('Gemini', blk, "a #{Attachment::Preparer.mime_type(blk)} attachment")
+          end
+
+          media(blk.source, Attachment::Preparer.mime_type(blk))
         end
 
         # @api private
         def self.part(blk, names, fallback_name)
           case blk
           when Block::Text then blk.text.empty? ? nil : { 'text' => blk.text }
-          when Block::Image then media(blk.source, blk.source.media_type)
-          when Block::Document, Block::Audio then media(blk.source, blk.media_type)
+          when Block::Image, Block::Document, Block::Audio then media_part(blk)
           when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => Block.canonical(blk.input) } }
           when Block::ToolResult
             name = names[blk.tool_use_id] || fallback_name || blk.tool_use_id
-            { 'functionResponse' => { 'name' => name, 'response' => { 'result' => blk.text } } }
+            { 'functionResponse' => { 'name' => name, 'response' => { 'result' => result_text(blk) } } }
           end
+        end
+
+        # A result's text, with a note when it has attachments.
+        #
+        # @api private
+        def self.result_text(blk)
+          return blk.text if blk.content.none? { |b| Attachment::Preparer.media?(b) }
+
+          [blk.text, MEDIA_NOTE].reject(&:empty?).join("\n")
         end
 
         # @api private
@@ -610,17 +677,33 @@ module Cosmos
           parts.empty? ? [{ text: '' }] : parts
         end
 
+        # An OpenAI +image_url+ part: a +data:+ URL goes inline, any other
+        # URL by reference.
+        def legacy_image_url(block)
+          ref = symbolic(block, :image_url)
+          url = (ref.is_a?(Hash) ? symbolic(ref, :url) : ref).to_s
+          attachment = Attachment.load(url)
+          self.class.media_part(attachment.to_block)
+        rescue AttachmentError => e
+          raise UnsupportedAttachmentError.new(nil, provider: PROVIDER, reason: e.message)
+        end
+
         def block_to_part(block)
           return { text: block.to_s } unless block.is_a?(Hash)
 
-          case symbolic(block, :type)
+          case (type = symbolic(block, :type))
           when 'tool_use'
             { functionCall: { name: symbolic(block, :name), args: symbolic(block, :input) || {} } }
           when 'tool_result'
             { functionResponse: { name: symbolic(block, :name) || symbolic(block, :tool_use_id),
                                   response: { result: stringify(symbolic(block, :content)) } } }
+          when 'image', 'document', 'audio' then self.class.media_part(Block.from_h(block))
+          when 'image_url' then legacy_image_url(block)
+          when 'thinking', 'redacted_thinking' then nil
+          when 'text', nil then { text: symbolic(block, :text).to_s }
           else
-            { text: symbolic(block, :text) || '' }
+            raise UnsupportedAttachmentError.new(nil, provider: PROVIDER,
+                                                      reason: "Gemini cannot carry a #{type} content block")
           end
         end
 

@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### MCP
+
+- `examples/mcp_stdio_server.rs` (feature `mcp`): a `ToolServer` on stdio
+  over a two-tool registry, allowing every call. The Ruby `cosmos-llm-mcp`
+  gem's integration test runs it as a real peer.
+
+### Serving ACP
+
+- `acp::server` (feature `acp`): the agent side of ACP, pure.
+  `UpdateEncoder` lowers `AgentEvent`s to `session/update` payloads (text
+  and thought chunks, tool rows from `pending` to `completed`/`failed`) and
+  sums `usage`; `stop_reason`, `tool_kind`, `approval_params`/
+  `approval_decision` and `input_question` (an `ask_user` choice or
+  confirmation as a permission request). A round-trip test reads the
+  updates back through the ACP normalizer.
+- `PermissionOption::to_wire`/`from_wire` and `PermissionOutcome::from_wire`
+  /`to_wire` are public.
+
+### Codex app-server and pi RPC drivers
+
+- `StreamFormat::CodexAppServer` and `StreamFormat::PiRpc`, with
+  `StreamFormat::is_protocol` and built-in `codex-app-server` and `pi`
+  specs. `run` dispatches them to `codex_app` and `pi_rpc`; `for_format`
+  replays recorded streams of both.
+- Codex: `thread/start`/`thread/resume` (an archived thread is unarchived
+  once, then given up and reseeded), `turn/start`, `turn/interrupt`.
+  Supervised threads route command and file-change approvals to
+  `RunOptions::approver`; other server requests get `-32601`. Patch
+  previews from server 0.123.0 (`codex_app::server_version`).
+- pi: `switch_session`, `prompt` with base64 images, `get_state`, `steer`,
+  `clear_queue` + `abort`. The run ends at `agent_end`/`agent_settled`,
+  not the prompt's `success`. Dialogs go through the new
+  `RunOptions::input` (`HumanInputGate`), defaulting when there is none.
+- `driver::DriverSettings` (`RunOptions::driver`) and
+  `BackendProcess::shutdown`: close stdin, grace, `SIGTERM`, kill. New
+  `ExitInfo::signal`.
+- `jsonrpc` (was `acp::rpc`) is public, for hosts serving ACP.
+- `RunOptions::approver` no longer needs the `acp` feature.
+
 ### Tool bundles and MCP injection
 
 - `mcp::ToolBundle { mcp_servers, local_tools }` with `McpServerSpec`

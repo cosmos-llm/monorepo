@@ -43,16 +43,23 @@ module Cosmos
       # {ContextBudget::Fit} of the history, or nil without a budget.
       #
       # @return [ContextBudget::Fit, nil]
-      def context_fit = request_and_fit.last
+      def context_fit = build_request(model, @client, settings).last
 
       private
 
-      def fit_for(fields)
-        budget = settings.context_budget
+      # The fit of the history for a request to +model+ on +client+: the
+      # window is that model's, so a fallback to a smaller model is fitted
+      # to its own window.
+      def fit_for(chat_settings, fields, model, client)
+        budget = chat_settings.context_budget
         return nil unless budget
 
-        fixed = settings.instructions.to_s.length + JSON.generate(fields[:tools] || []).length
-        budget.fit(messages, window: budget.window || model_info&.context_window, fixed_chars: fixed)
+        fixed = system_prompt(chat_settings).to_s.length + JSON.generate(fields[:tools] || []).length
+        budget.fit(messages, window: budget.window || window_of(model, client), fixed_chars: fixed)
+      end
+
+      def window_of(model, client)
+        model && Cosmos::Llm.model_registry.find_any(model, provider: client.provider_slug)&.context_window
       end
 
       def report_fit(fit)

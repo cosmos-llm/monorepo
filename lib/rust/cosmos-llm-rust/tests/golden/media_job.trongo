@@ -1,0 +1,12 @@
+{
+  :created_at_ms 1795795200000
+  :error {:code "safety_rejection" :job_id "vid-1" :message "openrouter video job vid-1 failed" :next_step "revise_request" :provider_message "content policy" :retryable false :subject "prompt"}
+  :id "vid-1"
+  :kind "video"
+  :model "bytedance/seedance-2.0"
+  :poll_url "https://openrouter.ai/api/v1/videos/vid-1"
+  :progress 0.4
+  :provider "openrouter"
+  :provider_status "failed"
+  :status "failed"
+}

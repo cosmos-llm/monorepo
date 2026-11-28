@@ -83,6 +83,48 @@
       "resume": {"mode": "capture", "rejected_patterns": ["no rollout found for thread id"]}
     },
     {
+      "id": "codex-app-server",
+      "name": "Codex (app-server)",
+      "bins": ["codex"],
+      "version_args": ["--version"],
+      "auth_probe": {
+        "args": ["login", "status"],
+        "missing_patterns": ["not logged in"]
+      },
+      "models": {
+        "type": "command",
+        "args": ["debug", "models"],
+        "format": "json",
+        "fallback": [{"id": "default"}]
+      },
+      "help_args": ["app-server", "--help"],
+      "args": [
+        {"args": ["app-server"]},
+        {"args": ["{mcp_arg}"]}
+      ],
+      "prompt_delivery": {"methods": ["protocol"], "stdin_format": "text"},
+      "stream_format": "codex_app_server",
+      "approvals": "routed",
+      "mcp_injection": "codex_config_args",
+      "resume": {"mode": "capture"}
+    },
+    {
+      "id": "pi",
+      "name": "pi",
+      "bins": ["pi"],
+      "version_args": ["--version"],
+      "help_args": ["--help"],
+      "args": [
+        {"args": ["--mode", "rpc"]},
+        {"args": ["--model", "{model}"]}
+      ],
+      "prompt_delivery": {"methods": ["protocol"], "stdin_format": "text"},
+      "stream_format": "pi_rpc",
+      "approvals": "none",
+      "resume": {"mode": "capture"},
+      "steering": {"type": "rpc", "method": "steer"}
+    },
+    {
       "id": "opencode",
       "name": "OpenCode",
       "bins": ["opencode", "opencode-cli"],

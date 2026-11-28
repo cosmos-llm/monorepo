@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'cosmos/llm/instrumentation'
+require 'cosmos/llm/cancel_token'
 
 module Cosmos
   module Llm
@@ -78,9 +79,20 @@ module Cosmos
         run_one = around ? ->(item) { around.call(item) { block.call(item) } } : block
         return items.map(&run_one) unless mode(concurrency) && items.size > 1
 
-        pool = Pool.new(workers || DEFAULT_WORKERS, Instrumentation.context, run_one)
+        pool = Pool.new(workers || DEFAULT_WORKERS, Carried.capture, run_one)
         rounds(items, exclusive).flat_map { |round| pool.run(round) }
       end
+
+      # Copies the fiber-local +key+ from the caller into every worker
+      # thread, for state a gem keeps in +Thread.current[]+ that a tool
+      # call must see (the subagent nesting depth, say).
+      #
+      # @param key [Symbol]
+      # @return [void]
+      def carry(key) = CARRIED_LOCK.synchronize { CARRIED_KEYS << key unless CARRIED_KEYS.include?(key) }
+
+      # @return [Array<Symbol>] the keys {.carry} registered
+      def carried_keys = CARRIED_LOCK.synchronize { CARRIED_KEYS.dup }
 
       # Splits +items+ into runs of items that may overlap, in order, each
       # exclusive item alone.
@@ -93,6 +105,30 @@ module Cosmos
       end
 
       private_class_method :rounds
+
+      CARRIED_KEYS = [] # rubocop:disable Style/MutableConstant -- grows through .carry, under CARRIED_LOCK
+      CARRIED_LOCK = Mutex.new
+      private_constant :CARRIED_KEYS, :CARRIED_LOCK
+
+      # What a worker thread takes from the caller's: the instrumentation
+      # context, the run's {CancelToken} (so the token is checked before
+      # each call, and a tool's own {CancelToken.check!} sees the cancel)
+      # and the fiber-locals {.carry} registered.
+      #
+      # @api private
+      Carried = Struct.new(:instrumentation, :cancel, :locals) do
+        # @return [Carried] the caller's
+        def self.capture
+          new(Instrumentation.context, CancelToken.current,
+              ToolPool.carried_keys.to_h { |key| [key, Thread.current[key]] })
+        end
+
+        # Runs the block with this state on the current (worker) thread.
+        def apply(&)
+          locals.each { |key, value| Thread.current[key] = value }
+          Instrumentation.carrying(instrumentation) { CancelToken.with_current(cancel, &) }
+        end
+      end
 
       # One round on +workers+ threads, each taking the next item until
       # none is left.
@@ -133,7 +169,7 @@ module Cosmos
         end
 
         def work(jobs, results, errors)
-          Instrumentation.carrying(context) do
+          context.apply do
             while (job = jobs.pop)
               item, index = job
               begin

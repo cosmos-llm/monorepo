@@ -83,6 +83,25 @@ class TestChat < Minitest::Test
     assert_equal %w[user assistant user assistant], chat.messages.map(&:role).map(&:to_s)
   end
 
+  def test_extra_instructions_are_sent_but_never_saved
+    serve(OPENAI, openai_text('4'), openai_text('6'))
+    calls = 0
+    chat = openai_chat.with_instructions('Be terse.').with_extra_instructions(:index) { "Index #{calls += 1}." }
+    chat.ask('2+2?')
+    chat.ask('3+3?')
+
+    assert_equal "Be terse.\n\nIndex 2.", @bodies.last['messages'].first['content']
+    refute_includes chat.to_json, 'Index', 'neither in the messages nor in the saved state'
+  end
+
+  def test_extra_instructions_are_replaced_by_key_and_removed_with_nil
+    chat = openai_chat.with_instructions('Be terse.').with_extra_instructions(:index, 'A.')
+    assert_equal "Be terse.\n\nB.", chat.with_extra_instructions(:index, 'B.').system_prompt
+    assert_equal 'Be terse.', chat.with_extra_instructions(:index, nil).system_prompt
+    assert_equal 'Only.', openai_chat.with_extra_instructions(:a, 'Only.').system_prompt
+    assert_nil openai_chat.system_prompt
+  end
+
   def test_settings_stick
     serve(OPENAI, openai_text('a'), openai_text('b'))
     chat = openai_chat.with_temperature(0.1).with_top_p(0.5).with_stop(['END'])
@@ -330,6 +349,65 @@ class TestChatTools < Minitest::Test
   def test_with_tools_replace
     chat = openai_chat.with_tools(Adder.new).with_tools({ name: 'other' }, replace: true)
     assert_equal(['other'], chat.tools.map { |t| t['name'] })
+  end
+
+  # A toolset whose tools can change between requests.
+  class Toolset
+    attr_accessor :tools
+
+    def initialize(*tools) = @tools = tools
+  end
+
+  def offered_names = @bodies.last.fetch('tools', []).map { |t| t.dig('function', 'name') }
+
+  def test_a_toolset_is_offered_and_run
+    serve(OPENAI, openai_call('add', { 'a' => 1, 'b' => 2 }), openai_text('3'))
+    chat = openai_chat.with_toolset(:math, Toolset.new(Adder.new))
+
+    assert_equal '3', chat.ask('1+2?').text
+    assert_equal ['add'], offered_names
+  end
+
+  def test_a_toolset_is_kept_out_of_state
+    serve(OPENAI, openai_text('ok'))
+    chat = openai_chat.with_toolset(:math, Toolset.new(Adder.new))
+    chat.ask('hi')
+
+    assert_empty chat.tools
+    refute_includes chat.to_json, 'Adds two numbers'
+  end
+
+  def test_a_toolset_that_empties_offers_nothing
+    serve(OPENAI, openai_text('ok'))
+    openai_chat.with_toolset(:math, Toolset.new).ask('hi')
+
+    assert_empty offered_names
+  end
+
+  def test_a_with_tools_tool_wins_over_a_toolset_tool
+    serve(OPENAI, openai_text('ok'))
+    other = Class.new(Adder) { def to_anthropic_schema = super.merge(description: 'from the toolset') }.new
+    openai_chat.with_tools(Adder.new).with_toolset(:x) { [other] }.ask('hi')
+
+    assert_equal(['Adds two numbers'], @bodies.last['tools'].map { |t| t.dig('function', 'description') })
+  end
+
+  def test_nil_removes_a_toolset
+    serve(OPENAI, openai_text('ok'))
+    openai_chat.with_toolset(:x) { [Adder.new] }.with_toolset(:x, nil).ask('hi')
+
+    assert_empty offered_names
+  end
+
+  def test_a_call_runs_on_the_tool_its_request_offered
+    serve(OPENAI, openai_call('add', { 'a' => 2, 'b' => 2 }), openai_text('4'))
+    toolset = Toolset.new(Adder.new)
+    chat = openai_chat.with_toolset(:math, toolset)
+    chat.generate
+    toolset.tools = []
+
+    chat.complete
+    assert_equal '4', chat.messages[2].text
   end
 end
 

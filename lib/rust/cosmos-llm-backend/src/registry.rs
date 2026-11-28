@@ -48,7 +48,7 @@ pub struct LoadReport {
 /// use cosmos_llm_backend::Registry;
 ///
 /// let reg = Registry::builtin();
-/// assert_eq!(reg.ids(), ["claude", "codex", "opencode", "gemini"]);
+/// assert_eq!(reg.ids(), ["claude", "codex", "codex-app-server", "pi", "opencode", "gemini"]);
 /// assert!(reg.get("codex").is_some());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,7 +65,8 @@ impl Registry {
         Self::default()
     }
 
-    /// The built-in specs: Claude Code, Codex, OpenCode and Gemini CLI.
+    /// The built-in specs: Claude Code, Codex (`exec` and `app-server`), pi,
+    /// OpenCode and Gemini CLI.
     ///
     /// # Panics
     ///

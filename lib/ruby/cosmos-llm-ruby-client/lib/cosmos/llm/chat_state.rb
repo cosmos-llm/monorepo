@@ -144,17 +144,22 @@ module Cosmos
     # - +messages+: the history, oldest first, without the instructions.
     # - +tools+: {ToolSchema} hashes.
     # - +usage+: the {Usage} summed over every request, including ones whose
-    #   messages were since dropped by {Chat#truncate_to}.
+    #   messages were since dropped by {Chat#truncate_to}, and including
+    #   +inherited+.
+    # - +inherited+: the part of +usage+ that tools spent on the chat's
+    #   behalf (subagents), by source ({InheritedUsage}); saved as
+    #   +inherited_usage+, only when there is some.
     #
     # @example
     #   state = Cosmos::Llm::ChatState.new(provider: :openai, model: 'gpt-4o')
     #   Cosmos::Llm::ChatState.from_h(state.to_h) == state # => true
-    ChatState = Data.define(:id, :provider, :model, :settings, :tools, :messages, :usage) do
+    ChatState = Data.define(:id, :provider, :model, :settings, :tools, :messages, :usage, :inherited) do
       def initialize(provider:, id: SecureRandom.uuid, model: nil, settings: ChatSettings.new, # rubocop:disable Metrics/ParameterLists
-                     tools: [], messages: [], usage: Usage.new)
+                     tools: [], messages: [], usage: Usage.new, inherited: {})
         super(id: id.to_s, provider: provider&.to_sym, model: model, settings: settings,
               tools: tools.map { |t| ToolSchema.normalize(t) }.freeze,
-              messages: messages.map { |m| Message.coerce(m) }.freeze, usage: Usage.coerce(usage) || Usage.new)
+              messages: messages.map { |m| Message.coerce(m) }.freeze, usage: Usage.coerce(usage) || Usage.new,
+              inherited: (inherited || {}).to_h { |source, u| [source.to_s, Usage.coerce(u)] }.freeze)
       end
 
       # @param hash [Hash] string or symbol keys
@@ -167,7 +172,8 @@ module Cosmos
 
         new(id: hash['id'] || SecureRandom.uuid, provider: hash['provider'], model: hash['model'],
             settings: ChatSettings.from_h(hash['settings']), tools: hash['tools'] || [],
-            messages: hash['messages'] || [], usage: hash['usage'] || Usage.new)
+            messages: hash['messages'] || [], usage: hash['usage'] || Usage.new,
+            inherited: hash['inherited_usage'] || {})
       end
 
       # @param json [String]
@@ -179,6 +185,7 @@ module Cosmos
         hash = { 'v' => ChatState::VERSION, 'id' => id, 'provider' => provider&.to_s, 'model' => model,
                  'settings' => settings.to_h, 'tools' => tools, 'messages' => messages.map(&:to_h),
                  'usage' => usage.to_h }
+        hash['inherited_usage'] = inherited.transform_values(&:to_h) unless inherited.empty?
         hash.compact
       end
 

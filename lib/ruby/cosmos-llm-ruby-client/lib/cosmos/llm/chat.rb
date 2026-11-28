@@ -6,10 +6,15 @@ require 'cosmos/llm/chat_state'
 require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
+require 'cosmos/llm/chat_instructions'
+require 'cosmos/llm/chat_inherited_usage'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
 require 'cosmos/llm/chat_tool_options'
 require 'cosmos/llm/chat_context_budget'
+require 'cosmos/llm/chat_request'
+require 'cosmos/llm/chat_fallbacks'
+require 'cosmos/llm/chat_cancel'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -40,6 +45,9 @@ module Cosmos
     # responds to +call_outcome+ answers with its own content blocks (images,
     # documents) and error flag. A call can wait for an approval, an answer
     # or a task ({ChatInput}); the waiting state is part of the transcript.
+    # {#with_fallbacks} names models to try when a request fails at the
+    # model or its provider ({ChatFallbacks}). {#cancel} stops a running
+    # verb from another thread and leaves a valid history ({ChatCancel}).
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -55,10 +63,15 @@ module Cosmos
       extend Forwardable
       include ChatSettingsDsl
       include ChatPricing
+      include ChatInheritedUsage
       include ChatInput
       include ChatLoop
       include ChatToolOptions
       include ChatContextBudget
+      include ChatRequest
+      include ChatFallbacks
+      include ChatCancel
+      include ChatInstructions
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -86,6 +99,10 @@ module Cosmos
         @handlers = {}
         @before_request = nil
         @tool_concurrency = @tool_workers = @tool_rounds = @around_tool_call = nil
+        @extra_instructions = {}
+        @cancel_lock = Mutex.new
+        @toolsets = {}
+        @toolset_handlers = nil
       end
 
       # Restores a chat saved with {#to_h}.
@@ -201,7 +218,7 @@ module Cosmos
       #
       # @return [CompletionRequest]
       # @raise [InvalidToolChoiceError] for a choice the tools cannot satisfy
-      def completion_request = request_and_fit.first
+      def completion_request = build_request(model, @client, settings).first
 
       private
 
@@ -211,40 +228,43 @@ module Cosmos
         state.with(provider: @client.provider_slug || state.provider, model: model || state.model || @client.model)
       end
 
-      # The next request, and the {ContextBudget::Fit} its history went
-      # through (nil without a budget).
-      def request_and_fit
-        fields = tool_fields(settings.request_fields(after_tools: messages.last&.tool_result? || false))
-        fit = fit_for(fields)
-        history = settings.history_for(fit ? fit.messages : messages)
-        request = CompletionRequest.from_options(model: model, messages: history, **fields)
-        [settings.with_cache(request, protocol_class), fit]
+      # Sends one request, through the fallbacks when there are any.
+      def request(&)
+        @fallbacks ? request_with_fallbacks(&) : request_on(primary_route, settings, &)
       end
 
-      # Sends one request, records the reply and its usage.
-      def request(&block)
-        request, fit = request_and_fit
-        report_fit(fit)
-        params = request.to_params.merge(settings.reply_options)
-        reply = @client.reply(params, before_send: @before_request, &block)
-        spent = reply.meta[:usage]
-        @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)
+      # Sends one request to +route+ ({ChatFallbacks::Route}) with
+      # +chat_settings+, and records the reply and its usage.
+      #
+      # The run's {CancelToken} is checked before, at each stream chunk and
+      # once the reply is in: a reply that arrives after a cancel is not
+      # kept (its usage is), and a cancelled stream leaves the text the
+      # caller saw ({ChatCancel}).
+      def request_on(route, chat_settings, &block)
+        CancelToken.check!
+        seen = block && StreamAccumulator.new
+        reply = send_request(route, chat_settings, &guarded_stream(block, seen))
+        spend(reply.meta[:usage])
+        CancelToken.check!
+        @state = @state.with(messages: [*messages, reply])
         reply
+      rescue CancelledError
+        keep_partial(seen, route, spent: !reply.nil?)
+        raise
       end
 
-      # +fields+ with the lowered tools, and the {ToolChoice} checked
-      # against them (and left out with no tools).
-      def tool_fields(fields)
-        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
-        choice = fields[:tool_choice]
-        return fields unless choice.is_a?(ToolChoice)
-
-        choice.check!(ToolChoice.tool_names(tools), provider: provider&.to_s)
-        tools.empty? ? fields.except(:tool_choice) : fields
+      def send_request(route, chat_settings, &)
+        request, fit = build_request(route.model, route.client, chat_settings)
+        report_fit(fit)
+        route.client.reply(request.to_params.merge(chat_settings.reply_options), before_send: @before_request, &)
       end
 
-      def protocol_class
-        klass = @client.provider&.class
+      def spend(spent)
+        @state = @state.with(usage: usage + spent) if spent
+      end
+
+      def protocol_class(client = @client)
+        klass = client.provider&.class
         klass.respond_to?(:protocol_class) ? klass.protocol_class : nil
       end
     end
@@ -266,11 +286,14 @@ module Cosmos
       #   says it failed), +[:halt, content, failure]+ when the tool
       #   returned a {ToolHalt}, +[:task, ToolTask]+ or
       #   +[:input, Array<HumanInputRequest>]+
+      # @raise [CancelledError] when the tool stopped for a cancel
       def self.call(handler, call)
         input = call.input || {}
         settle(handler.respond_to?(:call_outcome) ? handler.call_outcome(input, call) : handler.call(input))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end
@@ -290,6 +313,8 @@ module Cosmos
         settle(handler.resume_outcome(task, call.input || {}, call))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end

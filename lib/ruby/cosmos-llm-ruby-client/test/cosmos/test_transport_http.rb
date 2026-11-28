@@ -141,3 +141,66 @@ class TestTransportHttp < Minitest::Test
     assert_equal [42, 7], [conn.options.timeout, conn.options.open_timeout]
   end
 end
+
+# The HttpClient retry loop with a fallback model ready (-1062).
+class TestTransportFallbackReady < Minitest::Test
+  Transport = Cosmos::Llm::Transport
+  URL = 'https://api.example.com'
+
+  def setup
+    @slept = []
+    @sleeper = ->(seconds) { @slept << seconds }
+  end
+
+  def client
+    Cosmos::Llm::HttpClient.new(url: URL, sleeper: @sleeper, random: -> { 0.5 }, settings: Transport::Settings.new)
+  end
+
+  def ready(categories = %i[rate_limit server network timeout], &) = Transport.with_fallback_ready(categories, &)
+
+  def test_a_long_retry_after_is_left_to_the_fallback
+    stub_request(:post, "#{URL}/chat").to_return(status: 429, body: '{}', headers: { 'Retry-After' => '30' })
+
+    assert_equal 429, ready { client.post('chat') }.status
+    assert_requested :post, "#{URL}/chat", times: 1
+    assert_empty @slept
+  end
+
+  def test_a_short_wait_is_still_retried_in_place
+    stub_request(:post, "#{URL}/chat").to_return({ status: 503, body: '{}', headers: { 'Retry-After' => '1' } },
+                                                 { status: 200, body: '{}' })
+
+    assert_equal 200, ready { client.post('chat') }.status
+    assert_equal [1.0], @slept
+  end
+
+  def test_a_failed_connection_is_left_to_the_fallback
+    stub_request(:post, "#{URL}/chat").to_raise(Errno::ECONNREFUSED)
+
+    error = assert_raises(Cosmos::Llm::ConnectionError) { ready { client.post('chat') } }
+    assert_equal :fallback_ready, error.stopped_because
+    assert_requested :post, "#{URL}/chat", times: 1
+  end
+
+  def test_categories_the_fallback_would_not_take_are_retried_as_usual
+    stub_request(:post, "#{URL}/chat").to_raise(Errno::ECONNREFUSED)
+
+    assert_raises(Cosmos::Llm::ConnectionError) { ready(%i[rate_limit]) { client.post('chat') } }
+    assert_requested :post, "#{URL}/chat", times: 3
+  end
+
+  def test_policy_stops_for_a_fallback_only_past_the_wait
+    policy = Transport::RetryPolicy.new(jitter: :none)
+
+    assert_equal :fallback_ready, policy.decide(attempt: 1, retryable: true, retry_after_ms: 2001,
+                                                fallback_wait_ms: 2000).stopped_because
+    assert policy.decide(attempt: 1, retryable: true, retry_after_ms: 2000, fallback_wait_ms: 2000).retry?
+    assert policy.decide(attempt: 1, retryable: true, fallback_wait_ms: 2000).retry?, 'a 100 ms backoff'
+  end
+
+  def test_fallback_ready_is_scoped_to_the_block
+    ready { assert Transport.fallback_ready.accepts?(:server) }
+
+    assert_nil Transport.fallback_ready
+  end
+end

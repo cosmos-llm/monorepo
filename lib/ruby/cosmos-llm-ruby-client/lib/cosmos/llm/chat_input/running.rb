@@ -18,6 +18,27 @@ module Cosmos
       CAPPED = 'This call was not run: one reply may make at most %<cap>d tool calls. ' \
                'Go a few calls at a time.'
 
+      # Collects the usage subagents report from calls on worker threads
+      # ({InheritedUsage.charging} takes it as the chat), so it is added to
+      # the chat on the caller's thread, in one place.
+      #
+      # @api private
+      class UsageBuffer
+        def initialize
+          @lock = Mutex.new
+          @entries = []
+        end
+
+        # @param usage [Usage]
+        # @param source [String]
+        def add_inherited_usage(usage, source:) = @lock.synchronize { @entries << [usage, source] }
+
+        # Charges +chat+ with everything collected.
+        #
+        # @param chat [#add_inherited_usage]
+        def charge(chat) = @entries.each { |usage, source| chat.add_inherited_usage(usage, source: source) }
+      end
+
       # How a {Chat} runs the open calls of its last turn: each one its
       # decision allows, a denial for each one denied, and nothing for one
       # that waits.
@@ -49,22 +70,53 @@ module Cosmos
         end
 
         # Runs the calls whose decision lets them run, then records every
-        # call in order.
+        # call in order. The run's {CancelToken} is checked before each call
+        # starts, on whichever thread runs it; after a cancel, the calls that
+        # finished keep their results and the cancel is raised, and
+        # {ChatCancel} closes the rest. Usage a subagent reports from a call
+        # ({InheritedUsage}) is charged on the caller's thread afterwards.
         def run_decided(calls)
           runs = calls.filter_map { |call, state, decision| [call, state] if runs_now?(state, decision) }
-          done = run_concurrently(runs) { |call, state| execute_call(call, state) }
+          usage = UsageBuffer.new
+          done = run_concurrently(runs) { |call, state| guarded_call(call, state, usage) }
+          usage.charge(self)
           calls.each { |call, state, decision| settle_call(call, state, decision, done[call.id]) }
+          raise_cancel(done.values)
         end
 
         def runs_now?(state, decision) = decision&.allowed? && !CallState.unanswered(state)
 
+        # Runs one call unless the run was cancelled first. Returns its
+        # outcome ({#execute_call}), or +[:cancelled, started, error]+.
+        def guarded_call(call, state, usage)
+          started = false
+          CancelToken.check!
+          started = true
+          InheritedUsage.charging(usage) { execute_call(call, state) }
+        rescue CancelledError => e
+          [:cancelled, started, e]
+        end
+
         # Records what became of one call, by its decision: its outcome when
-        # it ran, a denial, or nothing while it waits.
+        # it ran, a denial, or nothing while it waits. A call the cancel
+        # stopped is left for {ChatCancel}, which knows from
+        # +@running_call+ whether it had started.
         def settle_call(call, state, decision, outcome)
           return if decision.nil? || CallState.unanswered(state)
           return add_result(call, denial(decision), :denied) unless decision.allowed?
+          return record_outcome(call, outcome) unless outcome&.first == :cancelled
 
-          record_outcome(call, outcome)
+          (@running_call = Array(@running_call)) << call.id if outcome[1]
+        end
+
+        # Raises the cancel a call saw, or one that came while the calls ran
+        # (a call waiting on a person is then closed by {ChatCancel} too).
+        def raise_cancel(outcomes)
+          cancelled = outcomes.find { |outcome| outcome&.first == :cancelled }
+          return unless cancelled || CancelToken.current&.cancelled?
+
+          @cancel_stage = :tools
+          cancelled ? raise(cancelled[2]) : CancelToken.check!
         end
 
         # Answers the calls past the call cap (they come last in the reply,
@@ -131,12 +183,13 @@ module Cosmos
         end
 
         def run_or_resume(call, task)
-          handler = @handlers.fetch(call.name.to_s)
+          handler = tool_handlers.fetch(call.name.to_s)
           task ? ToolRun.resume(handler, task, call) : ToolRun.call(handler, call)
         end
 
         # A call answered without running it (+failure+ is +:denied+,
-        # +:aborted+ or +:capped+) still sends a +tool_call+ event.
+        # +:aborted+, +:capped+ or +:cancelled+) still sends a +tool_call+
+        # event.
         def add_result(call, content, failure, turn_end: nil)
           content, failure = Instrumentation.tool_call(call) { [content, failure] }
           record_result(call, content, failure, turn_end: turn_end)

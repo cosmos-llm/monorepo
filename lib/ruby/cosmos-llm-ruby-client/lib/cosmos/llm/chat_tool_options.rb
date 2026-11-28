@@ -119,6 +119,20 @@ module Cosmos
         cap ? message.tool_calls.drop(cap).map(&:id) : []
       end
 
+      # The open calls of +turn+ ({ChatInput::OpenTurn}) past the call cap:
+      # they are answered with an error, never run or asked about.
+      def capped_calls(turn)
+        capped = capped_call_ids(turn.message)
+        turn.calls.select { |call| capped.include?(call.id) }
+      end
+
+      def capped_open_calls
+        turn = ChatInput::OpenTurn.of(messages)
+        turn ? capped_calls(turn) : []
+      end
+
+      def uncapped_open_calls = open_calls - capped_open_calls
+
       # Runs +items+ (+[call, state]+ pairs) as {#with_tool_options} says.
       #
       # @return [Hash{String => Object}] the block's values by call id
@@ -140,7 +154,7 @@ module Cosmos
       end
 
       def exclusive_call?(call)
-        handler = @handlers[call.name.to_s]
+        handler = tool_handlers[call.name.to_s]
         handler.respond_to?(:exclusive?) && handler.exclusive? ? true : false
       end
     end

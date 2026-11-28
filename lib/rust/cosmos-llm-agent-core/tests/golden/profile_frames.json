@@ -1,0 +1,100 @@
+[
+  {
+    "v": 1,
+    "type": "probe",
+    "runtime": "open-design",
+    "protocol_version": 1,
+    "plugin_version": "0.1.0",
+    "capabilities": {
+      "session_resume": true,
+      "session_cancel": true,
+      "structured_events": true
+    }
+  },
+  {
+    "v": 1,
+    "type": "ready",
+    "runtime": "open-design",
+    "protocol_version": 1,
+    "plugin_version": "0.1.0",
+    "capabilities": {
+      "session_resume": true,
+      "session_cancel": true,
+      "structured_events": true
+    }
+  },
+  {
+    "v": 1,
+    "type": "session",
+    "request_id": "r1",
+    "session_id": "s-1",
+    "resumed": false
+  },
+  {
+    "v": 1,
+    "type": "thinking",
+    "request_id": "r1",
+    "content": "Planning"
+  },
+  {
+    "v": 1,
+    "type": "text",
+    "request_id": "r1",
+    "content": "Done"
+  },
+  {
+    "v": 1,
+    "type": "tool_call",
+    "request_id": "r1",
+    "call_id": "c1",
+    "name": "read",
+    "arguments": "{\"file_path\":\"a.rs\"}"
+  },
+  {
+    "v": 1,
+    "type": "tool_result",
+    "request_id": "r1",
+    "call_id": "c1",
+    "name": "read",
+    "output": "fn main() {}",
+    "is_error": false
+  },
+  {
+    "v": 1,
+    "type": "usage",
+    "request_id": "r1",
+    "provider": "anthropic",
+    "model": "claude-x",
+    "input_tokens": 120,
+    "output_tokens": 30,
+    "cache_read_tokens": 100
+  },
+  {
+    "v": 1,
+    "type": "result",
+    "request_id": "r1",
+    "status": "completed",
+    "session_id": "s-1",
+    "output": "Done",
+    "stop_reason": "finished",
+    "resume_rejected": false
+  },
+  {
+    "v": 1,
+    "type": "result",
+    "request_id": "r1",
+    "status": "failed",
+    "session_id": "s-9",
+    "resume_rejected": true,
+    "error": {
+      "code": "DSH_PROFILE_RESUME_REJECTED",
+      "message": "no such session: s-9"
+    }
+  },
+  {
+    "v": 1,
+    "type": "protocol_error",
+    "code": "DSH_PROFILE_INVALID_COMMAND",
+    "message": "the host sent an invalid profile command"
+  }
+]

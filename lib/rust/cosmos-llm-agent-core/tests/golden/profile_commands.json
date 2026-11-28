@@ -1,0 +1,25 @@
+[
+  {
+    "v": 1,
+    "type": "execute",
+    "request_id": "r1",
+    "cwd": "/repo",
+    "prompt": "make the logo",
+    "resume_session_id": "s-1",
+    "model": {
+      "provider": "anthropic",
+      "id": "claude-x"
+    },
+    "reasoning_effort": "high",
+    "mcp_servers": []
+  },
+  {
+    "v": 1,
+    "type": "cancel",
+    "request_id": "r1"
+  },
+  {
+    "v": 1,
+    "type": "probe"
+  }
+]

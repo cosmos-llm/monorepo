@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Deadlines
+
+- `DeadlineClock::remaining` gives the time left before the sooner of the
+  total and per-step limits and which one it is, and `DeadlineKind::field`
+  names its `Deadlines` field, so a wait the run does not stream through
+  (polling a media job) can be bounded by the run and blame the right
+  setting.
+
 ### Untrusted external content and web search
 
 - `untrusted`: `UntrustedContent { source, body }` (serde-tagged

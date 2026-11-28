@@ -132,7 +132,62 @@ module Cosmos
       # @return [self]
       def with_tool(tool) = with_tools(tool)
 
+      # Offers tools that are worked out again for every request, under
+      # +key+: an MCP server whose tools come and go, say. Like
+      # {Chat#with_extra_instructions} it is not data: it stays on the chat
+      # object, out of {ChatState}, +to_h+ and {Chat#tools}.
+      #
+      # +source+ responds to +tools+ (or +call+) and returns tool objects,
+      # as {#with_tools} takes them. It is read when a request is built, and
+      # the calls the reply makes run on the tools that request offered, so
+      # a tool that has gone since still answers its call (usually with an
+      # error the model can read). A tool given to {#with_tools} wins over a
+      # toolset tool of the same name.
+      #
+      # @param key [Symbol, String] replaces an earlier toolset under it
+      # @param source [#tools, #call, nil] nil removes it
+      # @return [self]
+      # @example
+      #   chat.with_toolset(:github, Cosmos::Llm::MCP.connect(command: %w[github-mcp-server stdio]))
+      def with_toolset(key, source = nil, &block)
+        source = block if block
+        source.nil? ? @toolsets.delete(key.to_sym) : @toolsets[key.to_sym] = source
+        @toolset_handlers = nil
+        self
+      end
+
       private
+
+      # The toolset tools for the next request, as {ToolSchema} hashes.
+      # Remembers their handlers for the calls the reply makes.
+      def toolset_schemas
+        offered = tools.map { |t| t['name'] }
+        @toolset_handlers = {}
+        @toolsets.values.flat_map { |source| toolset_tools(source) }.filter_map do |tool|
+          schema = ToolSchema.normalize(tool)
+          next if offered.include?(schema['name'])
+
+          offered << schema['name']
+          keep_toolset_handler(schema['name'], tool)
+          schema
+        end
+      end
+
+      def keep_toolset_handler(name, tool)
+        @toolset_handlers[name] = tool if !tool.is_a?(Hash) && tool.respond_to?(:call)
+      end
+
+      def toolset_tools(source) = Array(source.respond_to?(:tools) ? source.tools : source.call)
+
+      # The handlers of {#with_tools} tools, and of the toolset tools the
+      # last request offered (worked out now when no request has been built,
+      # as for a restored chat).
+      def tool_handlers
+        return @handlers if @toolsets.empty?
+
+        toolset_schemas if @toolset_handlers.nil?
+        @toolset_handlers.merge(@handlers)
+      end
 
       def update_settings(**fields)
         @state = @state.with(settings: @state.settings.with(**fields))

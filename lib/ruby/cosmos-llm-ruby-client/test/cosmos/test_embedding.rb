@@ -11,6 +11,9 @@ module EmbeddingTestHelpers
   GOLDEN = File.expand_path('../golden/embedding/embedding.json', __dir__)
 
   def setup
+    # Another file's requests may still be on record; assert_not_requested
+    # must see only this test's.
+    WebMock.reset!
     WebMock.disable_net_connect!
     @registry = Cosmos::Llm.model_registry
   end

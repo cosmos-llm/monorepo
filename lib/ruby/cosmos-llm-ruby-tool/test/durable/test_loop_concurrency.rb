@@ -148,6 +148,29 @@ module Cosmos
           assert_equal ['step 1', 'step 2'], progress.sort
         end
 
+        # A run whose +stop+ tool cancels the token while +nap+ runs beside
+        # it, with an exclusive +migrate+ after them.
+        def cancelled_run
+          token = Cosmos::Llm::CancelToken.new
+          stop = Definition.new(:stop) do
+            execute do |_params|
+              token.cancel('enough')
+              Cosmos::Llm::CancelToken.check!
+            end
+          end
+          stub_replies(reply(tool_call(:nap, n: 1), tool_call(:stop), tool_call(:migrate)), 'unused')
+          run_loop(@nap, stop, Migrate, cancel: token, tool_options: { concurrency: :threads })
+        end
+
+        def test_a_cancel_while_the_pool_runs_interrupts_the_run
+          result = cancelled_run
+          clear_replies
+
+          assert_equal :interrupted, result[:reason]
+          assert_equal(['nap 1', Loop::INTERRUPTED, Loop::INTERRUPTED],
+                       tool_texts(result).map { |t| t.include?(Loop::INTERRUPTED) ? Loop::INTERRUPTED : t })
+        end
+
         def test_unknown_tool_options_raise
           assert_raises(ArgumentError) { run_loop(tool_options: { rounds: 3 }) }
         end

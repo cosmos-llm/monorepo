@@ -1,0 +1,38 @@
+{
+  "model": "gpt-4o",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
+          }
+        },
+        {
+          "type": "file",
+          "file": {
+            "file_data": "data:application/pdf;base64,JVBERi0xLjQKMSAwIG9iaiA8PCA+PiBlbmRvYmoKdHJhaWxlciA8PCA+PgolJUVPRgo=",
+            "filename": "spec.pdf"
+          }
+        },
+        {
+          "type": "input_audio",
+          "input_audio": {
+            "data": "SUQzBAAAAAAAAP/7kGQAAAAA",
+            "format": "mp3"
+          }
+        },
+        {
+          "type": "text",
+          "text": "<file name=\"notes.md\" mime_type=\"text/markdown\">\n# Notes\n\nShip it.\n</file>"
+        },
+        {
+          "type": "text",
+          "text": "Summarize these."
+        }
+      ]
+    }
+  ]
+}
