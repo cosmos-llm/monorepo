@@ -29,9 +29,13 @@ module Cosmos
 
         def wrap_stream_event(event) = StreamResponse.new(event)
 
+        # The feature-extraction endpoint has no way to ask for fewer
+        # dimensions.
+        def rejected_options(operation) = operation == :embed ? %w[dimensions] : []
+
         def render_embed(input:, **options) = { inputs: input, **options.except(:model) }
 
-        def embed_path(model) = "models/#{model}"
+        def embed_path(model, **) = "models/#{model}"
 
         def wrap_embed(body) = EmbeddingResponse.new(body)
 
@@ -73,16 +77,18 @@ module Cosmos
 
         # A feature-extraction response: a vector, or one per input.
         class EmbeddingResponse
-          attr_reader :embedding, :embeddings
+          include EmbeddingResult
+
+          attr_reader :embedding, :embeddings, :raw_response
 
           def initialize(data)
-            @embedding = data
+            @raw_response = data
             @embeddings = data.is_a?(Array) && data.first.is_a?(Array) ? data : [data]
+            @embedding = @embeddings.first
           end
 
-          def to_a
-            @embedding
-          end
+          # @return [Array] the body as it came, as before
+          def to_a = @raw_response
         end
 
         # One streamed token.

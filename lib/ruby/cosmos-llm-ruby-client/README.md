@@ -171,14 +171,24 @@ puts # New line after streaming
 ```ruby
 client = Cosmos::Llm.new(:openai)
 
-response = client.embed(
-  model: 'text-embedding-ada-002',
-  input: 'Ruby is a dynamic programming language'
-)
+embedding = client.embedding(['Ruby is dynamic', 'Rust is not'],
+                             model: 'text-embedding-3-small', dimensions: 256)
+embedding.vectors.size # => 2, in input order
+embedding.dimensions   # => 256
+embedding.tokens       # => input tokens, when the provider reports them
 
-embedding = response.data.first.embedding
-puts "Vector dimensions: #{embedding.length}"
+# Or in one line
+Cosmos::Llm.embed('Ruby', provider: :google, model: 'gemini-embedding-001').vector
 ```
+
+`embedding` returns a `Cosmos::Llm::Embedding` (`vectors`, `model`, `provider`,
+`usage`; `to_h`/`from_h`). `embed(model:, input:)` still returns the provider's
+response object, which answers `embedding` (the first vector), `embeddings`,
+`usage` and `to_embedding`. An Array input sends one batch request (Google's
+`batchEmbedContents` included). `dimensions:` raises `UnsupportedParameterError`
+where the API has no field for it, and `embed` on a provider without embeddings
+(Anthropic), or with a model the model registry lists as a chat model, raises
+`UnsupportedOperationError` before anything is sent.
 
 ## Features
 

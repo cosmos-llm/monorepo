@@ -58,9 +58,10 @@ module Cosmos
           self.class.models
         end
 
-        # @raise [NotImplementedError] Anthropic does not provide embedding APIs
-        def embedding(model:, input:, **options)
-          raise NotImplementedError, 'Anthropic does not provide embedding APIs'
+        # @raise [UnsupportedOperationError] Anthropic has no embeddings API
+        def embedding(**)
+          raise UnsupportedOperationError.new(provider: slug, operation: :embed,
+                                              reason: 'Anthropic has no embeddings API')
         end
 
         private

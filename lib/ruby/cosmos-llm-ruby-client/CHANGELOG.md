@@ -1,5 +1,27 @@
 ## [Unreleased]
 
+- Added `Cosmos::Llm::Embedding`, a data-only IR (`vectors`, `model`, `provider`, `usage`,
+  with `to_h`/`from_h`): one vector per input, in input order. `Client#embedding(input,
+  model:, dimensions:)` and `Cosmos::Llm.embed(input, provider:, model:)` return one; every
+  embedding response object also answers `to_embedding` and `usage` (OpenAI-style
+  `usage.prompt_tokens`, Cohere's billed input tokens), so embedding calls now send a
+  `usage` event after their `request` event.
+- `dimensions:` is sent as `dimensions` (chat-completions providers), `outputDimensionality`
+  (Google) and `output_dimension` (Cohere); Hugging Face raises `UnsupportedParameterError`.
+  Google also lowers `task_type:` and `title:` and raises for any other embedding option.
+- Google embeds an Array input through `batchEmbedContents`; it used to send the Array as
+  one text to `embedContent`.
+- Added `UnsupportedOperationError` (a `NotImplementedError`, with `provider`, `operation`
+  and `model`). It is raised for an operation a provider lacks (`embed` on Anthropic or
+  Isoquant), and, before anything is sent, for `embed` with a model the model registry
+  lists on that provider as a chat model. Unknown models and bare user entries are sent as
+  before. `ModelInfo#supports?(:embedding)` / `#embedding?` read the entry's `kind`, and
+  `ProviderUtilities.supports_capability?(p, :embeddings)` asks the provider's declared
+  operations instead of `respond_to?(:embedding)`, so it is false for Anthropic now.
+- Cohere embed requests ask for `embedding_types: ['float']`. Hugging Face
+  `EmbeddingResponse#embedding` is the first vector for a batch (it was the whole body;
+  `to_a` still is).
+
 - Fixed the packaged gem: it now ships `data/models.json` and
   `data/provider_error_patterns.json`, copied from the Rust crate by `rake data:sync`, which
   `rake build` and `rake release` run first. Installed outside the repository the gem

@@ -74,9 +74,11 @@ class TestProviderSmoke < Minitest::Test
   end
 
   def test_a_missing_operation_names_the_provider
-    error = assert_raises(NotImplementedError) { P::Isoquant.new(api_key: 'k').embedding(model: 'm', input: 'x') }
+    error = assert_raises(Cosmos::Llm::UnsupportedOperationError) do
+      P::Isoquant.new(api_key: 'k').embedding(model: 'm', input: 'x')
+    end
 
-    assert_match(/Isoquant does not support embed/, error.message)
+    assert_match(/isoquant does not support embed/, error.message)
   end
 
   def test_completion_takes_a_completion_request

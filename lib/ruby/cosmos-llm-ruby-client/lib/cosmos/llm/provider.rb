@@ -198,7 +198,7 @@ module Cosmos
         name = self.class.default_protocol
         return protocol_instance(name) if self.class.supports?(operation)
 
-        raise NotImplementedError, "#{self.class.name.split('::').last} does not support #{operation}"
+        raise UnsupportedOperationError.new(provider: slug, operation: operation)
       end
 
       # Whether a schema request for +model+ can be sent: the protocol can
@@ -212,7 +212,7 @@ module Cosmos
       def structured_output?(model = nil)
         return false unless protocol_for(model, operation: :chat).structured_output?
 
-        model.nil? || Cosmos::Llm.model_info(model, provider: slug)&.supports_structured_output != false
+        registry_info(model)&.supports_structured_output != false
       rescue NotImplementedError
         false
       end
@@ -271,16 +271,44 @@ module Cosmos
         more.empty? ? options : (options || {}).to_h.merge(more)
       end
 
+      # Sends an embedding request and returns the protocol's response
+      # object, which answers +embedding+ (the first vector), +embeddings+
+      # (one per input, in input order), +usage+ and +to_embedding+ (an
+      # {Embedding}).
+      #
+      # Before anything is sent it raises {UnsupportedOperationError} when
+      # this provider has no embeddings endpoint, or when the model registry
+      # lists +model+ for this provider as a chat model ({#embedding_model?}),
+      # and {UnsupportedParameterError} for an option the protocol cannot
+      # carry (+dimensions:+ on Hugging Face).
+      #
+      # @param model [String]
+      # @param input [String, Array<String>]
+      # @param options [Hash] +dimensions:+ and provider options
       # @return [Object] the protocol's embedding response
       def embedding(model:, input:, **options)
-        protocol = protocol_for(model, operation: :embed)
+        protocol = embed_protocol(model, options)
         body = finalize_body(:embed, protocol.render_embed(model: model, input: input, **options), nil)
-        response = connection_for(model).post(endpoint(:embed, protocol.embed_path(model), {})) do |req|
+        path = endpoint(:embed, protocol.embed_path(model, batch: input.is_a?(Array)), {})
+        response = connection_for(model).post(path) do |req|
           req.headers.merge!(headers(:embed))
           req.body = body
         end
 
         handle_response(response, protocol) { |b| protocol.wrap_embed(b) }
+      end
+
+      # Whether +model+ may be sent an embedding request: false only when
+      # the model registry has an entry for it on this provider that
+      # describes a chat model (+kind: "chat"+ with a context window or a
+      # price, so a bare user entry does not count). Unknown models get the
+      # benefit of the doubt.
+      #
+      # @param model [String, nil]
+      # @return [Boolean]
+      def embedding_model?(model)
+        info = registry_info(model)
+        info.nil? || info.kind == 'embedding' || !info.known?
       end
 
       # @return [Array<String>] model ids from the provider's model list
@@ -302,6 +330,33 @@ module Cosmos
         Cosmos::Llm.configuration.public_send(self.class.config_key)&.api_key
       rescue NoMethodError
         nil
+      end
+
+      # What the model registry says about +model+ on this provider, for
+      # capability checks; nil when it says nothing.
+      #
+      # @param model [String, nil]
+      # @return [ModelInfo, nil]
+      def registry_info(model)
+        model.nil? || model.to_s.empty? ? nil : Cosmos::Llm.model_info(model, provider: slug)
+      end
+
+      # The protocol for an embedding request to +model+ with +options+.
+      #
+      # @raise [UnsupportedOperationError] when the provider has no
+      #   embeddings endpoint or the registry lists +model+ as a chat model
+      # @raise [UnsupportedParameterError] for an option the protocol rejects
+      def embed_protocol(model, options)
+        protocol = protocol_for(model, operation: :embed)
+        bad = (protocol.rejected_options(:embed) & options.keys.map(&:to_s)).first
+        raise UnsupportedParameterError.new(bad, provider: slug, operation: :embed) if bad
+        return protocol if embedding_model?(model)
+
+        raise UnsupportedOperationError.new(
+          provider: slug, operation: :embed, model: model,
+          reason: 'the model registry lists it as a chat model; use an embedding model, ' \
+                  "or register it with kind: 'embedding'"
+        )
       end
 
       def protocol_instance(name)

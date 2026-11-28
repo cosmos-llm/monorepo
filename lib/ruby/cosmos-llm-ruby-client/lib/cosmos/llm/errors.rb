@@ -119,6 +119,42 @@ module Cosmos
       end
     end
 
+    # Raised before any request is sent when a provider, or the model asked
+    # for, cannot do an operation at all: +embed+ on Anthropic, or +embed+
+    # with a model the model registry lists as a chat model.
+    #
+    # It is a +NotImplementedError+, which is what these cases raised
+    # before, so existing +rescue NotImplementedError+ code still catches
+    # it. Like every +NotImplementedError+ it is not a +StandardError+:
+    # rescue it by name.
+    #
+    # @example
+    #   begin
+    #     Cosmos::Llm.new(:anthropic).embed(model: 'claude-sonnet-4-6', input: 'hi')
+    #   rescue Cosmos::Llm::UnsupportedOperationError => e
+    #     [e.provider, e.operation] # => ["anthropic", :embed]
+    #   end
+    class UnsupportedOperationError < NotImplementedError
+      # @return [String, nil] the provider slug
+      attr_reader :provider
+      # @return [Symbol] e.g. +:embed+
+      attr_reader :operation
+      # @return [String, nil] the model, when the model is the reason
+      attr_reader :model
+
+      # @param provider [String, Symbol, nil]
+      # @param operation [Symbol, String]
+      # @param model [String, nil]
+      # @param reason [String, nil] appended to the message
+      def initialize(provider:, operation:, model: nil, reason: nil)
+        @provider = provider&.to_s
+        @operation = operation.to_sym
+        @model = model
+        subject = [@provider || 'this provider', model && "model #{model}"].compact.join(' ')
+        super(["#{subject} does not support #{@operation}", reason].compact.join(': '))
+      end
+    end
+
     # Error raised when a requested resource cannot be found.
     #
     # This typically occurs when requesting a model or resource that doesn't exist

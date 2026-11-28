@@ -28,11 +28,15 @@ module Cosmos
 
         def wrap_stream_event(event) = StreamResponse.new(event)
 
-        def render_embed(model:, input:, **options)
-          { model: model, texts: Array(input), input_type: 'search_document', **options }
+        # +dimensions:+ is sent as +output_dimension+ (Embed v4). Float
+        # vectors are asked for, since those are the ones read back.
+        def render_embed(model:, input:, dimensions: nil, **options)
+          body = { model: model, texts: Array(input), input_type: 'search_document', embedding_types: ['float'] }
+          body[:output_dimension] = dimensions if dimensions
+          body.merge(options)
         end
 
-        def embed_path(_model) = 'embed'
+        def embed_path(_model, **) = 'embed'
 
         def wrap_embed(body) = EmbeddingResponse.new(body)
 
@@ -96,16 +100,18 @@ module Cosmos
 
         # An +embed+ response: the +float+ vectors, one per input.
         class EmbeddingResponse
-          attr_reader :embedding, :embeddings
+          include EmbeddingResult
+
+          attr_reader :embedding, :embeddings, :raw_response
 
           def initialize(data)
+            @raw_response = data
             @embeddings = data.dig('embeddings', 'float') || []
             @embedding = @embeddings.first
           end
 
-          def to_a
-            @embedding
-          end
+          # @return [Usage, nil] the billed input tokens (+meta.billed_units+)
+          def usage = CohereChat.usage(@raw_response['meta'])
         end
 
         # One server-sent event.
