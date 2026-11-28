@@ -283,6 +283,54 @@ module Cosmos
           raise MetricError, "field '#{field}' is not a critique report: #{e.message}"
         end
 
+        # How fully the model's scorecard in +field+ reports compliance with
+        # +rubric+ (the Rust +metrics::rubric_adherence+).
+        #
+        # The field holds either the reply text, searched for a
+        # +<scorecard>+ block, or the scorecard itself ({Scorecard} or its
+        # hash). Scores {Coverage#adherence}, the fraction of rules covered by
+        # a row that did not fail, or with +gate: true+ 1.0 only when the
+        # coverage is +pass+ (or +skipped+). A missing field or scorecard
+        # scores zero; an empty rubric scores 1.0.
+        #
+        # This measures what the model *reported*, not what it did: a model
+        # can claim a rule it broke. Pair it with {judge} or {lint}.
+        #
+        # @param field [Symbol] the prediction field holding the reply or card
+        # @param rubric [Rubric, Hash, nil] the rubric; or give +rules:+
+        # @param rules [Array<RubricRule, Hash>, nil] the rubric's rules
+        # @param gate [Boolean] score 1.0 only on a +pass+
+        # @return [Proc] a metric
+        # @raise [ConfigurationError] when neither +rubric+ nor +rules+ is given
+        # @raise [MetricError] (when scoring) for a field that is neither text nor a scorecard
+        # @example
+        #   Metrics.rubric_adherence(:reply, rules: [{ 'id' => 'tone', 'assertion' => 'Plain words' }])
+        def rubric_adherence(field = :answer, rubric: nil, rules: nil, gate: false)
+          raise ConfigurationError, 'rubric_adherence needs rubric: or rules:' if rubric.nil? && rules.nil?
+
+          rubric = Rubric.from_h(rubric) if rubric.is_a?(Hash)
+          rubric ||= Rubric.new(rules: rules)
+          lambda do |_example, prediction|
+            coverage = rubric_coverage(rubric, value_of(prediction, field), field)
+            next coverage.adherence unless gate
+
+            %w[pass skipped].include?(coverage.status) ? 1.0 : 0.0
+          end
+        end
+
+        # @api private
+        def rubric_coverage(rubric, value, field)
+          case value
+          when nil then RubricCoverage.check(rubric, nil)
+          when String then RubricCoverage.check_output(rubric, value)
+          when Scorecard then RubricCoverage.check(rubric, value)
+          when Hash then RubricCoverage.check(rubric, Scorecard.from_h(value))
+          else raise MetricError, "field '#{field}' is neither text nor a scorecard"
+          end
+        rescue ArgumentError, KeyError => e
+          raise MetricError, "field '#{field}' is neither text nor a scorecard: #{e.message}"
+        end
+
         # Builds a metric that passes only when every supplied metric passes.
         #
         # @param metrics [Array<#call>] the metrics to combine

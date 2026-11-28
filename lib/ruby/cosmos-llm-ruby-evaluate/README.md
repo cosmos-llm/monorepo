@@ -189,6 +189,32 @@ judgments are the same `Judgment` the LLM judge returns. `Predict::Critique`
 `Metrics.critique_no_blockers` score a recorded run separately, so a devset
 can gate on "no blockers".
 
+## Rule self-check
+
+A `Rubric` asks the model to check its output against every rule, fix
+failures in place, and emit one `<scorecard>` block; `RubricCoverage` audits
+the card with open-design's matching rule (a row covers a rule by id, by a
+substring of the assertion or check, or by two shared significant words).
+
+```ruby
+rubric = Cosmos::Llm::Evaluate::Rubric.new(rules: [
+  { 'id' => 'no-filler', 'assertion' => 'No placeholder copy' },
+  { 'id' => 'cite-numbers', 'assertion' => 'Every statistic cites its source' }
+])
+rubric.prompt_text       # the self-check instructions, for the end of the system prompt
+rubric.scorecard_schema  # the same card as a structured-output schema
+
+coverage = Cosmos::Llm::Evaluate::RubricCoverage.check_output(rubric, reply)
+coverage.status     # => "pass", "fail", "missing" or "skipped"
+coverage.uncovered  # => rule ids no row covers
+
+metric = Cosmos::Llm::Evaluate::Metrics.rubric_adherence(:reply, rubric: rubric)
+```
+
+`RubricCoverage.split` cuts a reply into prose and cards; a malformed or
+unclosed card stays in the prose. `rubric_adherence` measures what the model
+*reported*, not whether it complied: pair it with a judge or a lint metric.
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no

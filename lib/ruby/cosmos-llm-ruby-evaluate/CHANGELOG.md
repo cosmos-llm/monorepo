@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+- Added: `Rubric`, `RubricRule`, `Scorecard`, `ScorecardRow`, `Segment` and `Coverage`, the Ruby
+  half of the Rust `rubric` module; they round-trip its `rubric.json`, `scorecard.json` and
+  `rubric_coverage.json` goldens. `Rubric#prompt_text` and `#scorecard_schema` match Rust.
+  `RubricCoverage.split` cuts a reply into prose and `<scorecard>` cards (a malformed or unclosed
+  card stays as text), and `RubricCoverage.check` / `check_output` return `pass`, `fail`, `missing`
+  or `skipped` with open-design's matching rule, also by rule id.
+- Added: `Metrics.rubric_adherence`, which scores the covered-and-not-failed fraction of a rubric
+  from a reply or a scorecard, or gates on `pass`. It measures what the model reported, not what it
+  did.
 - Added: `Panel`, `JudgeSpec`, `Round`, `PanelWarning`, `CritiqueStatus` and `CritiqueReport`, the
   Ruby half of the Rust `panel` module. They round-trip its `panel.json` and `critique_report.json`
   goldens and reuse `Judgment`. `Panel#composite` re-normalizes over the judges that scored,
