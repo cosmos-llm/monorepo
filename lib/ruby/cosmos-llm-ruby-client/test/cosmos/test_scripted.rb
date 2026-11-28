@@ -230,7 +230,7 @@ class TestScriptedErrors < Minitest::Test
 
   def test_every_category_an_error_stands_for_classifies_back
     supported_categories.each do |category|
-      raised = assert_raises(Cosmos::Llm::Error) { once(error(category)).completion(**user) }
+      raised = assert_raises(Cosmos::Llm::AnyError) { once(error(category)).completion(**user) }
       assert_equal category, Cosmos::Llm::Failure.classify_error(raised).category, category.inspect
     end
     assert_empty %i[context_length tool_error rate_limit] - supported_categories

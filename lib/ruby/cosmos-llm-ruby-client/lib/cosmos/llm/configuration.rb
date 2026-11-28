@@ -98,6 +98,13 @@ module Cosmos
       #   default: bodies hold the conversation.
       attr_accessor :log_bodies
 
+      # @return [Boolean] keep only the status, provider and error code in
+      #   the messages of provider errors, and leave +provider_message+
+      #   nil. Off by default. Providers sometimes echo the prompt back in
+      #   error text, so turn it on where error messages reach logs or
+      #   users that must not see conversations.
+      attr_accessor :redact_error_messages
+
       # @return [Hash<Symbol, OpenStruct>] Hash of provider configurations keyed by provider name
       attr_reader :providers
 
@@ -125,6 +132,7 @@ module Cosmos
         @logger = nil
         @log_level = nil
         @log_bodies = nil
+        @redact_error_messages = nil
         @default_provider = 'openai'
         load_from_env
       end

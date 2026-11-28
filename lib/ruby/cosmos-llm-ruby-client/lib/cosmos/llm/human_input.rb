@@ -194,7 +194,7 @@ module Cosmos
     # Raised by {HumanInput.ask} when a question has no answer yet. In a
     # {Chat} the call pauses on it instead ({Chat#pending_questions}); outside
     # one (a direct +tool.call+) it reaches the caller.
-    class InputRequiredError < Error
+    class InputRequiredError < LocalError
       # @return [Array<HumanInputRequest>] every question the call has
       #   asked so far, the unanswered one last
       attr_reader :requests

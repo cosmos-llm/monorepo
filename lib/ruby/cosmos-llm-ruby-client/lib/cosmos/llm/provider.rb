@@ -7,6 +7,7 @@ require 'cosmos/llm/completion_request'
 require 'cosmos/llm/protocol'
 require 'cosmos/llm/stream_accumulator'
 require 'cosmos/llm/providers/base'
+require 'cosmos/llm/provider_errors'
 
 module Cosmos
   module Llm
@@ -37,6 +38,8 @@ module Cosmos
     # - {#error_class_for}: which error a status raises;
     # - {#retry_delay_ms}: how long rate-limit headers ask to wait.
     class Provider < Providers::Base
+      include ProviderErrors
+
       OPERATIONS = %i[chat stream embed models].freeze
 
       class << self
@@ -231,7 +234,7 @@ module Cosmos
         return false unless protocol_for(model, operation: :chat).structured_output?
 
         registry_info(model)&.supports_structured_output != false
-      rescue NotImplementedError
+      rescue UnsupportedOperationError, NotImplementedError
         false
       end
 
@@ -249,12 +252,10 @@ module Cosmos
         request, protocol = chat_request(Provider.merge_options(options, more), :chat)
         body = rendered_body(:chat, protocol.render_chat(request, provider: slug), request, before_send)
         path = endpoint(:chat, protocol.chat_path(request.model), protocol.chat_query)
-        response = connection_for(request.model).post(path) do |req|
-          req.headers.merge!(headers(:chat))
-          req.body = body
-        end
-
+        response = post_json(:chat, request.model, path, body)
         handle_response(response, protocol) { |b| protocol.wrap_chat(b, provider: slug) }
+      rescue Error => e
+        raise e.attribute_to(slug)
       end
 
       # Streams a chat request, yielding a {StreamChunk} for every event that
@@ -279,6 +280,8 @@ module Cosmos
           stream_event(protocol, state, acc, event, &block)
         end
         handle_response(response, protocol) { protocol.stream_message(acc, state, provider: slug) }
+      rescue Error => e
+        raise e.attribute_to(slug)
       end
 
       # Options given as keywords (+completion(model: ..., messages: ...)+)
@@ -308,12 +311,10 @@ module Cosmos
         protocol = embed_protocol(model, options)
         body = finalize_body(:embed, protocol.render_embed(model: model, input: input, **options), nil)
         path = endpoint(:embed, protocol.embed_path(model, batch: input.is_a?(Array)), {})
-        response = connection_for(model).post(path) do |req|
-          req.headers.merge!(headers(:embed))
-          req.body = body
-        end
-
+        response = post_json(:embed, model, path, body)
         handle_response(response, protocol) { |b| protocol.wrap_embed(b) }
+      rescue Error => e
+        raise e.attribute_to(slug)
       end
 
       # Whether +model+ may be sent an embedding request: false only when
@@ -337,6 +338,8 @@ module Cosmos
         end
 
         handle_response(response, protocol) { |b| protocol.parse_models(b) }
+      rescue Error => e
+        raise e.attribute_to(slug)
       end
 
       private
@@ -436,7 +439,7 @@ module Cosmos
       # that carry something. An error event raises.
       def stream_event(protocol, state, acc, event)
         if (error = protocol.stream_error(event))
-          raise stream_error_class(error), "Stream error: #{error['message'] || error}"
+          raise stream_error(protocol, error)
         end
 
         protocol.parse_stream_event(event, state).each do |chunk|
@@ -444,26 +447,6 @@ module Cosmos
           yield chunk if block_given? && !chunk.empty?
         end
       end
-
-      # The error class for a mid-stream error object, from its numeric
-      # +code+ or its +type+ / +status+ name.
-      def stream_error_class(error)
-        code = error['code']
-        return error_class_for(code) if code.is_a?(Integer) && code >= 400
-
-        name = [error['type'], error['status'], code].join(' ').downcase
-        status = STREAM_ERROR_STATUSES.find { |pattern, _| pattern.match?(name) }&.last
-        status ? error_class_for(status) : StreamingError
-      end
-
-      # Error names providers send mid-stream, and the status each means.
-      STREAM_ERROR_STATUSES = [
-        [/rate_limit|resource_exhausted|too_many/, 429],
-        [/authentication|unauthenticated|permission/, 401],
-        [/overloaded|server_error|api_error|internal|unavailable/, 500],
-        [/invalid_request|invalid_argument|not_found/, 400]
-      ].freeze
-      private_constant :STREAM_ERROR_STATUSES
 
       def connection(url)
         settings = transport
@@ -474,6 +457,14 @@ module Cosmos
       # @param _model [String, nil]
       # @return [HttpClient]
       def connection_for(model) = connection(base_url_for(model))
+
+      # POSTs +body+ to +path+ on the connection for +model+.
+      def post_json(operation, model, path, body)
+        connection_for(model).post(path) do |req|
+          req.headers.merge!(headers(operation))
+          req.body = body
+        end
+      end
 
       # --- hooks ----------------------------------------------------------
 
@@ -499,17 +490,30 @@ module Cosmos
       # @return [Hash]
       def finalize_body(_operation, body, _request) = body
 
+      # The error class a status raises before the protocol's error codes
+      # and the pattern table refine it: {STATUS_ERRORS}, else
+      # {InvalidRequestError} for another 4xx, {ServerError} for another
+      # 5xx and {APIError} for anything else.
+      #
       # @param status [Integer]
       # @return [Class<Error>]
       def error_class_for(status)
-        case status
-        when 401 then AuthenticationError
-        when 429 then RateLimitError
-        when 400..499 then InvalidRequestError
-        when 500..599 then ServerError
-        else APIError
+        STATUS_ERRORS.fetch(status) do
+          case status
+          when 400..499 then InvalidRequestError
+          when 500..599 then ServerError
+          else APIError
+          end
         end
       end
+
+      # Statuses with a class of their own.
+      STATUS_ERRORS = {
+        401 => AuthenticationError, 402 => InsufficientQuotaError, 403 => AuthenticationError,
+        404 => ResourceNotFoundError, 429 => RateLimitError, 503 => ServiceUnavailableError,
+        529 => OverloadedError
+      }.freeze
+      private_constant :STATUS_ERRORS
 
       # How long a retryable response asks the client to wait. Override to
       # read a provider's own reset headers.
@@ -536,10 +540,7 @@ module Cosmos
       def handle_response(response, protocol = protocol_instance(self.class.default_protocol))
         return block_given? ? yield(response.body) : response.body if (200..299).cover?(response.status)
 
-        error = error_class_for(response.status)
-        raise error, "Unexpected response code: #{response.status}" if error == APIError
-
-        raise error, protocol.error_message(response)
+        raise response_error(response, protocol)
       end
     end
   end

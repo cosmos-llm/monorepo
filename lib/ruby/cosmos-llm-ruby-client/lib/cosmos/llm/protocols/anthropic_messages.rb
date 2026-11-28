@@ -50,11 +50,30 @@ module Cosmos
         # Only +json_schema+: Messages has no schema-free JSON mode.
         def accepts_response_format?(format) = format['type'] == 'json_schema'
 
+        # Chat-completions options Messages has no field for. The API
+        # rejects unknown fields, so these raise before sending.
+        REJECTED_OPTIONS = %w[frequency_penalty presence_penalty logit_bias logprobs top_logprobs n seed user
+                              parallel_tool_calls stream_options reasoning_effort].freeze
+
+        def rejected_options(operation) = %i[chat stream].include?(operation) ? REJECTED_OPTIONS : []
+
+        # Messages' error types (+error.type+) and the class each one means.
+        ERROR_CLASSES = {
+          'authentication_error' => AuthenticationError, 'permission_error' => AuthenticationError,
+          'billing_error' => InsufficientQuotaError, 'rate_limit_error' => RateLimitError,
+          'overloaded_error' => OverloadedError, 'api_error' => ServerError,
+          'not_found_error' => ResourceNotFoundError
+        }.freeze
+
+        def error_classes = ERROR_CLASSES
+
         def lowers_reasoning? = true
 
         # @return [Hash]
         def render_chat(request, stream: false, **)
           options = request.to_options.except('response_format')
+          stop = options.delete('stop')
+          options['stop_sequences'] ||= Array(stop) unless stop.nil?
           options['max_tokens'] ||= DEFAULT_MAX_TOKENS
           options['stream'] = true if stream
           body = request.ir_messages? ? ir_body(options) : legacy_body(options, options['messages'])
@@ -170,19 +189,25 @@ module Cosmos
         private :ir_body
 
         # The body for legacy message hashes, which pass through as they are
-        # apart from a leading system hash.
+        # apart from the leading system hashes, hoisted into +system+. Two
+        # or more (+Client#with_system+ before the caller's own) become one
+        # block list.
         def legacy_body(options, messages)
-          system_message = nil
-          messages = messages&.dup || []
-          if messages.first && (messages.first['role'] || messages.first[:role]) == 'system'
-            system_message = messages.first['content'] || messages.first[:content]
-            messages = messages[1..] || []
-          end
+          messages = messages || []
+          leading = messages.take_while { |m| (m['role'] || m[:role]) == 'system' }
+          contents = leading.map { |m| m['content'] || m[:content] }
 
-          body = options.merge('messages' => messages)
-          body['system'] = system_message if system_message
+          body = options.merge('messages' => messages.drop(leading.size))
+          body['system'] = legacy_system(contents) unless contents.empty?
           body
         end
+
+        def legacy_system(contents)
+          return contents.first if contents.size == 1
+
+          contents.flat_map { |c| c.is_a?(String) ? [{ 'type' => 'text', 'text' => c }] : Array(c) }
+        end
+        private :legacy_system
         private :legacy_body
 
         # --- lowering ------------------------------------------------------

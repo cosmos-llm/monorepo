@@ -287,8 +287,56 @@ Cosmos::Llm.new(:acme, model: 'acme-1').complete('Hello')
 ```
 
 An option the protocol cannot carry raises
-`Cosmos::Llm::UnsupportedParameterError` before the request is sent (for
-now, `stop` and `tool_choice` on Gemini).
+`Cosmos::Llm::UnsupportedParameterError` (with `parameter`) before the
+request is sent, instead of being dropped or sent to an API that rejects
+it. Each protocol lists them (`Protocol#rejected_options`, or the full list
+it lowers in `#accepted_options`):
+
+| Protocol | Raises for |
+|---|---|
+| Chat completions | a top-level `system` (use a system message, or `with_system`) |
+| Anthropic Messages | `frequency_penalty`, `presence_penalty`, `logit_bias`, `logprobs`, `top_logprobs`, `n`, `seed`, `user`, `parallel_tool_calls`, `stream_options`, `reasoning_effort` |
+| Gemini | anything but `model`, `messages`, `temperature`, `max_tokens`, `top_p`, `top_k`, `stop`, `tools`, `response_format` (so `tool_choice`, `system`, ...) |
+| Cohere chat | a top-level `system` |
+| Hugging Face Inference | `tools`, `tool_choice`, `system` |
+
+`stop` is lowered where the API has a field for it: `stop_sequences` on
+Anthropic and Cohere, `generationConfig.stopSequences` on Gemini. Cohere also
+gets `top_p` and `top_k` as `p` and `k`.
+
+## Errors
+
+Provider failures raise a `Cosmos::Llm::Error`; problems found without
+asking a provider raise a `Cosmos::Llm::LocalError`, which `rescue
+Cosmos::Llm::Error` does not catch. Both include `Cosmos::Llm::AnyError`.
+
+| Class | When |
+|---|---|
+| `AuthenticationError` | 401, 403 |
+| `InsufficientQuotaError` | 402, or a code such as OpenAI's `insufficient_quota` (even on a 429) |
+| `RateLimitError` | 429 |
+| `InvalidRequestError` | another 4xx |
+| `ContextLengthExceededError` < `InvalidRequestError` | the prompt is longer than the context window |
+| `ContentFilterError` < `InvalidRequestError` | a safety filter blocked the request |
+| `ResourceNotFoundError` < `InvalidRequestError` | 404 |
+| `ModelNotFoundError` < `ResourceNotFoundError` | the model does not exist |
+| `UnsupportedParameterError`, `UnsupportedOperationError` < `InvalidRequestError` | raised before sending (see above) |
+| `ServerError` (`ServiceUnavailableError` 503, `OverloadedError` 529) | 5xx |
+| `TimeoutError`, `NetworkError` (`ConnectionError`) | the transport gave up |
+| `StreamingError` | a stream error event of unknown kind |
+| `InvalidResponseError` (`ParseError`, `ToolCallParseError`) | the reply could not be read |
+| `LocalError`: `ConfigurationError`, `UnsupportedProviderError`, `HistoryError`, `Egress::DeniedError`, `InputRequiredError` | local problems |
+
+The class comes from the provider's error code or type when it sends one,
+else the status; a generic one is then refined by the shared provider error
+pattern table, as `Cosmos::Llm::Failure.classify_error` refines it, so
+`error.failure_category` and the classifier agree. Each error answers
+`status`, `provider`, `code`, `param`, `provider_message`, `retry_after`
+(seconds, from `Retry-After`), `retryable?` and `to_h`. None keeps the
+request or a response object, and credentials the request carried are
+scrubbed from the text. Providers sometimes echo the prompt in error text;
+`config.redact_error_messages = true` keeps only the status, provider and
+code (`"400 Error: openai context_length_exceeded"`).
 
 ## Configuration
 

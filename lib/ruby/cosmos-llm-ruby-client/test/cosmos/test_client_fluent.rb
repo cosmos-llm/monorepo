@@ -107,7 +107,7 @@ class TestClientFluent < Minitest::Test
     client.instance_variable_set(:@provider, @mock_provider)
 
     @mock_provider.expects(:completion)
-      .with(has_entry(:system, 'You are helpful'))
+      .with(has_entry(:messages, [{ role: 'system', content: 'You are helpful' }]))
       .returns(mock('response'))
 
     client.with_system('You are helpful').completion(messages: [])

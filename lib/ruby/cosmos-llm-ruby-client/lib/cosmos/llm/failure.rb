@@ -58,6 +58,9 @@ module Cosmos
         'Cosmos::Llm::RateLimitError' => 'rate_limit',
         'Cosmos::Llm::AuthenticationError' => 'authentication',
         'Cosmos::Llm::InvalidRequestError' => 'invalid_request',
+        'Cosmos::Llm::ContextLengthExceededError' => 'context_length',
+        'Cosmos::Llm::ContentFilterError' => 'content_filtered',
+        'Cosmos::Llm::UnsupportedOperationError' => 'unsupported_operation',
         'Cosmos::Llm::ResourceNotFoundError' => 'resource_not_found',
         'Cosmos::Llm::TimeoutError' => 'timeout',
         'Cosmos::Llm::ServerError' => 'server',
@@ -69,7 +72,10 @@ module Cosmos
         'Cosmos::Llm::NetworkError' => 'network',
         'Cosmos::Llm::StreamingError' => 'streaming',
         'Cosmos::Llm::Egress::DeniedError' => 'egress_denied',
+        'Cosmos::Llm::HistoryError' => 'invalid_request',
         'Cosmos::Llm::Error' => 'api',
+        # Ruby only: another local error (a tool waiting for input, ...).
+        'Cosmos::Llm::LocalError' => 'local',
         'JSON::ParserError' => 'json',
         # Transport errors that escape the client unwrapped, as Rust's `Http`.
         'Timeout::Error' => 'http',
@@ -84,6 +90,7 @@ module Cosmos
       # Variant → category, for the variants whose category is fixed.
       VARIANT_CATEGORIES = {
         'unsupported_provider' => :configuration, 'egress_denied' => :configuration,
+        'unsupported_operation' => :invalid_request, 'local' => :unknown,
         'json' => :invalid_response, 'exception' => :unknown
       }.freeze
 
@@ -241,12 +248,57 @@ module Cosmos
       #
       # @param error [Exception]
       # @return [String]
-      def self.variant_name(error)
-        error.class.ancestors.each do |klass|
-          name = klass.name
+      def self.variant_name(error) = class_variant(error.class)
+
+      # The variant name an error class stands for; see {variant_name}.
+      #
+      # @param klass [Class]
+      # @return [String]
+      def self.class_variant(klass)
+        klass.ancestors.each do |ancestor|
+          name = ancestor.name
           return VARIANTS[name] if name && VARIANTS.key?(name)
         end
         'exception'
+      end
+
+      # The error class raised for each category the pattern table can
+      # refine a generic error to. Names, resolved when first used.
+      CATEGORY_CLASSES = {
+        context_length: 'ContextLengthExceededError', model_not_found: 'ModelNotFoundError',
+        content_filtered: 'ContentFilterError', invalid_request: 'InvalidRequestError',
+        authentication: 'AuthenticationError', insufficient_quota: 'InsufficientQuotaError',
+        rate_limit: 'RateLimitError', server: 'ServerError', timeout: 'TimeoutError', network: 'NetworkError',
+        resource_not_found: 'ResourceNotFoundError', invalid_response: 'InvalidResponseError',
+        streaming: 'StreamingError', api: 'APIError'
+      }.freeze
+
+      # The class to raise for a provider error whose status or code chose
+      # +klass+ and whose text is +text+: +klass+ itself, unless it is a
+      # generic class the pattern table may refine ({REFINABLE}) and the
+      # table finds a more specific category in the text. This is the rule
+      # {classify_error} applies, so an error raised with the class this
+      # returns classifies to that class's own category.
+      #
+      # @param klass [Class<Error>]
+      # @param text [String, nil]
+      # @return [Class<Error>]
+      # @example
+      #   Failure.refined_class(InvalidRequestError, '400 Error: prompt is too long') # => ContextLengthExceededError
+      def self.refined_class(klass, text)
+        allowed = REFINABLE[class_variant(klass)]
+        rule = allowed && classify_text(text)
+        return klass unless rule && (allowed == :all || allowed.include?(rule.category))
+
+        target = category_class(rule.category)
+        target.nil? || klass.ancestors.include?(target) ? klass : target
+      end
+
+      # @param category [Symbol]
+      # @return [Class<Error>, nil] the class {CATEGORY_CLASSES} names
+      def self.category_class(category)
+        name = CATEGORY_CLASSES[category]
+        name && Llm.const_get(name)
       end
 
       # The category +error+'s class stands for, without reading its message.

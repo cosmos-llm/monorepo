@@ -8,7 +8,7 @@ module Cosmos
     # Why a history cannot be sent, or a message cannot be a truncation
     # point. +kind+ is +:dangling_tool_use+, +:orphan_tool_result+ or
     # +:not_user_message+, as in Rust's +HistoryError+ (+thread.rs+).
-    class HistoryError < Error
+    class HistoryError < LocalError
       # @return [Symbol]
       attr_reader :kind
 

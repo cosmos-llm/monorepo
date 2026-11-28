@@ -686,12 +686,13 @@ module Cosmos
         params[:response_format] = @next_schema.to_response_format if @next_schema
         params[:thinking] = @next_thinking if @next_thinking
 
-        # Handle system message. With Message values it becomes a leading
-        # system message, which every provider can lower.
+        # Handle system message: a leading system message, which every
+        # provider can lower (a top-level +system:+ is Anthropic's field
+        # only, and other protocols reject it).
         if @next_system && Cosmos::Llm::Protocol.ir?(params[:messages])
           params[:messages] = [Cosmos::Llm::Message.system(@next_system), *params[:messages]]
         elsif @next_system
-          params[:system] = @next_system
+          params[:messages] = [{ role: 'system', content: @next_system }, *Array(params[:messages])]
         end
 
         # Clear one-time settings after use
