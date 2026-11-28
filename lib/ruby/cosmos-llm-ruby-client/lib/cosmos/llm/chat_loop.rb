@@ -109,16 +109,7 @@ module Cosmos
       #   halted, else the last assistant message (the one whose calls wait,
       #   when the chat waits)
       def complete(&)
-        Instrumentation.chat(self) do
-          requests = 0
-          last = nil
-          while (move = next_move(requests, last))
-            requests += 1 if move == :generate
-            Instrumentation.with_context(turn: requests.positive? ? requests : nil) { make(move, &) }
-            last = move
-          end
-          turn_result
-        end
+        Instrumentation.chat(self) { fallback_run { complete_steps(&) } }
       end
 
       # What the chat would do next, read from the transcript:
@@ -160,6 +151,18 @@ module Cosmos
       def pending_tool_calls = ChatInput::OpenTurn.of(messages)&.calls || []
 
       private
+
+      # The moves of {#complete}, until {#next_move} says to stop.
+      def complete_steps(&)
+        requests = 0
+        last = nil
+        while (move = next_move(requests, last))
+          requests += 1 if move == :generate
+          Instrumentation.with_context(turn: requests.positive? ? requests : nil) { make(move, &) }
+          last = move
+        end
+        turn_result
+      end
 
       # The move {#complete} makes next, or nil to stop. Tools never run
       # twice in a row: a second pass would change nothing, so a call that

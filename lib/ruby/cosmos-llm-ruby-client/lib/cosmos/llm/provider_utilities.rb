@@ -155,6 +155,12 @@ module Cosmos
 
       # Executes a completion with automatic provider fallback
       #
+      # @deprecated Use {Chat#with_fallbacks}, which keeps the history, tools
+      #   and settings, falls back only on failures of the model or provider,
+      #   and does not multiply the transport's retries. This method is kept
+      #   as it was: it tries each provider in turn on any error and returns
+      #   nil when all fail.
+      #
       # @param text [String] The input text
       # @param providers [Array<Symbol>] Ordered providers to try
       # @param model_map [Hash] Map of provider to model

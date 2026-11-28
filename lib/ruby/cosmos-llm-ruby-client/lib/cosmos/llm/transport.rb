@@ -34,6 +34,24 @@ module Cosmos
       # Faraday errors that mean the request failed in transit.
       FARADAY_ERRORS = [Faraday::TimeoutError, Faraday::ConnectionFailed, Faraday::SSLError].freeze
 
+      # The longest wait, in milliseconds, worth spending on retrying the
+      # same model while a fallback model is ready ({.with_fallback_ready}).
+      # Providers often ask for a second or two, which costs less than
+      # moving to another model; a longer wait goes to the fallback.
+      FALLBACK_WAIT_MS = 2_000
+
+      FALLBACK_KEY = :cosmos_llm_fallback_ready
+      private_constant :FALLBACK_KEY
+
+      # What the transport knows while a fallback model is ready: the
+      # failure categories that would move the request to it, and the
+      # longest retry wait to spend on the same model first.
+      FallbackReady = Data.define(:categories, :wait_ms) do
+        # @param category [Symbol]
+        # @return [Boolean] whether a failure of +category+ would fall back
+        def accepts?(category) = categories.include?(category)
+      end
+
       class << self
         attr_writer :sleeper, :clock, :random
 
@@ -46,6 +64,35 @@ module Cosmos
 
         # @return [#call] returns a Float in +[0, 1)+ for jitter
         def random = @random || -> { Kernel.rand }
+
+        # Runs the block knowing a fallback model will take a failure of one
+        # of +categories+ ({Chat#with_fallbacks}). Meanwhile a timeout or a
+        # failed connection in those categories is not retried on the same
+        # model, nor a status whose retry wait (the server's +Retry-After+
+        # or the backoff) is longer than +wait_ms+. The decision stops with
+        # +:fallback_ready+. Fiber-local.
+        #
+        # @param categories [Array<Symbol>] {Failure::CATEGORIES} names
+        # @param wait_ms [Integer]
+        # @return [Object] the block's value
+        def with_fallback_ready(categories, wait_ms: FALLBACK_WAIT_MS)
+          previous = Thread.current[FALLBACK_KEY]
+          Thread.current[FALLBACK_KEY] = FallbackReady.new(categories: categories.map(&:to_sym).freeze,
+                                                           wait_ms: wait_ms)
+          yield
+        ensure
+          Thread.current[FALLBACK_KEY] = previous
+        end
+
+        # @return [FallbackReady, nil] set inside {.with_fallback_ready}
+        def fallback_ready = Thread.current[FALLBACK_KEY]
+
+        # The failure category of a retryable status: +:rate_limit+ for a
+        # 429, +:server+ for the rest of {RETRY_STATUSES}.
+        #
+        # @param status [Integer]
+        # @return [Symbol]
+        def status_category(status) = status == 429 ? :rate_limit : :server
 
         # The delay a response asks for, from +retry-after-ms+,
         # +Retry-After+ (seconds or an HTTP date) or +RateLimit-Reset+
@@ -153,17 +200,28 @@ module Cosmos
         # @param retryable [Boolean] whether this failure is worth repeating
         # @param retry_after_ms [Integer, nil] the delay the server asked for
         # @param random [Float] in +[0, 1)+, for the jitter
+        # @param fallback_wait_ms [Integer, nil] while a fallback model is
+        #   ready, the longest wait worth spending on this one; a longer
+        #   delay stops with +:fallback_ready+
         # @return [Decision]
-        def decide(attempt:, retryable:, retry_after_ms: nil, random: 0.0)
+        def decide(attempt:, retryable:, retry_after_ms: nil, random: 0.0, fallback_wait_ms: nil)
           return Decision.stop(:not_retryable) unless retryable
           return Decision.stop(:attempts_exhausted) if attempt >= max_attempts
           return Decision.stop(:delay_too_long) if retry_after_ms && retry_after_ms > max_retry_after_ms
+
+          decision = wait_after(attempt, retry_after_ms, random)
+          return Decision.stop(:fallback_ready) if fallback_wait_ms && decision.delay_ms > fallback_wait_ms
+
+          decision
+        end
+
+        private
+
+        def wait_after(attempt, retry_after_ms, random)
           return Decision.retry_after(retry_after_ms, honored_retry_after: true) if retry_after_ms
 
           Decision.retry_after(jittered(backoff_ms(attempt), random), honored_retry_after: false)
         end
-
-        private
 
         def jittered(backoff, random)
           r = random.is_a?(Numeric) && random.to_f.finite? ? random.to_f.clamp(0.0, 1.0) : 0.0
@@ -186,9 +244,11 @@ module Cosmos
       # @!attribute [r] stopped_because
       #   @return [Symbol, nil] +:not_retryable+, +:attempts_exhausted+,
       #     +:delay_too_long+, +:stream_started+ (response bytes had
-      #     arrived, so replaying would repeat them), or +:sent_request_timed_out+
+      #     arrived, so replaying would repeat them), +:sent_request_timed_out+
       #     (a non-idempotent request was sent and then timed out, so the
-      #     provider may have run, and billed, it already)
+      #     provider may have run, and billed, it already), or
+      #     +:fallback_ready+ (a fallback model takes the request instead;
+      #     see {Transport.with_fallback_ready})
       Decision = Data.define(:type, :delay_ms, :honored_retry_after, :stopped_because) do
         def self.retry_after(delay_ms, honored_retry_after:)
           new(type: :retry, delay_ms: delay_ms, honored_retry_after: honored_retry_after, stopped_because: nil)
@@ -357,10 +417,24 @@ module Cosmos
           return Decision.stop(:stream_started) unless replayable
           return Decision.stop(:sent_request_timed_out) if !idempotent && Transport.sent_and_timed_out?(error)
 
+          return Decision.stop(:fallback_ready) if error && fallback_takes?(Transport.failure_category(error))
+
+          policy_decision(number, response)
+        end
+
+        def policy_decision(number, response)
           delay = response && @retry_delay.call(response.headers, (@clock || Transport.clock).call)
           @policy.decide(attempt: number, retryable: true, retry_after_ms: delay,
-                         random: (@random || Transport.random).call)
+                         random: (@random || Transport.random).call, fallback_wait_ms: fallback_wait_ms(response))
         end
+
+        # While a fallback would take this status, the longest wait to spend
+        # on the same model.
+        def fallback_wait_ms(response)
+          Transport.fallback_ready.wait_ms if response && fallback_takes?(Transport.status_category(response.status))
+        end
+
+        def fallback_takes?(category) = Transport.fallback_ready&.accepts?(category) || false
 
         def pause(delay_ms) = (@sleeper || Transport.sleeper).call(delay_ms / 1000.0)
 
@@ -401,6 +475,11 @@ module Cosmos
           wrapped = error.respond_to?(:wrapped_exception) ? error.wrapped_exception : nil
           !(defined?(::Net::OpenTimeout) && wrapped.is_a?(::Net::OpenTimeout))
         end
+
+        # @param error [Exception] a Faraday transport failure
+        # @return [Symbol] +:timeout+ or +:network+, the category of the
+        #   client error {.failure} raises for it
+        def failure_category(error) = timeout?(error) ? :timeout : :network
 
         private
 

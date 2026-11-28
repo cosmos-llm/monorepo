@@ -8,6 +8,7 @@ require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
+require 'cosmos/llm/chat_fallbacks'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -38,6 +39,8 @@ module Cosmos
     # responds to +call_outcome+ answers with its own content blocks (images,
     # documents) and error flag. A call can wait for an approval, an answer
     # or a task ({ChatInput}); the waiting state is part of the transcript.
+    # {#with_fallbacks} names models to try when a request fails at the
+    # model or its provider ({ChatFallbacks}).
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -55,6 +58,7 @@ module Cosmos
       include ChatPricing
       include ChatInput
       include ChatLoop
+      include ChatFallbacks
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -191,12 +195,7 @@ module Cosmos
       # (lowered for the current provider's protocol).
       #
       # @return [CompletionRequest]
-      def completion_request
-        fields = settings.request_fields
-        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
-        request = CompletionRequest.from_options(model: model, messages: settings.history_for(messages), **fields)
-        settings.with_cache(request, protocol_class)
-      end
+      def completion_request = build_request(model, @client, settings)
 
       private
 
@@ -206,17 +205,32 @@ module Cosmos
         state.with(provider: @client.provider_slug || state.provider, model: model || state.model || @client.model)
       end
 
-      # Sends one request, records the reply and its usage.
-      def request(&block)
-        params = completion_request.to_params.merge(settings.reply_options)
-        reply = @client.reply(params, before_send: @before_request, &block)
+      # Sends one request, through the fallbacks when there are any.
+      def request(&)
+        @fallbacks ? request_with_fallbacks(&) : request_on(primary_route, settings, &)
+      end
+
+      # Sends one request to +route+ ({ChatFallbacks::Route}) with
+      # +chat_settings+, and records the reply and its usage.
+      def request_on(route, chat_settings, &block)
+        params = build_request(route.model, route.client, chat_settings).to_params.merge(chat_settings.reply_options)
+        reply = route.client.reply(params, before_send: @before_request, &block)
         spent = reply.meta[:usage]
         @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)
         reply
       end
 
-      def protocol_class
-        klass = @client.provider&.class
+      def build_request(model, client, chat_settings)
+        protocol = protocol_class(client)
+        fields = chat_settings.request_fields
+        fields[:tools] = ToolSchema.lower(tools, protocol) unless tools.empty?
+        request = CompletionRequest.from_options(model: model, messages: chat_settings.history_for(messages),
+                                                 **fields)
+        chat_settings.with_cache(request, protocol)
+      end
+
+      def protocol_class(client = @client)
+        klass = client.provider&.class
         klass.respond_to?(:protocol_class) ? klass.protocol_class : nil
       end
     end

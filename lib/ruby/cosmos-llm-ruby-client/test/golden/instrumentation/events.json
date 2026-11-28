@@ -72,6 +72,22 @@
   },
   {
     "v": 1,
+    "name": "fallback",
+    "timestamp_ms": 1764000000006,
+    "context": { "chat_id": "chat-1", "turn": 1 },
+    "payload": {
+      "from_provider": "openai",
+      "from_model": "gpt-4o",
+      "to_provider": "anthropic",
+      "to_model": "claude-haiku-4-5",
+      "attempt": 1,
+      "error": "Cosmos::Llm::RateLimitError",
+      "category": "rate_limit",
+      "health_marked": false
+    }
+  },
+  {
+    "v": 1,
     "name": "prompt_digest",
     "timestamp_ms": 1764000000005,
     "payload": {
