@@ -742,7 +742,7 @@ pub async fn run_resumable(
         t.prompt.clone_from(&resumed.text);
         t.resume_session_id = Some(id);
         let mut inv = plan(spec, detected, &t, &options.plan)?;
-        let acp = spec.stream_format == StreamFormat::AcpJsonRpc;
+        let acp = spec.stream_format.is_protocol();
         if let Some(p) = inv.protocol.as_mut() {
             p.fallback_prompt = Some(fresh.text.clone());
         }
@@ -752,8 +752,9 @@ pub async fn run_resumable(
         let rejection = ResumeFailure::detect(spec, true, &outcome, &tap.seen);
         report.rejection.clone_from(&rejection);
         match rejection {
-            // The ACP client already sent the fallback prompt to a new
-            // session, and said so on the stream.
+            // The protocol driver (ACP, Codex app-server, pi) already sent
+            // the fallback prompt to a new session, and said so on the
+            // stream.
             Some(_) if acp => {
                 report.auto_reseeded = true;
                 set_sent(&mut report, &fresh);
@@ -993,6 +994,7 @@ mod tests {
         let outcome = RunOutcome {
             exit: crate::ExitInfo {
                 code: Some(1),
+                signal: None,
                 stderr_tail: String::new(),
             },
             session_id: None,

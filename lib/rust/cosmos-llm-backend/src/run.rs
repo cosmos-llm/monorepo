@@ -1,12 +1,10 @@
 //! Running a turn on a backend and streaming our events.
 
-use cosmos_llm::CancellationToken;
-#[cfg(feature = "acp")]
 use std::sync::Arc;
 
-use cosmos_llm_tool::AgentEvent;
-#[cfg(feature = "acp")]
-use cosmos_llm_tool::Approver;
+use cosmos_llm::CancellationToken;
+use cosmos_llm_tool::human_input::HumanInputGate;
+use cosmos_llm_tool::{AgentEvent, Approver};
 use tokio::sync::mpsc;
 
 use crate::detect::Detected;
@@ -35,12 +33,19 @@ pub struct RunOptions {
     /// Takes more user messages while the turn runs (`-1131`). The turn
     /// keeps the backend's input channel open, when its spec has one.
     pub steer: Option<SteerHandle>,
-    /// Answers an ACP agent's permission requests. Without one,
-    /// `Posture::Unattended` allows (see
-    /// [`UnattendedApprover`](crate::acp::UnattendedApprover)) and
+    /// Answers a protocol backend's approval requests (ACP's
+    /// `session/request_permission`, the Codex app-server's
+    /// `requestApproval`s). Without one, `Posture::Unattended` allows and
     /// `Posture::Supervised` denies.
-    #[cfg(feature = "acp")]
     pub approver: Option<Arc<dyn Approver>>,
+    /// Answers a protocol backend's questions for a person (pi's
+    /// `extension_ui_request` dialogs). Without one, each question gets
+    /// its default (confirm: yes, select: the first option) or is
+    /// cancelled.
+    pub input: Option<Arc<HumanInputGate>>,
+    /// Watchdog, timeouts and process lifetime for the Codex app-server and
+    /// pi drivers.
+    pub driver: crate::driver::DriverSettings,
     /// Watchdog and timeouts for ACP runs.
     #[cfg(feature = "acp")]
     pub acp: crate::acp::AcpSettings,
@@ -53,10 +58,12 @@ impl std::fmt::Debug for RunOptions {
             .field("tool_names", &self.tool_names)
             .field("emit_raw", &self.emit_raw)
             .field("cancel", &self.cancel)
-            .field("steer", &self.steer.as_ref().map(SteerHandle::check));
+            .field("steer", &self.steer.as_ref().map(SteerHandle::check))
+            .field("approver", &self.approver.as_ref().map(|_| "<approver>"))
+            .field("input", &self.input)
+            .field("driver", &self.driver);
         #[cfg(feature = "acp")]
-        d.field("approver", &self.approver.as_ref().map(|_| "<approver>"))
-            .field("acp", &self.acp);
+        d.field("acp", &self.acp);
         d.finish()
     }
 }
@@ -90,11 +97,24 @@ impl RunOptions {
         self
     }
 
-    /// Sets the approver for an ACP agent's permission requests.
-    #[cfg(feature = "acp")]
+    /// Sets the approver for a protocol backend's approval requests.
     #[must_use]
     pub fn approver(mut self, approver: Arc<dyn Approver>) -> Self {
         self.approver = Some(approver);
+        self
+    }
+
+    /// Sets the gate a protocol backend's questions go through.
+    #[must_use]
+    pub fn input(mut self, gate: Arc<HumanInputGate>) -> Self {
+        self.input = Some(gate);
+        self
+    }
+
+    /// Sets the protocol drivers' limits.
+    #[must_use]
+    pub fn driver(mut self, settings: crate::driver::DriverSettings) -> Self {
+        self.driver = settings;
         self
     }
 
@@ -226,6 +246,12 @@ pub async fn run_invocation(
     #[cfg(feature = "acp")]
     if format == StreamFormat::AcpJsonRpc {
         return crate::acp::run(inv, options, events).await;
+    }
+    if format == StreamFormat::CodexAppServer {
+        return crate::codex_app::run(inv, options, events).await;
+    }
+    if format == StreamFormat::PiRpc {
+        return crate::pi_rpc::run(inv, options, events).await;
     }
     let norm_opts = NormalizeOptions::new(inv.backend.clone())
         .tool_names(options.tool_names.unwrap_or_default())

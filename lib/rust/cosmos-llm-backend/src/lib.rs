@@ -20,6 +20,10 @@
 //!   [`ToolNameMap`].
 //! - With the `acp` feature, `acp` is a client for any Agent Client
 //!   Protocol agent, whose permission requests go to our approver.
+//! - [`codex_app`] drives `codex app-server` (JSON-RPC threads and turns,
+//!   approvals routed to our approver) and [`pi_rpc`] drives `pi --mode rpc`
+//!   (its dialogs answered through a `HumanInputGate`), each with explicit
+//!   process-lifetime rules ([`driver`]).
 //! - [`run_resumable`] continues a stored session only while
 //!   [`ResumeGuard`] says it matches the conversation, and reseeds a new
 //!   one with the transcript when it does not or the backend rejects it
@@ -56,12 +60,16 @@
 
 #[cfg(feature = "acp")]
 pub mod acp;
+pub mod codex_app;
 pub mod detect;
+pub mod driver;
 mod exec;
 pub mod framer;
+pub mod jsonrpc;
 pub mod launch;
 pub mod mcp;
 pub mod normalize;
+pub mod pi_rpc;
 pub mod process;
 pub mod registry;
 pub mod resume;
@@ -75,6 +83,7 @@ pub mod trongo;
 pub use detect::{
     AuthStatus, DetectOptions, Detected, Detector, Diagnostic, DiagnosticCode, ModelsSource,
 };
+pub use driver::DriverSettings;
 pub use launch::{
     check_posture, plan, Invocation, LaunchError, PlanOptions, Posture, PromptFile, ProtocolTurn,
     Turn,

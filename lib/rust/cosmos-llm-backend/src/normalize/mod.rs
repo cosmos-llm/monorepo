@@ -22,8 +22,10 @@
 pub(crate) mod acp;
 mod claude;
 mod codex;
+pub(crate) mod codex_app;
 mod gemini;
 mod opencode;
+pub(crate) mod pi;
 mod plain;
 
 use std::collections::{HashMap, HashSet};
@@ -139,6 +141,8 @@ pub fn for_format(
         StreamFormat::OpencodeJson => Box::new(Driver::new(opencode::OpenCode, out)),
         StreamFormat::GeminiStreamJson => Box::new(Driver::new(gemini::Gemini, out)),
         StreamFormat::Plain => Box::new(Driver::new(plain::Plain, out)),
+        StreamFormat::CodexAppServer => Box::new(codex_app::CodexAppStream::from_emitter(out)),
+        StreamFormat::PiRpc => Box::new(pi::PiStream::from_emitter(out)),
         #[cfg(feature = "acp")]
         StreamFormat::AcpJsonRpc => Box::new(acp::AcpStream::from_emitter(out)),
         #[allow(unreachable_patterns)]
@@ -220,7 +224,7 @@ pub(crate) struct Emitter {
 }
 
 impl Emitter {
-    fn new(options: NormalizeOptions) -> Self {
+    pub(crate) fn new(options: NormalizeOptions) -> Self {
         Self {
             options,
             events: Vec::new(),
@@ -236,11 +240,11 @@ impl Emitter {
         }
     }
 
-    fn take(&mut self) -> Vec<AgentEvent> {
+    pub(crate) fn take(&mut self) -> Vec<AgentEvent> {
         std::mem::take(&mut self.events)
     }
 
-    fn push(&mut self, e: AgentEvent) {
+    pub(crate) fn push(&mut self, e: AgentEvent) {
         self.events.push(e);
     }
 
@@ -301,7 +305,7 @@ impl Emitter {
         }
     }
 
-    fn interrupt(&mut self) {
+    pub(crate) fn interrupt(&mut self) {
         if self.open || self.pending_end.is_some() {
             self.open = false;
             self.pending_end = None;
@@ -333,11 +337,11 @@ impl Emitter {
         self.push(AgentEvent::ThinkingTokens { tokens });
     }
 
-    fn origin(&self, raw: &str) -> ToolOrigin {
+    pub(crate) fn origin(&self, raw: &str) -> ToolOrigin {
         ToolOrigin::backend(self.options.backend.clone(), raw)
     }
 
-    fn name(&self, raw: &str) -> String {
+    pub(crate) fn name(&self, raw: &str) -> String {
         self.options.tool_names.canonical(raw).to_owned()
     }
 
@@ -419,7 +423,6 @@ impl Emitter {
 
     /// The call's arguments are known, but it waits (for approval) before
     /// the backend runs it: no `ToolStarted` yet.
-    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
     pub(crate) fn tool_ready_waiting(&mut self, id: &str, raw: &str, input: Value) {
         self.tool_started(id, raw);
         let call = self.calls.entry(id.to_owned()).or_default();
@@ -438,7 +441,6 @@ impl Emitter {
 
     /// The backend began running a call: `ToolStarted` once its arguments
     /// are known, `ToolInFlight` before.
-    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
     pub(crate) fn tool_running(&mut self, id: &str, raw: &str) {
         let ready = self.calls.get(id).is_some_and(|c| c.ready);
         if !ready {
@@ -454,12 +456,27 @@ impl Emitter {
     }
 
     /// `(ready, finished)` for a call that was started, or `None`.
-    #[cfg_attr(not(feature = "acp"), allow(dead_code))]
     pub(crate) fn call_state(&self, id: &str) -> Option<(bool, bool)> {
         self.calls
             .get(id)
             .filter(|c| c.started)
             .map(|c| (c.ready, c.finished))
+    }
+
+    /// Output a running call printed.
+    pub(crate) fn tool_output(&mut self, id: &str, chunk: &str) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.push(AgentEvent::ToolOutputDelta {
+            call_id: id.into(),
+            chunk: chunk.into(),
+        });
+    }
+
+    /// The backend's own name for this format, for messages.
+    pub(crate) fn backend(&self) -> &str {
+        &self.options.backend
     }
 
     pub(crate) fn tool_finished(&mut self, id: &str, result: ToolOutcome) {

@@ -1,7 +1,7 @@
 # cosmos-llm-backend
 
 Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
-Gemini CLI) instead of running our own loop.
+Gemini CLI, pi) instead of running our own loop.
 
 Each CLI is a `BackendSpec`: plain data, with no `run()` method. One engine
 reads every spec the same way, so supporting another CLI means adding data,
@@ -92,9 +92,9 @@ each CLI's "don't ask" flags with the `unattended` condition, and they are
 
 | `approvals` | Supervised, tools | Supervised, no tools | Unattended |
 |---|---|---|---|
-| `routed` (ACP) | allowed | allowed | allowed |
+| `routed` (ACP, Codex app-server) | allowed | allowed | allowed |
 | `denies` (Claude Code, Codex, Gemini CLI) | refused | allowed | allowed |
-| `none` (OpenCode) | refused | refused | allowed |
+| `none` (OpenCode, pi) | refused | refused | allowed |
 
 `denies` means the CLI's non-interactive mode refuses calls that need
 approval on its own; `none` means it may act without asking, or wait on a
@@ -267,6 +267,43 @@ system or terminal methods; MCP servers from the turn's bundle go on
 `tests/acp_fake.rs` runs the client against a scripted fake agent: the test
 binary itself, started with `FAKE_ACP_SCENARIO` set.
 
+## Codex app-server and pi RPC
+
+Two backends have richer protocols than their plain `exec` modes, and get
+drivers of their own (no feature needed). Both are built-in specs,
+`codex-app-server` and `pi`, with `prompt_delivery: [protocol]`.
+
+**`codex app-server`** (`stream_format: codex_app_server`, `codex_app`):
+`initialize`/`initialized`, `thread/start` or `thread/resume`, then
+`turn/start` with the text and a `localImage` per image; the run ends at
+`turn/completed`. A supervised thread runs with `approvalPolicy: untrusted`
+and `workspace-write`, and its `item/commandExecution/requestApproval` and
+`item/fileChange/requestApproval` requests go to `RunOptions::approver`
+(`Allow` → `accept`, `AllowAlways` → `acceptForSession`, `Deny` →
+`decline`, `Abort` → `cancel`); unattended threads run with `never` and
+`danger-full-access`. Any other server request gets `-32601`. A thread the
+server calls archived is unarchived once (within
+`DriverSettings::unarchive_timeout_ms`, 1.5 s) and resumed again; if that
+fails, a new thread is started and reseeded like a refused ACP session.
+Servers from 0.123.0 on (read from `userAgent`) stream patch previews,
+which announce file-change rows before they run. Cancelling sends
+`turn/interrupt` with the thread and turn ids.
+
+**`pi --mode rpc`** (`stream_format: pi_rpc`, `pi_rpc`): `switch_session`
+to resume, `prompt` (images inline as base64), then `get_state` for the
+session file. `success: true` only means the prompt was accepted: the run
+ends at `agent_end` (unless `willRetry`) or `agent_settled`. Extension
+dialogs (`extension_ui_request` `confirm`, `select`, `input`, `editor`)
+become `HumanInputRequest`s through `RunOptions::input`; without a gate
+each gets its default (yes, the first option) or `cancelled`. Steering
+sends `steer` commands. Cancelling sends `clear_queue` and `abort`.
+
+Both servers outlive their turn, so the drivers always end them the same
+way: close stdin, wait `DriverSettings::exit_grace_ms`, `SIGTERM`, wait
+`term_grace_ms`, kill. `ExitInfo::signal` says which step it took.
+`tests/codex_app_fake.rs` and `tests/pi_rpc_fake.rs` run the drivers against
+scripted fakes (the test binaries themselves).
+
 ## Giving the agent tools over MCP
 
 `Turn::tools` takes a `mcp::ToolBundle`. `plan` lowers it with
@@ -304,7 +341,7 @@ config, so register it with the redactor before exporting anything.
 | Feature | Default | Adds |
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo`, `Registry::load_trongo` |
-| `acp` | no | the ACP client (`acp` module), `RunOptions::approver` and `RunOptions::acp`, `RunOutcome::approvals` |
+| `acp` | no | the ACP client (`acp` module), `RunOptions::acp`, `RunOutcome::approvals` |
 | `mcp` | no | `mcp::ToolServer`, the relay (`mcp::relay_stdio`, `relay_from_env`) and the `cosmos-llm-mcp-relay` binary |
 
 ## License

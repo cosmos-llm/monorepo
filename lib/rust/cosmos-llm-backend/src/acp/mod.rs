@@ -74,7 +74,6 @@
 
 mod client;
 mod permission;
-mod rpc;
 
 use std::time::Duration;
 
