@@ -100,7 +100,11 @@ module Cosmos
             return [] if calls.empty?
 
             @log.calls_ready(calls)
-            outcomes, aborted = Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
+            # The client's context is current while the tools run, so a
+            # subagent or client a tool builds is made for the same tenant.
+            outcomes, aborted = @chat.context.use do
+              Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
+            end
             @log.tool_results(calls, outcomes)
             add_results(calls, outcomes, aborted)
             ran = calls.size - capped_count(calls)
