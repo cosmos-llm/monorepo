@@ -33,8 +33,9 @@ module Cosmos
         # @return [Integer]
         attr_reader :max_bytes
 
-        # @param policy [Egress::Policy, #call, nil] the egress policy, or a
-        #   callable returning it (so a client's later
+        # @param policy [Egress::Policy, Array<Egress::Policy>, #call, nil]
+        #   the egress policy (or several, all of which must allow a URL),
+        #   or a callable returning them (so a client's later
         #   +with_egress_policy+ applies); nil allows everything
         # @param timeout [Numeric, #call, nil] seconds, or a callable
         #   returning them; defaults to the configured transport timeout
@@ -73,7 +74,7 @@ module Cosmos
           uri = URI.parse(url)
           raise AttachmentError, "only http and https attachments are fetched, not #{url}" unless uri.is_a?(URI::HTTP)
 
-          Egress.check_fetch!(policy, url) if policy
+          Array(policy).each { |p| Egress.check_fetch!(p, url) }
           response = connection(url).get(url)
           check_size!(url, response.headers['content-length'].to_i)
           response
@@ -107,7 +108,7 @@ module Cosmos
           return @connection.call(url) if @connection
 
           timeout = (@timeout.respond_to?(:call) ? @timeout.call : @timeout) ||
-                    Cosmos::Llm.configuration.transport.timeout
+                    Cosmos::Llm.current_configuration.transport.timeout
           Faraday.new(request: { timeout: timeout }.compact) { |f| f.adapter Faraday.default_adapter }
         end
       end

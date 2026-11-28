@@ -10,6 +10,39 @@
   result; usage keeps what was spent. `Tool::Loop`'s run-level retry uses it to undo a failed
   attempt (1117).
 
+- Added configuration contexts and typed provider options (1055).
+  `Cosmos::Llm.context(name:, **overrides) { |config| }` returns a `ConfigContext`: a copy of
+  the default configuration with its own keys, base URLs, default models, transport, egress
+  policy, logger and log settings, `redact_error_messages`, attachment limits and converters,
+  `assume_model_exists` and model registry (`model_registry` or `models_file`). It offers
+  `client`, `chat`, `complete`, `embed`, `models`, `model_info` and `context` (a child), and
+  `use { }` makes it current. Clients and chats keep the context they were built in
+  (`Client#context`, `Chat#context`, `#with_context`); clients built without one take
+  `Cosmos::Llm.current_context`. A client's requests, and a chat's verbs with their tools, run
+  with that context current, in fiber storage that threads and fibers started inside inherit,
+  so subagents, fallback clients, clients built by tools and `ToolPool` worker threads (which
+  also carry it explicitly) all stay on the same tenant. `Tool::Loop` runs its tools in the
+  client's context. `Cosmos::Llm.configuration` stays the default context.
+- Provider sections are now `ProviderSettings`: only the options the provider class declares
+  (`api_key`, `base_url`, `model`/`default_model`, `embedding_model`/`default_embedding_model`,
+  plus `config_option` declarations such as OpenAI's `organization` and Azure's `resource_name`
+  and `api_version`). An unknown provider (`config.opneai`) or option raises
+  `ConfigurationError`; `inspect` masks keys. An env variable naming an unknown option is
+  skipped with a warning. The configured `model` is used when a client names none, and
+  `embedding_model` for embeddings when no model is given.
+- Added the `Cosmos::Llm::Config` IR and config files: `CLLM_CONFIG_FILE`, else
+  `~/.config/cosmos-llm/config.{json,yml,yaml}`, read in the order defaults, file, env, code.
+  `Configuration#update`, `#load_file`, `#to_config` and `#provider` are new.
+- `Configuration#egress_policy` (the Rust `Config`'s global policy) is checked before a
+  client's own; both must allow a request.
+- Changed: `Cosmos::Llm.chat`, `.complete`, `.embed` and `.models` default the provider to the
+  configured `default_provider` rather than always `:openai`, and `.complete` / `.chat` with
+  messages accept a configured default model. `Cosmos::Llm.model_registry` is now the current
+  context's registry; the shared one is `Cosmos::Llm.shared_model_registry` (the writer is
+  unchanged). `Cosmos::Llm.configuration` is built lazily. Provider sections are no longer
+  OpenStructs: setting an undeclared option raises, and `respond_to?` on a configuration is
+  true only for provider keys.
+
 - With fallbacks, cancellation, toolsets and subagents (1062, 1063, 1074, 1076): every
   request a chat sends, a fallback's included, is built in one place (`ChatRequest`), so it
   gets the context budget (fitted to that route's model window), the relaxed forced tool

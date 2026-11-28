@@ -59,7 +59,7 @@ module Cosmos
       end
 
       def window_of(model, client)
-        model && Cosmos::Llm.model_registry.find_any(model, provider: client.provider_slug)&.context_window
+        model && ConfigContext.of(client).model_registry.find_any(model, provider: client.provider_slug)&.context_window
       end
 
       def report_fit(fit)

@@ -120,9 +120,8 @@ class TestConfiguration < Minitest::Test
 
     config = Cosmos::Llm::Configuration.new
 
-    # Should not crash and should ignore malformed variables (missing setting part)
-    # method_missing creates OpenStruct for any provider name
-    assert_instance_of OpenStruct, config.malformed
+    # Ignored: it has no setting part, and names no provider
+    assert_raises(Cosmos::Llm::ConfigurationError) { config.malformed }
 
     ENV['CLLM__MALFORMED'] = old_env
   end
@@ -188,12 +187,12 @@ class TestConfiguration < Minitest::Test
   def test_method_missing_getter_creates_provider_config
     config = @config.openai
 
-    assert_instance_of OpenStruct, config
+    assert_instance_of Cosmos::Llm::ProviderSettings, config
     assert_equal config, @config.providers[:openai]
   end
 
   def test_method_missing_getter_returns_existing_config
-    @config.providers[:openai] = OpenStruct.new(api_key: 'existing')
+    @config.openai.api_key = 'existing'
 
     config = @config.openai
 
@@ -215,13 +214,15 @@ class TestConfiguration < Minitest::Test
     assert_equal 'gpt-4', @config.openai.model
   end
 
-  def test_method_missing_setter_with_object_replaces_config
-    custom_struct = OpenStruct.new(api_key: 'custom_key', custom_field: 'value')
-    @config.openai = custom_struct
+  def test_method_missing_setter_with_object_merges_its_hash
+    @config.openai = OpenStruct.new(api_key: 'custom_key', organization: 'org-1')
 
-    assert_equal custom_struct, @config.openai
     assert_equal 'custom_key', @config.openai.api_key
-    assert_equal 'value', @config.openai.custom_field
+    assert_equal 'org-1', @config.openai.organization
+  end
+
+  def test_setter_with_an_unknown_option_raises
+    assert_raises(Cosmos::Llm::ConfigurationError) { @config.openai = OpenStruct.new(custom_field: 'value') }
   end
 
   def test_method_missing_setter_creates_provider_if_not_exists
@@ -231,11 +232,11 @@ class TestConfiguration < Minitest::Test
     assert_equal 'test', @config.openai.api_key
   end
 
-  def test_respond_to_missing_always_returns_true
+  def test_respond_to_missing_knows_provider_keys_only
     assert @config.respond_to?(:openai)
     assert @config.respond_to?(:openai=)
-    assert @config.respond_to?(:nonexistent_method)
-    assert @config.respond_to?(:another=)
+    refute @config.respond_to?(:nonexistent_method)
+    refute @config.respond_to?(:another=)
   end
 
   def test_default_provider_accessor
@@ -261,13 +262,17 @@ class TestConfiguration < Minitest::Test
     assert_equal 'key2', config2.openai.api_key
   end
 
-  def test_dynamic_provider_names
-    # Test with various provider names
-    @config.test_provider = { api_key: 'test' }
-    @config.anotherprovider.api_key = 'another'
+  def test_unknown_provider_names_raise
+    error = assert_raises(Cosmos::Llm::ConfigurationError) { @config.opneai.api_key = 'x' }
+    assert_match(/unknown provider "opneai"/, error.message)
+    assert_match(/openai/, error.message)
+    assert_raises(Cosmos::Llm::ConfigurationError) { @config.test_provider = { api_key: 'test' } }
+  end
 
-    assert_equal 'test', @config.test_provider.api_key
-    assert_equal 'another', @config.anotherprovider.api_key
+  def test_unknown_provider_option_raises
+    error = assert_raises(Cosmos::Llm::ConfigurationError) { @config.openai.api_kye = 'x' }
+    assert_match(/unknown openai option "api_kye"/, error.message)
+    assert_raises(Cosmos::Llm::ConfigurationError) { @config.openai = { modle: 'gpt-4o' } }
   end
 
   def test_provider_config_persistence

@@ -22,6 +22,8 @@ module Cosmos
 
         api_key_env 'AZURE_OPENAI_API_KEY'
         config_key :azure_openai
+        config_option :resource_name
+        config_option :api_version
         protocol :chat_completions, Protocols::ChatCompletions
         legacy_constants 'AzureOpenai'
 
@@ -30,17 +32,19 @@ module Cosmos
         attr_accessor :resource_name, :api_version
 
         # @param api_key [String, nil]
-        # @param resource_name [String, nil] defaults to +ENV['AZURE_OPENAI_RESOURCE_NAME']+
-        # @param api_version [String]
+        # @param resource_name [String, nil] defaults to the configured
+        #   +resource_name+, else +ENV['AZURE_OPENAI_RESOURCE_NAME']+
+        # @param api_version [String, nil] defaults to the configured
+        #   +api_version+, else +2024-02-01+
         # @param base_url [String, nil] the deployments root, for a gateway
         #   in front of Azure (+https://gw.example/openai/deployments+); the
         #   deployment (the model) is appended. Defaults to the
         #   +azure_openai+ configuration entry's +base_url+
         #   (+CLLM__AZURE_OPENAI__BASE_URL+), else the resource's own URL.
-        def initialize(api_key: nil, resource_name: nil, api_version: '2024-02-01', base_url: nil)
+        def initialize(api_key: nil, resource_name: nil, api_version: nil, base_url: nil)
           super(api_key: api_key, base_url: base_url)
-          @resource_name = resource_name || ENV.fetch('AZURE_OPENAI_RESOURCE_NAME', nil)
-          @api_version = api_version
+          @resource_name = resource_name || configured(:resource_name) || ENV.fetch('AZURE_OPENAI_RESOURCE_NAME', nil)
+          @api_version = api_version || configured(:api_version) || '2024-02-01'
         end
 
         # @return [Array<String>] the models Azure OpenAI offers

@@ -34,6 +34,7 @@ module Cosmos
         BASE_URL = 'https://api.openai.com/v1'
 
         api_key_env 'OPENAI_API_KEY'
+        config_option :organization
         protocol :chat_completions, Protocols::ChatCompletions
         legacy_constants 'OpenAI'
 
@@ -42,11 +43,12 @@ module Cosmos
         attr_accessor :organization
 
         # @param api_key [String, nil] defaults to the configured key or +OPENAI_API_KEY+
-        # @param organization [String, nil] defaults to +ENV['OPENAI_ORGANIZATION']+
+        # @param organization [String, nil] defaults to the configured
+        #   +organization+, else +ENV['OPENAI_ORGANIZATION']+
         # @param base_url [String, nil] defaults to {BASE_URL}
         def initialize(api_key: nil, organization: nil, base_url: nil)
           super(api_key: api_key, base_url: base_url)
-          @organization = organization || ENV.fetch('OPENAI_ORGANIZATION', nil)
+          @organization = organization || configured(:organization) || ENV.fetch('OPENAI_ORGANIZATION', nil)
         end
 
         private
