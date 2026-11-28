@@ -9,6 +9,17 @@ Rake::TestTask.new(:test) do |t|
   t.test_files = FileList['test/**/test_*.rb']
 end
 
+namespace :data do
+  desc "Copy the Rust crate's shared data files into data/ for packaging"
+  task :sync do
+    require_relative 'lib/cosmos/llm/memory/data_files'
+    Cosmos::Llm::Memory::DataFiles.sync!.each { |path| puts "copied #{path}" }
+  end
+end
+
+# A packaged gem reads its own copies of the data files.
+task build: 'data:sync'
+
 require 'rubocop/rake_task'
 
 RuboCop::RakeTask.new

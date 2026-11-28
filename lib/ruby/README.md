@@ -81,6 +81,7 @@ and files match the Rust crate.
 - The `MEMORY.md` index is the on/off switch. Delete a line to turn a fact off and keep its file
 - Active memory renders as a `memory` section of a `PromptPlan`
 - Reading is on and writing is off by default (`.config.json`)
+- An extractor proposes facts from chat turns through a predict signature, applying caps and dedupe in code, and records a turn only after it succeeds
 
 ```ruby
 require 'cosmos/llm/memory'
@@ -108,7 +109,7 @@ cosmos-llm-mcp (also needs the client)
 
 cosmos-llm-observe (standalone)
 
-cosmos-llm-memory (needs context and the virtual filesystem)
+cosmos-llm-memory (needs context, the virtual filesystem, predict and tool)
 ```
 
 ## Installing from GitHub

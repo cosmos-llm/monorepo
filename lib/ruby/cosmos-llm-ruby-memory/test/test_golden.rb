@@ -48,4 +48,46 @@ class TestGolden < Minitest::Test
                                       warnings: ["weird.md: skipped, unknown type 'mood'"])
     check('memory_snapshot', Memory::MemorySnapshot, snap)
   end
+
+  Extract = Memory::Extract
+
+  def drafts
+    [Extract::MemoryEntryDraft.new(kind: :feedback, name: 'Short replies', description: 'Keep replies brief',
+                                   body: 'The user wants short replies.'),
+     Extract::MemoryEntryDraft.new(kind: :reference, name: 'PAY board',
+                                   body: 'Bugs are tracked on the Linear board PAY.')]
+  end
+
+  def test_memory_entry_draft
+    check('memory_entry_draft', Extract::MemoryEntryDraft, drafts)
+  end
+
+  def test_extraction_input
+    input = Extract::ExtractionInput.new(user_message: 'I lead the payments team.').in_conversation('conv-1')
+                                    .with_reply('Noted.')
+    check('extraction_input', Extract::ExtractionInput, input)
+    assert_equal 64, input.key.length
+    refute_equal input.key, input.in_conversation('conv-2').key
+  end
+
+  def test_extraction_attempt
+    attempts = [
+      Extract::ExtractionAttempt.new(key: 'ab12', conversation_id: 'conv-1', user_preview: 'thanks!',
+                                     outcome: Extract::Skipped.new(reason: :already_extracted)),
+      Extract::ExtractionAttempt.new(
+        key: 'cd34', conversation_id: 'conv-1', mode: :write, user_preview: 'Please keep replies short.',
+        usage: Cosmos::Llm::Usage.new(prompt_tokens: 420, completion_tokens: 38),
+        outcome: Extract::Succeeded.new(proposed: drafts, written: %w[feedback_short_replies reference_pay_board],
+                                        dropped: Extract::DropCounts.new(invalid: 1, known: 2))
+      ),
+      Extract::ExtractionAttempt.new(
+        user_preview: 'Why does this fail?',
+        outcome: Extract::Failed.new(failure: :truncated,
+                                     message: Cosmos::Llm::Predict::TruncatedError.new(max_tokens: 256).message)
+      )
+    ]
+    check('extraction_attempt', Extract::ExtractionAttempt, attempts)
+    assert_equal %i[skipped succeeded failed], attempts.map(&:status)
+    assert_raises(ArgumentError) { Extract::ExtractionAttempt.from_h('v' => 1, 'mode' => 'propose', 'status' => 'odd') }
+  end
 end

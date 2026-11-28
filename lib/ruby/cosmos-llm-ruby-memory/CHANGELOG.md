@@ -4,6 +4,21 @@
 
 ### Added
 
+- `Extract::Extractor`: proposes memory entries from a chat turn through the
+  `MemoryExtraction` predict signature, with the admission test as its
+  instructions. Plain code after the call applies the type filter, an
+  optional candidate filter, repeat removal, a cap of 6, and
+  de-duplication against the store. `mode: :write` writes active entries
+  only when the store's config allows it.
+- The turn key (SHA-256 of `[conversation_id, user_message, reply]`, the
+  same recipe as Rust) is recorded only after a successful attempt. Truncated
+  and refused replies, provider errors, replies that do not parse and store
+  failures stay retryable. A success never runs twice.
+- `ExtractionAttempt`, `ExtractionInput` and `MemoryEntryDraft` IRs. Every
+  attempt is passed to `on_attempt:`.
+- `Extract.devset` (the Rust crate's `data/extraction_devset.jsonl`, shipped
+  in the gem through `DataFiles` and `rake data:sync`) and
+  `Extract.admission_score`.
 - `MemoryEntry`: one fact, stored as `<id>.md` with front matter (`name`,
   `description`, `type`, `source`, `updated_at`). Unknown keys are kept in
   `extra`, and a Claude Code `metadata:` block is read and written back in

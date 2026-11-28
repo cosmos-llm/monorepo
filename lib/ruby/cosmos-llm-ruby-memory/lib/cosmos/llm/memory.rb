@@ -3,6 +3,7 @@
 require 'json'
 
 require_relative 'memory/version'
+require_relative 'memory/data_files'
 require_relative 'memory/errors'
 require_relative 'memory/text'
 require_relative 'memory/front_matter'
@@ -13,6 +14,7 @@ require_relative 'memory/render'
 require_relative 'memory/store'
 require_relative 'memory/files'
 require_relative 'memory/markdown_store'
+require_relative 'memory/extract'
 
 module Cosmos
   module Llm
@@ -36,6 +38,9 @@ module Cosmos
     #   +conversation+, ready for a +PromptPlan+.
     # - {MemoryConfig} reads memory by default and does not let extractors
     #   write it unless +write+ is turned on.
+    # - {Extract::Extractor} proposes (or writes) entries from a chat turn
+    #   through a +cosmos-llm-predict+ signature, with a cap,
+    #   de-duplication, and a turn key recorded only after success.
     #
     # @example
     #   store = Cosmos::Llm::Memory::MarkdownStore.in_memory('memory')
@@ -51,8 +56,9 @@ module Cosmos
     #   # - **No lorem ipsum** — (no description)
     #   #   Check: no placeholder text.
     module Memory
-      # The Rust crate that owns the canonical IRs, golden files and fixtures.
-      RUST_CRATE_DIR = File.expand_path('../../../../../rust/cosmos-llm-memory', __dir__)
+      # The Rust crate that owns the canonical IRs, golden files, fixtures and
+      # the extraction devset ({DataFiles}).
+      RUST_CRATE_DIR = DataFiles::RUST_CRATE_DIR
     end
   end
 end

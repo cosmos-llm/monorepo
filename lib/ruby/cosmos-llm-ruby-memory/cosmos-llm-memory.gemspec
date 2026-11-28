@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'lib/cosmos/llm/memory/version'
+require_relative 'lib/cosmos/llm/memory/data_files'
 
 Gem::Specification.new do |spec|
   spec.name = 'cosmos-llm-memory'
@@ -12,6 +13,7 @@ Gem::Specification.new do |spec|
   spec.description = 'Cosmos-LLM-Memory keeps facts that persist across conversations as markdown files with ' \
                      'front matter, in the layout Claude Code memory folders use. A MEMORY.md index decides ' \
                      'which facts are active; active memory renders as a memory section of a PromptPlan. ' \
+                     'An extractor proposes new facts from chat turns through a predict signature. ' \
                      'The IRs and file format match the Rust crate byte for byte.'
   spec.homepage = 'https://github.com/cosmos-llm/cosmos-llm-memory'
   spec.license = 'MIT'
@@ -36,11 +38,19 @@ Gem::Specification.new do |spec|
       end
     end
   end
+  # Copies of the Rust crate's data files, written by `rake data:sync` and
+  # git-ignored, so they are listed here explicitly. `gem build` fails when
+  # one is missing.
+  spec.files |= Cosmos::Llm::Memory::DataFiles.gem_files
   spec.bindir = 'exe'
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ['lib']
 
+  spec.add_dependency 'cosmos-llm', '~> 0.1'
   spec.add_dependency 'cosmos-llm-context', '~> 0.1'
+  spec.add_dependency 'cosmos-llm-predict', '~> 0.1'
+  spec.add_dependency 'cosmos-llm-signature', '~> 0.1'
+  spec.add_dependency 'cosmos-llm-tool', '~> 0.1'
   spec.add_dependency 'cosmos-llm-virtual-filesystem', '~> 0.1'
 
   spec.add_development_dependency 'minitest', '~> 5.0'

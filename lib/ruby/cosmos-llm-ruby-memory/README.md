@@ -98,6 +98,58 @@ something the user opts into.
 never links a file that does not exist. On disk, each write goes to a
 temporary file that is then renamed into place.
 
+## Extracting memory from chat
+
+`Extract::Extractor` runs the `MemoryExtraction` signature
+(`existing_memory, user_message, assistant_reply -> entries`) through
+`cosmos-llm-predict` with the JSON adapter. The signature's instructions
+hold the admission test, so an optimizer can tune it later. A fact is kept
+only if it is about the user, will still be true in a week, and would change
+a later conversation on a different topic.
+
+```ruby
+extractor = M::Extract::Extractor.new(client: Cosmos::Llm.new(:anthropic), mode: :propose)
+turn = M::Extract::ExtractionInput.new(user_message: 'Always indent with tabs.', conversation_id: 'c1')
+                                  .with_reply('Will do.')
+attempt = extractor.extract(store, turn)
+attempt.status    # => :succeeded
+attempt.proposed  # => [#<data MemoryEntryDraft kind=:feedback, name="Tabs", ...>]
+```
+
+The model only proposes. Plain code after the call decides what is kept:
+
+- Drafts with an unknown or disallowed type (`user`, `feedback`, `project`
+  and `reference` by default) are dropped, and so are drafts with an empty
+  name or body. Names are cut to 80 characters and descriptions to 200.
+- An optional `filter:` drops drafts it rejects.
+- Repeats within the reply are dropped. A repeat has the same type and the
+  same lowercased name.
+- At most `cap:` drafts are kept (6 by default).
+- Drafts already in the store are dropped, whether or not they are active.
+
+`mode: :write` writes active entries with source `llm`. It does so only
+when the store's `.config.json` has `write` on; otherwise it proposes.
+
+**Each turn runs once, and only a success counts.** The turn key is the
+SHA-256 of `[conversation_id, user_message, reply]` as JSON, which is the
+Rust and open-design recipe. It is recorded only after a successful attempt,
+in a 256-entry `Cosmos::Llm::Tool::IdempotencyKeys` set. A reply that was
+cut off (`TruncatedError`) or refused (`RefusedError`), a provider error, a
+reply that does not parse even after predict's correction turn, and a store
+failure all leave the key unrecorded, so the turn can be retried. Without a
+conversation id there is no key, and every call runs.
+
+`extract` never raises. It returns an `ExtractionAttempt` with status
+`skipped`, `succeeded` or `failed`, a capped user preview and the usage, and
+passes it to `on_attempt:` (the `extraction.attempt` hook). The preview is
+user text, so redact the attempt before you log it.
+
+`Extract.devset` loads the Rust crate's
+`data/extraction_devset.jsonl`, a mix of good turns and junk turns.
+`Extract.admission_score(predicted, expected)` scores a run against it, so
+you can measure the effect of a prompt change. A packaged gem carries a copy
+of the devset, which `rake data:sync` writes before `rake build`.
+
 ## IRs
 
 | IR | Shape |
@@ -107,6 +159,9 @@ temporary file that is then renamed into place.
 | `MemoryConfig` | `{v, read, write}` |
 | `MemorySnapshot` | `{entries, index, warnings?}` |
 | `RenderOptions` | `{order: [kind]}` |
+| `Extract::MemoryEntryDraft` | `{type, name, description?, body}` |
+| `Extract::ExtractionInput` | `{conversation_id?, user_message, assistant_reply?}` |
+| `Extract::ExtractionAttempt` | `{v, key?, conversation_id?, mode, user_preview, usage?, status, ...}` |
 
 Each has `to_h`, `to_json` and `from_h`. The tests load the Rust crate's
 JSON golden files (`lib/rust/cosmos-llm-memory/tests/golden/`) and its
