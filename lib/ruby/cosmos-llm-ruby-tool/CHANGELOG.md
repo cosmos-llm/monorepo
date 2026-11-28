@@ -1,5 +1,21 @@
 ## [Unreleased]
 
+- Added: untrusted external content (`lib/TODO/-1138`, the Ruby half of the Rust
+  `untrusted` and `search` modules). `Tool::UntrustedContent` (`{type: "untrusted_content",
+  source, body}`) marks text from outside the process, and `Outcome.from` renders a result
+  that holds envelopes with `Tool::Untrusted.render_tool_value`: a warning line, the result
+  as sorted compact JSON with each envelope replaced by `[untrusted-content ref=N]`, then one
+  block per envelope delimited by a key minted per result, with leaked keys removed, the
+  source kept to one safe line and role headings escaped, byte for byte as Rust renders it.
+  `display` keeps the raw result. `Tool::Citation` with `quote_found_in?`. `Tool::Search`
+  holds the web search IRs (`Request`, `Source`, `Summary`, `Results` with
+  `with_fallback_summary` and `to_tool_output`, the typed `Error` raised as `Search::Failed`,
+  `Config`) and a network-free `Search::FakeProvider`. Round-trips the Rust
+  `untrusted_content`, `citation`, `search_request`, `search_results`, `search_error` and
+  `web_search_config` goldens.
+- Changed: a tool result (a Hash or an Array) that holds `UntrustedContent` envelopes reaches
+  the model as keyed untrusted blocks rather than as plain JSON.
+
 - Added: replayable tool calls (`lib/TODO/-1136`, the Ruby half of the Rust `replay` module).
   `Replay::ReplayableCall` stores a read-only call (tool, args, effect, `OutputMapping`) as
   inert data; `ReplayableCall.record` builds one from a real result and refuses a call that

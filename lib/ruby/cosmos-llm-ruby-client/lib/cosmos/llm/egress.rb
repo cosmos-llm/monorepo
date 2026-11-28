@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'uri'
 require 'cosmos/llm/errors'
 
 module Cosmos
@@ -43,8 +44,12 @@ module Cosmos
       # client fetching an attachment URL itself ({Policy#check_fetch}).
       # +:mcp+ is Ruby-only too: the requests +cosmos-llm-mcp+ sends to an
       # MCP server over HTTP, checked against the server's endpoint URL with
-      # no model.
-      ROUTES = %i[completion stream models embedding attachment mcp].freeze
+      # no model. +:search+ and +:fetch+ are the Rust tool routes: a web
+      # search, checked against the search provider's API root, and a page
+      # a tool fetches, checked against the page's origin ({.origin}), so
+      # allowlist an origin to allow its pages. The client itself never sends
+      # those.
+      ROUTES = %i[completion stream models embedding attachment mcp search fetch].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.
@@ -286,6 +291,34 @@ module Cosmos
 
         provider.class.const_get(:BASE_URL).to_s if provider.class.const_defined?(:BASE_URL)
       end
+
+      # The origin of +url+ (+scheme://host[:port]+, the port only when it
+      # is not the scheme's default), as the Rust +Url::origin+ writes it:
+      # what a +:fetch+ check is made against. Userinfo is dropped, so
+      # +https://docs.rs@evil.com/+ is +https://evil.com+.
+      #
+      # @param url [String]
+      # @return [String, nil] nil for a URL that does not parse or has no host
+      # @example
+      #   Cosmos::Llm::Egress.origin('https://DOCS.rs:443/serde?x#y') # => "https://docs.rs"
+      def self.origin(url)
+        uri = URI.parse(url.to_s.strip)
+        return nil unless uri.is_a?(URI::HTTP) && uri.host && !uri.host.empty?
+
+        port = uri.port == uri.default_port ? '' : ":#{uri.port}"
+        "#{uri.scheme.downcase}://#{uri.host.downcase}#{port}"
+      rescue URI::Error
+        nil
+      end
+
+      # Checks +policy+ for a page a tool fetches: route +:fetch+, the
+      # page's {.origin}, no model. A URL with no origin is checked with no
+      # base URL, which an allowlist denies.
+      #
+      # @param policy [Policy]
+      # @param url [String]
+      # @return [Denial, nil]
+      def self.check_page(policy, url) = policy.check(:fetch, origin(url), nil)
 
       # Checks +policy+ before the client fetches +url+ itself.
       #

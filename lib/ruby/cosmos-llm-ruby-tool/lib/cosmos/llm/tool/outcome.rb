@@ -2,6 +2,7 @@
 
 require 'json'
 require 'cosmos/llm'
+require 'cosmos/llm/tool/untrusted'
 
 module Cosmos
   module Llm
@@ -22,7 +23,9 @@ module Cosmos
       #   an Array of Strings and   those blocks, in order (text plus an image)
       #     content blocks
       #   a Hash                    JSON text; +display+ is the Hash; an error when
-      #                             it has a truthy +error+ (and no true +success+)
+      #                             it has a truthy +error+ (and no true +success+).
+      #                             {UntrustedContent} envelopes in it are rendered
+      #                             as keyed untrusted blocks ({Untrusted})
       #   nil                       no content
       #   anything else             JSON for Arrays, +to_s+ otherwise
       #
@@ -71,12 +74,22 @@ module Cosmos
         def self.from(value, is_error: nil)
           case value
           when Outcome then is_error.nil? ? value : value.with(is_error: is_error)
-          when Hash
+          when Hash, UntrustedContent
             display = JSON.parse(JSON.generate(value))
             error = is_error.nil? ? error_hash?(display) : is_error
-            new(content: JSON.generate(value), is_error: error, display: display)
+            new(content: json_text(display), is_error: error, display: display)
           else new(content: content_of(value), is_error: is_error)
           end
+        end
+
+        # The text the model reads for a JSON result: the result as JSON, or,
+        # when it holds {UntrustedContent} envelopes, their keyed rendering
+        # ({Untrusted.render_tool_value}).
+        #
+        # @param value [Object] JSON data
+        # @return [String]
+        def self.json_text(value)
+          Untrusted.contains?(value) ? Untrusted.render_tool_value(value).text : JSON.generate(value)
         end
 
         # Reads the Rust serde shape.
@@ -95,7 +108,7 @@ module Cosmos
           when String then value
           when Array
             blocks = value.all? { |v| v.is_a?(String) || Cosmos::Llm::Block.block?(v) }
-            blocks ? value.reject { |v| v.is_a?(String) && v.empty? } : JSON.generate(value)
+            blocks ? value.reject { |v| v.is_a?(String) && v.empty? } : json_text(JSON.parse(JSON.generate(value)))
           else Cosmos::Llm::Block.block?(value) ? [value] : value.to_s
           end
         end

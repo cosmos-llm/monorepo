@@ -36,7 +36,10 @@ module Cosmos
       # They never fall back to running unsandboxed ({Sandbox}).
       #
       # ### External Tools (no filesystem required)
-      # - **webfetch**: Fetch content from URLs with format conversion
+      # - **webfetch**: Fetch content from URLs with format conversion; the
+      #   page comes back as untrusted content, under the egress policy
+      # - **web_search**: Search the web through a search provider
+      #   ({Preset.web_search}, {TavilyProvider}); results are untrusted content
       #
       # ### Skills (take a +Context::SkillSet+)
       # - **load_skill**: Read a skill's instructions or one of its listed side
@@ -206,6 +209,8 @@ require_relative 'preset/glob'
 require_relative 'preset/grep'
 require_relative 'preset/jq'
 require_relative 'preset/webfetch'
+require_relative 'preset/web_search'
+require_relative 'preset/tavily'
 require_relative 'preset/diff'
 require_relative 'preset/patch'
 require_relative 'preset/exec'

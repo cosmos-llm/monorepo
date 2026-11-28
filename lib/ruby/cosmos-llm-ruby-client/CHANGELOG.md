@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Added: the `search` and `fetch` egress routes (`lib/TODO/-1138`, as Rust), for tools that
+  reach the network to share the client's `Egress::Policy`: a web search is checked against
+  the search provider's API root, a fetched page against its origin.
+  `Egress.origin(url)` gives `scheme://host[:port]` (userinfo dropped, the default port
+  left out), and `Egress.check_page(policy, url)` checks a page by it. The client itself never
+  sends these routes.
+
 - Added: human input requests act on their scope and timeout (`lib/TODO/-1134`, the Ruby half
   of the Rust `human_input` module). A `Chat` settles a question without the person when it
   can: from an earlier answer to the same question (`key` and `schema_digest`) in its `scope`,

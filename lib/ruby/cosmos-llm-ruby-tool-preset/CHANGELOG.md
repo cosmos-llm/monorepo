@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+- Added: the `web_search` preset (`lib/TODO/-1138`, the Rust `web_search_tool`):
+  `Preset.web_search(provider, Search::Config)` over any search provider (`name`, `base_url`,
+  `search(request)`), with `Preset::TavilyProvider` (`TAVILY_API_KEY`; a missing key raises a
+  typed `missing_key` error without making a request, redirects are not followed). `query`
+  and `max_sources` (clamped to `1..max_sources`); a fallback summary from the top snippets
+  when the provider gives no answer. The summary and every source's title and snippet are
+  `UntrustedContent` envelopes, so the model reads them as keyed untrusted blocks; failures
+  are `{"success": false, "error": <Search::Error>, "message": ...}`. Each search is checked
+  with route `search` and the provider's base URL against the config's egress policy and
+  the current configuration's (a configuration context carries it); a denied search never
+  reaches the provider. Read-only.
+- Changed: `webfetch` returns the page in an `UntrustedContent` envelope (`content.body`,
+  source the final URL) instead of a bare string, is marked read-only, and checks every
+  request and redirect with route `fetch` and the URL's origin against `webfetch(egress:)`
+  and the current configuration's egress policy. A denied URL is never requested and comes
+  back as `{success: false, error: "fetch is not allowed: ...", denial: {...}}`; a denied
+  redirect is not followed (`"redirect is not allowed: ..."`).
+
 - Added: the `catalog_fetch` preset (1103, Rust's `catalog_fetch_tool`):
   `Preset.catalog_fetch(catalogs, bodies:)` reads one `Context::Catalog` entry by
   `catalog` (optional with one catalog) and `id`. Only the entry's own body ref is read,

@@ -71,6 +71,30 @@ class TestEgressPolicy < Minitest::Test
     assert_equal denial_json, Egress::Denial.from_h(denial_json).to_h
     assert_equal 'base URL https://proxy.internal/v1 is not allowlisted', Egress::Denial.from_h(denial_json).to_s
   end
+
+  def test_tool_routes_are_checked_like_any_other
+    p = Policy.allowlist.allow_base_url('https://api.tavily.com').deny_route(:fetch)
+
+    assert_nil p.check(:search, 'https://api.tavily.com/', nil)
+    assert_equal({ 'type' => 'route_denied', 'route' => 'fetch' }, p.check(:fetch, 'https://api.tavily.com', nil).to_h)
+    assert_equal({ 'mode' => 'enabled', 'deny_routes' => %w[search] }, Policy.new(deny_routes: ['search']).to_h)
+  end
+
+  def test_origin_is_scheme_host_and_a_non_default_port
+    assert_equal 'https://docs.rs', Egress.origin('https://DOCS.rs:443/serde/latest?x#y')
+    assert_equal 'http://127.0.0.1:1', Egress.origin('http://127.0.0.1:1/x')
+    assert_equal 'https://evil.com', Egress.origin('https://docs.rs@evil.com/')
+    assert_nil Egress.origin('https://evil.com\\@docs.rs/')
+    assert_nil Egress.origin('not a url')
+  end
+
+  def test_a_page_is_checked_by_its_origin
+    p = Policy.allowlist.allow_base_url('https://docs.rs')
+
+    assert_nil Egress.check_page(p, 'https://docs.rs/serde')
+    assert_equal :base_url_not_allowed, Egress.check_page(p, 'https://docs.rs.evil.com/').type
+    assert_equal :base_url_unknown, Egress.check_page(p, 'mailto:a@b').type
+  end
 end
 
 # The client checks its egress policy before every request, and a denial

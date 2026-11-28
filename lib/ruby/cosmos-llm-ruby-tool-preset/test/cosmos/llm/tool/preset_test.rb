@@ -2115,8 +2115,8 @@ module Cosmos
           assert result[:success]
           assert_equal 'https://example.com', result[:url]
           assert_equal 'markdown', result[:format]
-          assert_includes result[:content], '# Test'
-          assert_includes result[:content], 'Content'
+          assert_includes result[:content].body, '# Test'
+          assert_includes result[:content].body, 'Content'
           assert_equal 'text/html', result[:content_type]
           assert result[:size].positive?
           assert result[:fetched_at]
@@ -2141,9 +2141,9 @@ module Cosmos
 
           assert result[:success]
           assert_equal 'text', result[:format]
-          assert_includes result[:content], 'Test'
-          assert_includes result[:content], 'Content'
-          refute_includes result[:content], '# ' # No markdown headers
+          assert_includes result[:content].body, 'Test'
+          assert_includes result[:content].body, 'Content'
+          refute_includes result[:content].body, '# ' # No markdown headers
         end
 
         def test_webfetch_successful_html_format
@@ -2165,7 +2165,7 @@ module Cosmos
 
           assert result[:success]
           assert_equal 'html', result[:format]
-          assert_equal html_content, result[:content]
+          assert_equal html_content, result[:content].body
         end
 
         def test_webfetch_http_upgrade_to_https
@@ -2405,9 +2405,9 @@ module Cosmos
           result = @webfetch_tool.call(url: 'https://example.com', format: 'markdown')
 
           assert result[:success]
-          assert_includes result[:content], '# Title'
-          assert_includes result[:content], '- Item 1'
-          assert_includes result[:content], '- Item 2'
+          assert_includes result[:content].body, '# Title'
+          assert_includes result[:content].body, '- Item 1'
+          assert_includes result[:content].body, '- Item 2'
         end
 
         def test_webfetch_markdown_conversion_with_links
@@ -2428,7 +2428,7 @@ module Cosmos
           result = @webfetch_tool.call(url: 'https://example.com', format: 'markdown')
 
           assert result[:success]
-          assert_includes result[:content], '[this link](https://example.com)'
+          assert_includes result[:content].body, '[this link](https://example.com)'
         end
       end
     end
