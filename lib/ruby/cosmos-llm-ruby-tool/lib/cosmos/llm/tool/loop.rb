@@ -46,6 +46,16 @@ module Cosmos
       #   +:budget+    the +budget+ callback stopped the run mid-flight
       #   +:loop_detected+  the loop guard, in +:halt+ mode, saw the model
       #                repeating failing calls without progress
+      #   +:aborted+   the approver answered a call with +Decision.abort+
+      #
+      # ## Approvals and questions
+      #
+      # A call whose tool requires approval goes to +approver:+ first
+      # ({LoopApprovals}); a denial is the call's error result, and an abort
+      # answers the turn's remaining calls and ends the run. A run cannot
+      # pause, so with no approver such a call is denied, a tool that asks
+      # ({Tool.ask}) gets an error result saying so, and so does one that
+      # returns a {Task}. Use a +Cosmos::Llm::Chat+ to wait for a person.
       #
       # ## Results
       #
@@ -135,6 +145,9 @@ module Cosmos
         #   progress message), +tool_finished+ (its {Outcome#to_h}), +loop_warned+,
         #   +loop_halted+, +turn_finished+, and +error+ when the model call
         #   raises), for {Tool.classify_run} or a session log.
+        # @param approver [#call, nil] asked with an {ApprovalRequest} about
+        #   each call whose tool requires approval; returns a {Decision}, or
+        #   true / false (see {LoopApprovals})
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -165,7 +178,7 @@ module Cosmos
         #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, &dispatch)
+                     stream: false, approver: nil, &dispatch)
           deprecated_options(schema: schema, format: format)
           registry = as_registry(tools)
           dispatch ||= ->(call) { registry_dispatch(registry, call) }
@@ -179,6 +192,7 @@ module Cosmos
           guard = LoopGuard.new(loop_guard)
           detections = []
           log = EventLog.new(events)
+          approvals = LoopApprovals.new(approver, registry)
 
           max_steps.times do |i|
             steps_taken = i + 1
@@ -197,7 +211,7 @@ module Cosmos
             end
 
             log.calls_ready(calls)
-            outcomes = run_calls(calls, on_event, log, &dispatch)
+            outcomes, aborted = run_calls(calls, on_event, log, approvals, &dispatch)
             log.tool_results(calls, outcomes)
             add_results(chat, calls, outcomes)
             warnings, halt = watch_loop(guard, registry, calls, outcomes.map(&:failed?))
@@ -206,7 +220,8 @@ module Cosmos
 
             # A tool that called `finish!` ends the run here rather than at the
             # next model turn, so a `done` call does not cost an extra request.
-            stop = if session&.finished? then :finished
+            stop = if aborted then :aborted
+                   elsif session&.finished? then :finished
                    elsif halt then :loop_detected
                    elsif budget && !within_budget?(budget, chat.usage, steps_taken) then :budget
                    end
@@ -402,30 +417,57 @@ module Cosmos
         end
         private_class_method :within_budget?
 
-        # Runs each call under {Tool.with_call}, so the tool can report
-        # progress, and returns an {Outcome} per call, in order. Whatever the
-        # dispatch returns goes through {Outcome.from}; an exception it raises
+        # Runs each call the approvals allow under {Tool.with_call}, so the
+        # tool can report progress, and returns an {Outcome} per call, in
+        # order, and whether a call was aborted. Whatever the dispatch
+        # returns goes through {Outcome.from}; an exception it raises
         # becomes a structured error outcome the model can read.
         # @api private
-        def self.run_calls(calls, on_event, log, &dispatch)
-          calls.map do |call|
-            on_progress = lambda do |progress|
-              on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
-              log.tool_progress(progress)
-            end
-            outcome = begin
-              Outcome.from(Tool.with_call(call, on_progress: on_progress) { dispatch.call(call) })
-            rescue ToolNotFoundError
-              raise
-            rescue StandardError => e
-              Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
-            end
+        def self.run_calls(calls, on_event, log, approvals, &dispatch)
+          aborted = false
+          outcomes = calls.map do |call|
+            decision = aborted ? Decision.abort : approvals.decide(call)
+            aborted ||= decision.type == :abort
+            outcome = decision.allowed? ? run_call(call, on_event, log, &dispatch) : refusal(decision)
             on_event&.call(:tool, { name: call.name, input: call.input, result: outcome.text,
                                     is_error: outcome.is_error, content: outcome.content })
             outcome
           end
+          [outcomes, aborted]
         end
         private_class_method :run_calls
+
+        # @api private
+        def self.run_call(call, on_event, log, &dispatch)
+          on_progress = lambda do |progress|
+            on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
+            log.tool_progress(progress)
+          end
+          value = Tool.with_call(call, on_progress: on_progress) { dispatch.call(call) }
+          return Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}") if value.is_a?(Task)
+
+          Outcome.from(value)
+        rescue ToolNotFoundError
+          raise
+        rescue InputRequiredError => e
+          Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}")
+        rescue StandardError => e
+          Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
+        end
+        private_class_method :run_call
+
+        # Why a run cannot wait for a person or a task.
+        CANNOT_WAIT = 'this run cannot wait for it (use a Cosmos::Llm::Chat)'
+
+        # @api private
+        def self.refusal(decision)
+          text = case decision.type
+                 when :abort then Cosmos::Llm::ChatInput::ABORTED
+                 else decision.reason ? "Denied: #{decision.reason}" : 'Denied by the approver.'
+                 end
+          Outcome.error('error' => text)
+        end
+        private_class_method :refusal
       end
     end
   end
