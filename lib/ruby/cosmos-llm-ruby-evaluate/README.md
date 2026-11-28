@@ -160,6 +160,35 @@ gate   = Cosmos::Llm::Evaluate::Metrics.lint(:copy, gate: true)  # 1.0 when no P
 snippets to 200 characters, and asks for the corrected output alone.
 `Predict::Refine` (in cosmos-llm-predict) feeds it back to the model.
 
+## Judge panel
+
+A `Panel` drives revisions rather than giving one score. Each round several
+judges score a draft and list blocking problems; the draft ships only when
+the composite clears the threshold *and* no must-fix item is left. The
+composite is re-normalized over the judges that actually scored, so a judge
+whose call was cut off or refused (no score) does not drag it to zero. A
+weight-0 seat is heard but does not score. A judge whose must-fix list copies
+another judge's raises a `weak_debate` warning.
+
+```ruby
+panel = Cosmos::Llm::Evaluate::Panel.new(
+  judges: [{ 'role' => 'author', 'weight' => 0 }, { 'role' => 'critic', 'weight' => 0.6 },
+           { 'role' => 'copy', 'weight' => 0.4 }],
+  threshold: 8.0, max_rounds: 3, fallback: 'ship_best'
+)
+judgment = Cosmos::Llm::Evaluate::Judgment
+round = panel.close_round(1, [judgment.new(role: 'critic', score: 9.0, must_fix: ['Cite the benchmark.']),
+                              judgment.new(role: 'copy', score: 8.0)])
+round.composite  # => 8.6
+round.decision   # => "revise"
+```
+
+`Panel`, `Round` and `CritiqueReport` share the Rust serde shapes, and the
+judgments are the same `Judgment` the LLM judge returns. `Predict::Critique`
+(in cosmos-llm-predict) runs the loop; `Metrics.critique_composite` and
+`Metrics.critique_no_blockers` score a recorded run separately, so a devset
+can gate on "no blockers".
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no

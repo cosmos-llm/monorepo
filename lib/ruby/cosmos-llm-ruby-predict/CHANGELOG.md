@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Added: `Critique`, which runs an author, then every seated judge (concurrently, `threads:`),
+  lowers their results into `Evaluate::Judgment`s and lets an `Evaluate::Panel` decide, feeding the
+  revision message back as `feedback` until it ships or the rounds run out. A judge that raises
+  (including `TruncatedError` and `RefusedError`), returns output that does not lower, or returns a
+  skipped judgment is left out with a `judge_failed` warning. `#run` returns a `CritiqueResult`;
+  `#call` returns the chosen draft with a `critique` field, or raises `NotConvergedError`.
+  `Critique.judge_signature` is the judge signature. The one-call tagged transcript path is not
+  ported (it needs the streaming tagged parser).
 - Added: `Refine`, which re-runs a module with lint findings (cosmos-llm-evaluate's `Lint`, loaded on
   first use) as `feedback` and the rejected text as `draft` until no P0 finding is left, keeping the
   best round when out of rounds. The prediction gains `refine_rounds`, `refine_clean`,

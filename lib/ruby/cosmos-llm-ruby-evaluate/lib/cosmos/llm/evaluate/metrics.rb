@@ -239,6 +239,50 @@ module Cosmos
           end
         end
 
+        # The chosen round's composite as a fraction of the panel's scale,
+        # read from a {CritiqueReport} (or its hash) the program put in
+        # +field+ (the Rust +metrics::critique_composite+). +Predict::Critique+
+        # puts one in its prediction's +critique+ field.
+        #
+        # A failed run, or a chosen round no judge scored, scores zero; a
+        # missing field scores zero. Pair it with {critique_no_blockers} to
+        # gate a devset on "no blocking items" separately from the score.
+        #
+        # @param field [Symbol] the prediction field holding the report
+        # @return [Proc] a metric
+        # @raise [MetricError] (when scoring) for a field that is not a report
+        def critique_composite(field = :critique)
+          lambda do |_example, prediction|
+            report = critique_report(prediction, field)
+            next 0.0 if report.nil? || report.composite.nil?
+
+            (report.composite / report.scale).clamp(0.0, 1.0)
+          end
+        end
+
+        # 1.0 when the chosen round of a recorded critique run has no
+        # must-fix items, else 0.0; a failed run scores zero (the Rust
+        # +metrics::critique_no_blockers+). See {critique_composite}.
+        #
+        # @param field [Symbol] the prediction field holding the report
+        # @return [Proc] a metric
+        def critique_no_blockers(field = :critique)
+          lambda do |_example, prediction|
+            critique_report(prediction, field)&.must_fix_count&.zero? ? 1.0 : 0.0
+          end
+        end
+
+        # @api private
+        def critique_report(prediction, field)
+          value = value_of(prediction, field)
+          return nil if value.nil?
+          return value if value.is_a?(CritiqueReport)
+
+          CritiqueReport.from_h(value)
+        rescue KeyError, TypeError, ArgumentError, NoMethodError => e
+          raise MetricError, "field '#{field}' is not a critique report: #{e.message}"
+        end
+
         # Builds a metric that passes only when every supplied metric passes.
         #
         # @param metrics [Array<#call>] the metrics to combine

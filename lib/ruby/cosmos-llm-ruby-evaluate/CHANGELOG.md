@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- Added: `Panel`, `JudgeSpec`, `Round`, `PanelWarning`, `CritiqueStatus` and `CritiqueReport`, the
+  Ruby half of the Rust `panel` module. They round-trip its `panel.json` and `critique_report.json`
+  goldens and reuse `Judgment`. `Panel#composite` re-normalizes over the judges that scored,
+  `#decide` ships only at or above the threshold with no must-fix item (a weight-0 seat's blocker
+  still blocks), `#close_round` drops unknown and repeated roles, clamps scores and warns
+  `weak_debate`, `#select_fallback` implements `ship_best` (later round on a tie), `ship_last` and
+  `fail`, `#check_claim` re-checks a claimed composite, and `#revision_message` renders the Rust
+  revision prompt.
+- Added: `Metrics.critique_composite` and `Metrics.critique_no_blockers`, which read a recorded
+  `CritiqueReport`, and `MetricError` for a field of the wrong shape.
 - Added: `Lint`, the Ruby half of the Rust `lint` module. `Lint::Rule`, `Lint::Pack` and
   `Lint::Finding` share the Rust serde shapes and round-trip its `lint_pack.json` and
   `lint_findings.json` goldens. `Lint::Linter` compiles patterns with `(?u)` so they match as in
