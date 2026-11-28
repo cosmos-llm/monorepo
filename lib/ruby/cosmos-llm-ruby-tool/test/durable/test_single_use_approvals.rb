@@ -144,6 +144,14 @@ module Cosmos
           assert_equal [2, 2], [asked, Shell.runs.size]
         end
 
+        def test_a_standing_policy_cannot_allow_an_escalation_in_a_loop
+          policy = ApprovalPolicy.new(mode: :full_auto, allow: ['shell'])
+          result = stub_replies(tool_call(:shell, command: 'a', sandbox: 'online'), 'ok') { run_loop(policy) }
+
+          assert_empty Shell.runs, 'the policy allows the tool, but not this one-time escalation'
+          assert(result[:messages].any? { |m| m.role == :tool && m.text.include?('one-time approval') })
+        end
+
         def test_a_loop_raises_on_allow_always
           approver = ->(req) { Decision.allow_always(ApprovalScope.tool(req.tool)) }
           assert_raises(ArgumentError) do
