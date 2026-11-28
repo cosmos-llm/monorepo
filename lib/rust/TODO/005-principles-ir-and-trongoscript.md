@@ -81,6 +81,7 @@ truncation) are functions IR → IR.
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |
 | `AgentSpec`, `CommandSpec`, `HookSpec` | `cosmos-llm-agent-core` | `.trongo` / markdown files | core | 230, 240 |
 | `SkillRegistry`, `SkillRoot`, `SkillSpec`, `SkillSet` | `cosmos-llm-agent-core` | config; `SKILL.md` folders (`SkillRegistry::load`) | `SkillSet::lower` → `PromptSection` (via `Catalog`); `load_skill` tool; core | ../TODO/-1105 |
+| `ToolBundle`, `McpServerSpec`, `McpTransport`, `McpLowering`, `InjectedFile` | `cosmos-llm-backend` | host (`Turn::tools`, `ServerHandle::bundle`); `mcp::lower` per `McpInjection` | `plan` → `Invocation` (files, env, `{mcp_arg}`, ACP `mcpServers`) | ../TODO/-1132 |
 
 `ToolDefinition` today mixes the IR (name, description, parameters) with the
 handler closure. Split it: `ToolSpec` is the IR, and `ToolDefinition` is
