@@ -125,6 +125,58 @@ module PresetIntegration
     end
   end
 
+  # Search results cut by a chat's context budget keep their untrusted
+  # blocks closed around the truncation marker.
+  class WebSearchBudgetTest < Minitest::Test
+    include Helpers
+    include Cosmos::Llm::TestHelper
+
+    Search = Cosmos::Llm::Tool::Search
+
+    def teardown
+      clear_replies
+      super
+    end
+
+    # A provider with two long pages for the query +q+.
+    def provider
+      long = (1..40).map { |n| "line #{n} of the page #{'w' * 40}" }.join("\n")
+      Search::FakeProvider.new('fake').with_results('q', [['A', 'https://a.example', long],
+                                                          ['B', 'https://b.example', long]])
+    end
+
+    # What the model reads for a search of two long pages, under a
+    # per-result budget of +tokens+.
+    def sent_text(tokens)
+      script = stub_replies(tool_call(:web_search, query: 'q'), reply('done'))
+      Cosmos::Llm.chat(provider: :openai, model: 'gpt-4o', api_key: 'k').with_tools(Preset.web_search(provider))
+                 .with_context_budget(per_result: tokens).ask('look it up')
+      script.last_request.messages.flat_map(&:tool_results).first.text
+    end
+
+    # How many blocks are open after each line, and at each marker line.
+    def depths(text)
+      key = text[/key="(\h+)"/, 1]
+      depth = 0
+      text.each_line(chomp: true).map do |line|
+        depth += 1 if line.start_with?("<untrusted-content key=\"#{key}\"")
+        depth -= 1 if line == "</untrusted-content key=\"#{key}\">"
+        [depth, line.start_with?('[... ')]
+      end
+    end
+
+    def test_a_context_budget_cut_keeps_every_block_closed
+      [200, 400, 700].each do |tokens|
+        text = sent_text(tokens)
+        found = depths(text)
+
+        assert_includes text, 'left out of this tool result', tokens
+        assert_equal [0, 1], [found.last.first, found.map(&:first).max], tokens
+        assert_equal [0], found.select(&:last).map(&:first), "#{tokens}: the marker is outside every block"
+      end
+    end
+  end
+
   # The Tavily provider, without the network.
   class TavilyTest < Minitest::Test
     include Helpers

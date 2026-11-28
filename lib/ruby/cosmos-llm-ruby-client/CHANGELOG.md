@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Fixed: `ContextBudget.truncate` (1065) no longer cuts through an untrusted-content block
+  (1138) and leaves it open. When a result holds keyed `<untrusted-content key="…">` blocks
+  (the key is read from the first opener that starts a line, and only counts when its closer
+  is in the text too), a block the head leaves open is closed before the truncation marker
+  and a block the tail starts inside of is reopened after it with `continued="true"`, as the
+  Rust `untrusted::repair_cut`. Room for the repair comes out of the head and tail, so the
+  cut still fits `max_chars`.
+
 - Added `CancelToken.new(poll:)` (1121): a callable asked at every check of the token or a
   child of it; when it returns a reason the token cancels itself (and its children) with it.
   `Tool::Loop`'s deadlines are such a token, so every place that already checks the cancel
