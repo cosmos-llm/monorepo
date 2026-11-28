@@ -1,0 +1,20 @@
+{
+  "id": "vid-1",
+  "provider": "openrouter",
+  "model": "bytedance/seedance-2.0",
+  "kind": "video",
+  "status": "failed",
+  "provider_status": "failed",
+  "poll_url": "https://openrouter.ai/api/v1/videos/vid-1",
+  "progress": 0.4,
+  "created_at_ms": 1795795200000,
+  "error": {
+    "code": "safety_rejection",
+    "message": "openrouter video job vid-1 failed",
+    "subject": "prompt",
+    "retryable": false,
+    "next_step": "revise_request",
+    "provider_message": "content policy",
+    "job_id": "vid-1"
+  }
+}

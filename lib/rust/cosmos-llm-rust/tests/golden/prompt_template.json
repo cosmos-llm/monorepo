@@ -1,0 +1,11 @@
+{
+  "id": "snow-fox",
+  "surface": "image",
+  "title": "Snow fox",
+  "summary": "A small animal in falling snow",
+  "category": "Nature",
+  "tags": ["animal", "winter"],
+  "aspect": "4:5",
+  "prompt": "A {argument name=\"subject\" default=\"red fox\"} in falling snow, 35mm film",
+  "source": {"repo": "github.com/example/prompts", "license": "CC-BY-4.0", "author": "Ada", "url": "https://example.com/snow-fox"}
+}

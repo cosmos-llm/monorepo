@@ -1,0 +1,1 @@
+{:ceiling_ms 1800000 :poll_interval_ms 10000 :setting "media.openrouter.poll_ceiling_ms"}

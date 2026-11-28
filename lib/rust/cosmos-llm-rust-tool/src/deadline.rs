@@ -115,6 +115,16 @@ impl DeadlineKind {
             Self::Idle => "idle",
         }
     }
+
+    /// The [`Deadlines`] field that sets it (`total_ms`, `per_step_ms`,
+    /// `idle_ms`), for a message that says which setting to raise.
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::Total => "total_ms",
+            Self::PerStep => "per_step_ms",
+            Self::Idle => "idle_ms",
+        }
+    }
 }
 
 /// A deadline that passed.
@@ -201,6 +211,18 @@ impl DeadlineClock {
         self.earliest(None)
             .filter(|(at, _)| *at <= Instant::now())
             .map(|(_, hit)| hit)
+    }
+
+    /// Time left before the sooner of the total and per-step limits, and
+    /// which one it is (idle not counted). Zero once it has passed; `None`
+    /// with neither set.
+    ///
+    /// For bounding a wait the run does not stream through, such as polling
+    /// a media job: `cosmos_llm::media::WaitOptions::bounded_by(left,
+    /// format!("deadlines.{}", kind.field()))`.
+    pub fn remaining(&self) -> Option<(Duration, DeadlineKind)> {
+        self.earliest(None)
+            .map(|(at, hit)| (at.saturating_duration_since(Instant::now()), hit.kind))
     }
 
     /// Resolves when the earliest limit passes; never, with none set.
@@ -412,6 +434,37 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn remaining_is_the_sooner_of_total_and_per_step() {
+        assert!(
+            DeadlineClock::start(Deadlines::new().idle(Duration::from_secs(1)))
+                .remaining()
+                .is_none()
+        );
+        let mut clock = DeadlineClock::start(
+            Deadlines::new()
+                .total(Duration::from_secs(100))
+                .per_step(Duration::from_secs(30)),
+        );
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(
+            clock.remaining(),
+            Some((Duration::from_secs(20), DeadlineKind::PerStep))
+        );
+        tokio::time::sleep(Duration::from_secs(70)).await;
+        clock.start_step();
+        assert_eq!(
+            clock.remaining(),
+            Some((Duration::from_secs(20), DeadlineKind::Total))
+        );
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(
+            clock.remaining(),
+            Some((Duration::ZERO, DeadlineKind::Total))
+        );
+        assert_eq!(DeadlineKind::PerStep.field(), "per_step_ms");
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_critique_that_hits_total_after_round_two_returns_round_two() {

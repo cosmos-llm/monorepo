@@ -1,0 +1,17 @@
+{
+  :id "wan-2.5"
+  :media {
+    :kind "video"
+    :supported_durations [5 10]
+    :supported_resolutions ["480p" "720p" "1080p"]
+  }
+  :modalities {
+    :input ["text" "image"]
+    :output ["video"]
+  }
+  :provider "openrouter"
+  :supports_images true
+  :supports_prompt_cache false
+  :supports_reasoning false
+  :supports_tools false
+}

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "model": "wan-2.5",
+    "kind": "video",
+    "prompt": "A heron lands on a wooden pier at dusk",
+    "duration_s": 5,
+    "resolution": "720p",
+    "frame_images": [{"frame_type": "first_frame", "url": "https://example.com/first.png"}],
+    "params": {"seed": 7, "watermark": false}
+  },
+  "adjustments": [
+    {"field": "duration_s", "from": 7, "to": 5, "reason": "nearest_allowed"},
+    {"field": "size", "from": "1280x720", "reason": "converted_to_resolution"},
+    {"field": "resolution", "to": "720p", "reason": "converted_to_resolution"},
+    {"field": "params.style", "from": "noir", "reason": "not_allowed"},
+    {"field": "params.watermark", "to": false, "reason": "default_applied"}
+  ]
+}

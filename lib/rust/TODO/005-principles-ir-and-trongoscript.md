@@ -62,6 +62,9 @@ truncation) are functions IR → IR.
 | `LintPack`, `LintRule`, `Finding` | `cosmos-llm-evaluate` | pack files; `Linter::run` | `metrics::lint`, `repair_message`, predict's `Refine` | ../TODO/-1113 |
 | `UntrustedContent`, `Citation` | `cosmos-llm-tool` | tools returning external text (`webfetch`, `web_search`) | `untrusted::render_tool_value` (via `Executor::limit_result`) → keyed blocks in the tool result; grounding checks | ../TODO/-1138 |
 | `SearchRequest`, `SearchResults`, `SearchSource`, `Summary`, `SearchError`, `WebSearchConfig` | `cosmos-llm-tool` | `SearchProvider` impls; config | `web_search` tool → `UntrustedContent` envelopes | ../TODO/-1138 |
+| `MediaCapability`, `MediaRequest`, `Snapped`, `Adjustment`, `Modalities` | `cosmos-llm` | `ModelInfo` (table, models.dev snapshot, OpenRouter listings); callers | `MediaRequest::snap` → `JobBackend::submit` | ../TODO/-1137 |
+| `Job`, `JobStatus`, `JobProgress`, `WaitOptions`, `MediaError`, `PollTimeout` | `cosmos-llm` | `JobBackend` impls; config; `MediaClient::wait` | hosts (task stores, `interrupt_in_flight`), progress sinks, error cards | ../TODO/-1137 |
+| `PromptTemplate`, `TemplateSource`, `Slot`, `TemplateError` | `cosmos-llm` | `<root>/{image,video}/*.json` (`media::load_dir`) | `PromptTemplate::render` → `MediaRequest::prompt` | ../TODO/-1137 |
 | `StreamWarning`, `MarkerProtocol`, `Marker` | `cosmos-llm` | `integrity` stream filters | loop (`AgentEvent::StreamWarning`, `::Marker`), completion verdict | ../TODO/-1119 |
 | `Completion`, `CompletionEvidence`, `RunVerdict` | `cosmos-llm-tool` | `Completion::assess` (loop, or from events) | `RunOutcome`, `AgentEvent::RunVerdict`, `classify_run`, `exec` exit code | ../TODO/-1120 |
 | `OutputContract`, `DeliverableCheck`, `RunWrites` | `cosmos-llm-tool` | host config; `OutputContract::check`; loop or `FileTracker::run_writes` | `RunVerdict`, `classify_run` | ../TODO/-1120 |

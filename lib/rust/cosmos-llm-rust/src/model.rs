@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::media::MediaCapability;
 use crate::types::{CostStatus, UnpricedReason, Usage};
 
 /// Prices in US dollars per million tokens.
@@ -32,6 +33,50 @@ impl Pricing {
             cache_read: None,
             cache_write: None,
         }
+    }
+}
+
+/// What a model takes in and gives back: `"text"`, `"image"`, `"audio"`,
+/// `"video"`, `"pdf"`.
+///
+/// The shape of the `modalities` field in `data/models.json` (from
+/// models.dev) and of OpenRouter's `architecture.input_modalities` /
+/// `output_modalities`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct Modalities {
+    /// Accepted input modalities.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input: Vec<String>,
+    /// Produced output modalities.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub output: Vec<String>,
+}
+
+impl Modalities {
+    /// Input and output lists.
+    pub fn new<I, O>(input: I, output: O) -> Self
+    where
+        I: IntoIterator,
+        I::Item: Into<String>,
+        O: IntoIterator,
+        O::Item: Into<String>,
+    {
+        Self {
+            input: input.into_iter().map(Into::into).collect(),
+            output: output.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// Whether `modality` is an output, ignoring case.
+    pub fn outputs(&self, modality: &str) -> bool {
+        self.output.iter().any(|m| m.eq_ignore_ascii_case(modality))
+    }
+
+    /// Whether `modality` is an input, ignoring case.
+    pub fn accepts(&self, modality: &str) -> bool {
+        self.input.iter().any(|m| m.eq_ignore_ascii_case(modality))
     }
 }
 
@@ -69,6 +114,15 @@ pub struct ModelInfo {
     /// Prices, when known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pricing: Option<Pricing>,
+    /// Input and output modalities, when known. `None` is "not described",
+    /// not "text only".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modalities: Option<Modalities>,
+    /// What a media generation model accepts (durations, sizes, ...), for
+    /// [`MediaRequest::snap`](crate::media::MediaRequest::snap). `None` for
+    /// a model nobody has described as a media model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaCapability>,
 }
 
 static TABLE: OnceLock<Vec<ModelInfo>> = OnceLock::new();
@@ -128,6 +182,20 @@ impl ModelInfo {
         self
     }
 
+    /// Sets the modalities, returning `self`.
+    #[must_use]
+    pub fn with_modalities(mut self, modalities: Modalities) -> Self {
+        self.modalities = Some(modalities);
+        self
+    }
+
+    /// Sets the media capability, returning `self`.
+    #[must_use]
+    pub fn with_media(mut self, media: MediaCapability) -> Self {
+        self.media = Some(media);
+        self
+    }
+
     /// Looks `id` up in the built-in table, with no network.
     ///
     /// Matches by longest prefix at a `-` boundary after normalizing the id,
@@ -178,6 +246,12 @@ impl ModelInfo {
         if self.pricing.is_none() {
             self.pricing = other.pricing.clone();
         }
+        if self.modalities.is_none() {
+            self.modalities = other.modalities.clone();
+        }
+        if self.media.is_none() {
+            self.media = other.media.clone();
+        }
     }
 
     /// Reads one entry of OpenRouter's `/models` listing.
@@ -209,6 +283,20 @@ impl ModelInfo {
         let supports_images = entry["architecture"]["input_modalities"]
             .as_array()
             .is_some_and(|m| m.iter().any(|v| v.as_str() == Some("image")));
+        let strings = |key: &str| -> Option<Vec<String>> {
+            entry["architecture"][key].as_array().map(|m| {
+                m.iter()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+        };
+        let modalities = match (strings("input_modalities"), strings("output_modalities")) {
+            (None, None) => None,
+            (input, output) => Some(Modalities {
+                input: input.unwrap_or_default(),
+                output: output.unwrap_or_default(),
+            }),
+        };
 
         Some(Self {
             id: id.to_owned(),
@@ -222,6 +310,8 @@ impl ModelInfo {
             supports_reasoning: has_param("reasoning") || has_param("include_reasoning"),
             supports_prompt_cache: pricing.as_ref().is_some_and(|p| p.cache_read.is_some()),
             pricing,
+            modalities,
+            media: None,
         })
     }
 
@@ -388,6 +478,30 @@ mod tests {
         );
         let priced = info.with_pricing(Pricing::new(1.0, 1.0));
         assert_eq!(priced.estimate_cost_status(&usage), CostStatus::Available);
+    }
+
+    #[test]
+    fn modalities_read_from_the_snapshot_shape() {
+        let info: ModelInfo = serde_json::from_str(
+            r#"{"id": "m", "modalities": {"input": ["text", "image"], "output": ["image"]}}"#,
+        )
+        .unwrap();
+        let m = info.modalities.unwrap();
+        assert!(m.outputs("IMAGE") && m.accepts("text") && !m.outputs("video"));
+        // Unknown stays unknown.
+        assert!(ModelInfo::new("p", "m").modalities.is_none());
+    }
+
+    #[test]
+    fn openrouter_entries_carry_their_modalities() {
+        let entry = serde_json::json!({
+            "id": "google/gemini-image",
+            "architecture": {"input_modalities": ["text"], "output_modalities": ["text", "image"]}
+        });
+        let info = ModelInfo::from_openrouter(&entry).unwrap();
+        assert!(info.modalities.unwrap().outputs("image"));
+        let bare = ModelInfo::from_openrouter(&serde_json::json!({"id": "x"})).unwrap();
+        assert!(bare.modalities.is_none());
     }
 
     #[test]
