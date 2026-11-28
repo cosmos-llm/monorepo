@@ -27,6 +27,13 @@ module Cosmos
       #   predictor.demos = [Example.new(document: '...', summary: '...')]
       #   predictor.call(document: text)
       class Predict < Module
+        # Finish reasons meaning the reply hit the output token limit.
+        TRUNCATED_REASONS = %w[length max_tokens model_context_window_exceeded].freeze
+
+        # Finish reasons meaning the provider withheld the reply.
+        REFUSED_REASONS = %w[content_filter refusal safety recitation blocklist prohibited_content spii
+                             image_safety].freeze
+
         # @return [Class] the signature this predictor satisfies
         attr_reader :signature
 
@@ -81,7 +88,15 @@ module Cosmos
         #
         # @param inputs [Hash] the input field values
         # @return [Prediction] the typed result
+        # The prediction's +usage+ is the sum over every attempt, so a parse
+        # retry is not lost from the bill.
+        #
+        # A reply the provider reports as cut off or refused is never parsed
+        # or cached: it raises {TruncatedError} or {RefusedError}.
+        #
         # @raise [ParseError] if the output cannot be parsed after retries
+        # @raise [TruncatedError] if the reply hit the output token limit
+        # @raise [RefusedError] if the provider withheld the reply
         # @raise [ConfigurationError] if no client is configured
         def forward(**inputs)
           coerced = @signature.coerce_inputs(inputs)
@@ -89,11 +104,14 @@ module Cosmos
           attempts = Cosmos::Llm::Predict.settings.max_parse_retries + 1
           last_error = nil
 
+          spent = nil
+
           attempts.times do |attempt|
             completion, usage, cached = complete(messages)
+            spent = Cosmos::Llm::Usage.add(spent, usage)
             begin
               values = adapter.parse(@signature, completion)
-              return build_prediction(values, completion, usage, cached)
+              return build_prediction(values, completion, spent, cached)
             rescue ParseError => e
               last_error = e
               messages = messages + correction_turn(completion, e) if attempt < attempts - 1
@@ -195,7 +213,45 @@ module Cosmos
         # @return [Array(String, Cosmos::Llm::Usage)] completion text and usage
         def call_client(request)
           response = client.completion(**request)
-          [text_of(response), usage_of(response)]
+          text = text_of(response)
+          usage = usage_of(response)
+          check_finish(finish_reason_of(response), request[:max_tokens], text, usage)
+          [text, usage]
+        end
+
+        # Raises when the finish reason says the reply is not a whole answer,
+        # so it is neither parsed nor cached. Matches every provider's own
+        # value, case-insensitively, as the Rust +check_finish+ does; anything
+        # else (+stop+, +end_turn+, +tool_calls+, nil) is a normal finish.
+        #
+        # @raise [TruncatedError, RefusedError, Error]
+        def check_finish(reason, max_tokens, text, usage)
+          return if reason.nil?
+
+          normalized = reason.to_s.downcase
+          raise TruncatedError.new(max_tokens: max_tokens, completion: text, usage: usage) if
+            TRUNCATED_REASONS.include?(normalized)
+          raise RefusedError.new(reason: reason, usage: usage) if REFUSED_REASONS.include?(normalized)
+          raise Error, "the provider reported an error mid-reply (finish_reason '#{reason}')" if normalized == 'error'
+        end
+
+        # Reads the finish reason from any response shape the client returns:
+        # a provider-neutral +finish_reason+, the message's meta, or the first
+        # choice's +finish_reason+ / +stop_reason+.
+        #
+        # @param response [Object] the provider response
+        # @return [String, nil]
+        def finish_reason_of(response)
+          return response.finish_reason if response.respond_to?(:finish_reason)
+
+          if response.respond_to?(:to_message)
+            meta = response.to_message.meta
+            return meta[:finish_reason] if meta.is_a?(Hash) && meta.key?(:finish_reason)
+          end
+          choice = response.respond_to?(:choices) ? Array(response.choices).first : nil
+          return choice.finish_reason if choice.respond_to?(:finish_reason)
+
+          choice.stop_reason if choice.respond_to?(:stop_reason)
         end
 
         # Builds the completion request parameters.
