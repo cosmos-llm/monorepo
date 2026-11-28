@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added: `Loop.run` and `Loop.start` record a `RunTimeline` (1124) from the run's own events
+  (`timeline:` takes a `RunTimeline::Recorder`, to inject a clock). It is sealed when the run
+  is done, or when `Loop.run` raises, and comes back as `result[:timeline]` and
+  `Run#timeline`, as a closing `timeline` event in `events:` (after `error` on a failed run)
+  and as the `timeline` instrumentation event. One timeline spans every `run_retry:`
+  attempt. `Tool::RunTimeline` is the client's class.
+- Changed: the `events:` log gains `tool_call_started` for each call of a reply as it
+  arrives, logs each call's `tool_finished` as that call ends (calls that did not run still
+  log theirs after the turn), and logs `approval_requested` / `approval_resolved` when the
+  approver is asked, all in the Rust `AgentEvent` shape.
+
 - Added: a per-request usage ledger (`lib/TODO/-1123`, the Ruby half of the Rust `ledger`
   module). `Loop.run` returns `result[:ledger]`, a `UsageLedger` with one `LedgerEntry` per
   reply (the provider's response id when the reply carries its body, else the turn number;
