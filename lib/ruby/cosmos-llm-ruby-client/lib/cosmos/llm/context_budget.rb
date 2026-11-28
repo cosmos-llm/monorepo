@@ -92,6 +92,11 @@ module Cosmos
       # and lines were left out. Characters, not bytes, so UTF-8 stays
       # whole.
       #
+      # A result rendered with untrusted-content blocks keeps them
+      # balanced: a block the cut leaves open is closed before the marker
+      # and reopened after it ({Envelopes}), so the marker is never inside
+      # a block. Room for that comes out of the head and tail.
+      #
       # @param text [String]
       # @param max_chars [Integer]
       # @param head_ratio [Float]
@@ -99,10 +104,19 @@ module Cosmos
       def self.truncate(text, max_chars, head_ratio: 0.5)
         return text if text.length <= max_chars
 
-        room = [max_chars - ContextBudget::MARKER_ROOM, 0].max
+        key = ContextBudget::Envelopes.key_in(text)
+        room = [max_chars - ContextBudget::MARKER_ROOM - ContextBudget::Envelopes.room(key), 0].max
+        head, tail = head_and_tail(text, room, head_ratio)
+        omitted = marker(text[head.length...(text.length - tail.length)])
+        ContextBudget::Envelopes.repair_cut(key, head, tail).join(omitted)
+      end
+
+      # The head and tail that share +room+ characters.
+      #
+      # @api private
+      def self.head_and_tail(text, room, head_ratio)
         head = line_head(text, (room * head_ratio).floor)
-        tail = line_tail(text, room - head.length)
-        "#{head}#{marker(text[head.length...(text.length - tail.length)])}#{tail}"
+        [head, line_tail(text, room - head.length)]
       end
 
       # @api private
@@ -130,7 +144,7 @@ module Cosmos
         cut && cut < size / 2 ? tail[(cut + 1)..] : tail
       end
 
-      private_class_method :marker, :line_head, :line_tail
+      private_class_method :marker, :head_and_tail, :line_head, :line_tail
 
       # Whether a tool result's text is a stand-in for a result a tool has
       # already saved to a file (+"spilled": true+), which must not be cut
@@ -210,4 +224,5 @@ module Cosmos
   end
 end
 
+require 'cosmos/llm/context_budget/envelopes'
 require 'cosmos/llm/context_budget/fitting'

@@ -78,6 +78,24 @@ class TestAgentEventRedactor < Minitest::Test
     assert_equal 'ask [REDACTED:email]', failed['error']['reason']
   end
 
+  # The input events Tool::Loop writes: an id-only request field passes, a
+  # validation message is masked, and a timeout carries nothing to redact.
+  def test_loop_input_events_are_redacted
+    asked = redact('type' => 'input_requested',
+                   'request' => { 'id' => 'c1/1', 'key' => 'palette', 'kind' => 'form', 'call_id' => 'c1',
+                                  'prompt' => 'Path?', 'schema' => nil, 'scope' => 'run', 'on_timeout' => 'abort' })
+    assert_equal %w[c1/1 c1 palette run], asked['request'].values_at('id', 'call_id', 'key', 'scope')
+    assert_nil asked['request']['schema']
+    invalid = redact('type' => 'input_failed', 'request_id' => 'c1/1',
+                     'error' => { 'type' => 'invalid', 'message' => 'got /home/eve/x' })
+    assert_equal 'got [REDACTED:local_path]', invalid['error']['message']
+    timed = { 'type' => 'input_failed', 'request_id' => 'c2/1', 'error' => { 'type' => 'timed_out', 'after_ms' => 5 } }
+    assert_equal timed, redact(timed)
+    skipped = { 'type' => 'input_resolved', 'request_id' => 'c3/1',
+                'response' => { 'values' => nil, 'responded_by' => 'timeout' } }
+    assert_equal skipped, redact(skipped)
+  end
+
   def test_text_is_lexically_redacted_and_unknown_events_masked
     r = Observe::AgentEventRedactor.new(policy: Observe::PayloadPolicy.new)
     assert_equal 'mail [REDACTED:email]',

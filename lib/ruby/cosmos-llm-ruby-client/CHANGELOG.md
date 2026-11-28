@@ -1,5 +1,24 @@
 ## [Unreleased]
 
+- Added: the `prompt_digest` event is sent (1101 item 5). `Chat#report_prompt_digest(digest,
+  previous: nil)` sends a `PromptDigestEvent` with the digest and its drift from the last
+  digest the chat reported (or `previous:`, a digest or its `to_h`): `new_session` for the
+  first on a chat with no messages, `no_previous` on one with history, else
+  `digest.diff(previous)`. It returns the drift hash and keeps the digest
+  (`Chat#prompt_digest`, not saved in the state). `Chat#with_prompt_plan(plan)` sets the
+  instructions to a context-gem `PromptPlan`'s `render` and reports its `digest`. The
+  client does not depend on the context gem (any `render`/`digest`, `to_h`/`diff` will
+  do); the payload holds the Rust serde hashes only, section kinds, labels, hashes and
+  sizes, never prompt text.
+
+- Fixed: `ContextBudget.truncate` (1065) no longer cuts through an untrusted-content block
+  (1138) and leaves it open. When a result holds keyed `<untrusted-content key="…">` blocks
+  (the key is read from the first opener that starts a line, and only counts when its closer
+  is in the text too), a block the head leaves open is closed before the truncation marker
+  and a block the tail starts inside of is reopened after it with `continued="true"`, as the
+  Rust `untrusted::repair_cut`. Room for the repair comes out of the head and tail, so the
+  cut still fits `max_chars`.
+
 - Added `CancelToken.new(poll:)` (1121): a callable asked at every check of the token or a
   child of it; when it returns a reason the token cancels itself (and its children) with it.
   `Tool::Loop`'s deadlines are such a token, so every place that already checks the cancel

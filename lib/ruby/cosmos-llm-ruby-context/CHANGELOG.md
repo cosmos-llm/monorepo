@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Cache drift on the client instrumentation bus (1101 item 5): a chat given a
+  plan with `chat.with_prompt_plan(plan)` (cosmos-llm client) gets the plan's
+  rendering as its system prompt and sends a `prompt_digest` event with
+  `PlanDigest#to_h` and the `CacheDrift#to_h` from the last plan it was given.
+  No prompt text is in the event.
 - `PromptPlan` IR mirroring the Rust `cosmos-llm-context` plan: typed
   `PromptSection`s with kind, stability tier, position, precedence, cache
   hint and a `ProfilePredicate`, plus `RunProfile`. `to_h`/`from_h` use the

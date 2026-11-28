@@ -86,6 +86,8 @@ module Cosmos
             apply_tool_options(options[:tool_options] || {})
             @chat.with_context_budget(options[:context_budget]) if options[:context_budget]
             @lock = Mutex.new
+            @questions = LoopQuestions.new(options[:human_input], default_id: @chat.id,
+                                                                  emit: ->(e) { @lock.synchronize { @log.input(e) } })
             @steps_taken = 0
             @steps_before = 0
             @ledger = UsageLedger.new
@@ -155,6 +157,7 @@ module Cosmos
             add_results(calls, outcomes, aborted)
             ran = calls.size - capped_count(calls)
             if @interrupted || deadline_hit then interrupted
+            elsif @pending_input && !aborted then awaiting_input
             else after_tools(calls.first(ran), outcomes.first(ran), aborted)
             end
             outcomes
@@ -185,13 +188,15 @@ module Cosmos
 
           # The run so far: +{ text:, steps_taken:, reason:, usage:,
           # messages:, loop_detections:, chat:, halted:, ledger:,
-          # finish_reason:, verdict:, deadline:, timeline: }+ (see {Loop.run}).
+          # finish_reason:, verdict:, deadline:, timeline:, pending_input: }+
+          # (see {Loop.run}).
           #
           # @return [Hash]
           def result
             { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
               messages: history, loop_detections: @detections, chat: @chat, halted: @halted, ledger: ledger,
-              finish_reason: @final[:finish_reason], verdict: verdict, deadline: @deadline, timeline: timeline }
+              finish_reason: @final[:finish_reason], verdict: verdict, deadline: @deadline, timeline: timeline,
+              pending_input: @pending_input }
           end
 
           # The run's lifecycle marks and phases: sealed once the run is
@@ -232,6 +237,7 @@ module Cosmos
             @reason = nil
             @verdict = nil
             @interrupted = nil
+            @awaiting = @pending_input = nil
             @chat.messages.size
           end
 
@@ -451,6 +457,14 @@ module Cosmos
             stop!(:interrupted)
           end
 
+          # Ends the run on a question nobody in it can answer
+          # ({LoopQuestions}). The turn reads as interrupted, as the Rust
+          # +exec+ mode interrupts the core to stop for input.
+          def awaiting_input
+            @log.turn_finished(@steps_taken, :interrupted)
+            stop!(:awaiting_input)
+          end
+
           def finish_text_turn(text)
             @on_event&.call(:text, text)
             @log.turn_finished(@steps_taken, :end_turn)
@@ -617,9 +631,11 @@ module Cosmos
             calls.zip(decisions).map { |call, decision| settle(call, decision, results[call]) }
           end
 
-          # Runs one call unless the run's token was cancelled first.
+          # Runs one call unless the run's token was cancelled first, or an
+          # earlier call stopped the run for input.
           def guarded_call(call, usage)
             return [Outcome.error('error' => cut_short_text), :interrupted] if @token&.cancelled?
+            return [Outcome.error('error' => NOT_RUN_AWAITING), nil] if @awaiting
 
             @lock.synchronize { @log.tool_started(call) }
             result = Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
@@ -666,10 +682,16 @@ module Cosmos
           # can read. A {Halt} is unwrapped. Runs on a worker thread under
           # +concurrency:+, so it changes nothing on the run.
           #
-          # @return [Array(Outcome, Symbol, nil)] the outcome, and +:halted+
-          #   or +:interrupted+ when the tool halted or stopped for a cancel
+          # A question goes to {LoopQuestions} ({Cosmos::Llm::HumanInput.asking});
+          # one it cannot settle stops the run for input.
+          #
+          # @return [Array(Outcome, Symbol, nil)] the outcome, and +:halted+,
+          #   +:interrupted+ or +:awaiting+ when the tool halted, stopped for
+          #   a cancel or waits on a question
           def run_call(call)
-            value = Tool.with_call(call, on_progress: method(:progress)) { @dispatch.call(call) }
+            value = Tool.with_call(call, on_progress: method(:progress)) do
+              Cosmos::Llm::HumanInput.asking(call.id, resolver: @questions) { @dispatch.call(call) }
+            end
             return [Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}"), nil] if value.is_a?(Task)
             return [Outcome.from(value.content), :halted] if value.is_a?(Halt)
 
@@ -677,21 +699,32 @@ module Cosmos
           rescue ToolNotFoundError
             raise
           rescue InputRequiredError => e
-            [Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}"), nil]
+            await(call, e.request)
           rescue Cosmos::Llm::CancelledError
             [Outcome.error('error' => cut_short_text), :interrupted]
           rescue StandardError => e
             [Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e), nil]
           end
 
+          # The call stops the run for +request+; the turn's calls that have
+          # not started are not run.
+          def await(call, request)
+            @questions.awaiting(request)
+            @lock.synchronize { @awaiting ||= true }
+            [Outcome.error('error' => format(AWAITING_INPUT, name: call.name, prompt: request.prompt)),
+             :awaiting, request]
+          end
+
           # The outcome of one call, on the run's thread: its result, its
-          # refusal, or {INTERRUPTED}.
+          # refusal, or {INTERRUPTED}. The first call, in call order, that
+          # waits on a question gives the run its pending input.
           def settle(call, decision, result)
             return Outcome.error('error' => cut_short_text) if decision.nil?
             return refusal(decision) unless decision.allowed?
 
-            outcome, mark = result
+            outcome, mark, request = result
             @interrupted = true if mark == :interrupted
+            @pending_input ||= request if mark == :awaiting
             mark == :halted ? halted(call, outcome) : outcome
           end
 

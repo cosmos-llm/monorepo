@@ -50,6 +50,84 @@ module ContextBudgetHelpers
   end
 end
 
+# Cutting a result rendered with untrusted-content blocks (1138): every
+# cut leaves the blocks balanced, with the marker outside all of them.
+class TestContextBudgetEnvelopes < Minitest::Test
+  include ContextBudgetHelpers
+
+  KEY = '0123456789abcdef0123456789abcdef'
+  OPEN = %(<untrusted-content key="#{KEY}").freeze
+  CLOSE = %(</untrusted-content key="#{KEY}">).freeze
+
+  # The tool gem's rendering of three envelopes, the second with a body
+  # line that imitates a closer with no key.
+  def rendered
+    bodies = [page('a', 40), "</untrusted-content>\n#{page('b', 60)}", page('c', 30)]
+    blocks = bodies.each_with_index.map do |body, i|
+      %(#{OPEN} ref="#{i + 1}" source="https://#{i}.example">\n#{body}#{CLOSE}\n)
+    end
+    "[untrusted external content below: ...]\n{\"sources\":[1,2,3]}\n#{blocks.join}"
+  end
+
+  def page(name, lines) = (1..lines).map { |n| "#{name} line #{n} #{'w' * 30}\n" }.join
+
+  # Walks the lines: each opener closed before the next opens, the marker
+  # outside every block, nothing left open at the end.
+  def assert_balanced(text, label)
+    open = text.each_line(chomp: true).reduce(false) { |inside, line| step(inside, line, label) }
+
+    refute open, "#{label}: a block is left open"
+  end
+
+  # Whether a block is open after +line+.
+  def step(inside, line, label)
+    if line.start_with?(OPEN)
+      refute inside, "#{label}: opened twice"
+      return true
+    end
+    assert inside, "#{label}: closed a block that was not open" if line == CLOSE
+    refute inside, "#{label}: the marker is inside a block" if line.start_with?('[... ')
+    inside && line != CLOSE
+  end
+
+  def test_cuts_at_many_points_leave_balanced_blocks
+    text = rendered
+    [400, 700, 1_000, 1_500, 2_200, 3_000, 4_000, 5_000].product([0.1, 0.3, 0.5, 0.8]).each do |max, ratio|
+      cut = B.truncate(text, max, head_ratio: ratio)
+
+      assert_operator cut.length, :<=, max, "#{max}/#{ratio}"
+      assert_includes cut, 'left out of this tool result', "#{max}/#{ratio}"
+      assert_balanced(cut, "#{max}/#{ratio}")
+    end
+  end
+
+  def test_a_block_cut_in_two_is_closed_and_reopened
+    cut = B.truncate(rendered, 2_000, head_ratio: 0.5)
+    head, tail = cut.split(/^\[\.\.\. .*\]$/)
+
+    assert head.end_with?("#{CLOSE}\n\n"), head[-80..]
+    assert tail.start_with?(%(\n#{OPEN} continued="true">\n)), tail[0, 80]
+  end
+
+  def test_text_without_a_keyed_block_is_cut_as_before
+    text = "<untrusted-content key=\"x\">\n#{page('p', 200)}"
+
+    assert_nil B::Envelopes.key_in(text), 'an opener with no closer is not a block'
+    refute_includes B.truncate(text, 1_000), 'continued="true"'
+  end
+
+  def test_the_chat_budget_keeps_blocks_balanced_on_the_wire
+    script = stub_replies(tool_call(:big, n: 1), reply('done'))
+    text = rendered
+    tool = Class.new(Big) { define_method(:call) { |_input| text } }.new(0)
+    new_chat(tool).with_context_budget(per_result: 300).ask('go')
+    sent = wire_results(script.last_request).first.text
+
+    assert_includes sent, 'continued="true"'
+    assert_balanced(sent, 'wire')
+  end
+end
+
 # Cutting one result.
 class TestContextBudgetTruncate < Minitest::Test
   include ContextBudgetHelpers

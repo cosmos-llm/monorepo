@@ -218,12 +218,12 @@ module Cosmos
         assert_match(/ops_agent: Allow deploy\?/, error.message)
       end
 
-      def test_in_a_loop_the_waiting_subagent_is_an_error_result
-        stub_replies(tool_call(:ops_agent, task: 'Deploy api'), tool_call(:deploy, service: 'api'), 'gave up')
+      def test_in_a_loop_the_waiting_subagent_stops_the_run_awaiting_input
+        stub_replies(tool_call(:ops_agent, task: 'Deploy api'), tool_call(:deploy, service: 'api'))
         result = Tool::Loop.run(client: Cosmos::Llm.new(:openai, model: 'gpt-4o'), tools: [OpsAgent], user: 'go')
 
-        assert_equal 'gave up', result[:text]
-        assert_match(/ops_agent: Allow deploy\?.*cannot wait/m, result[:messages][2].text)
+        assert_equal [:awaiting_input, 'ops_agent: Allow deploy?'], [result[:reason], result[:pending_input].prompt]
+        assert_match(/ops_agent: Allow deploy\?.*stopped to wait/m, result[:messages][2].text)
         assert_equal 0, Deploy.runs
       end
 

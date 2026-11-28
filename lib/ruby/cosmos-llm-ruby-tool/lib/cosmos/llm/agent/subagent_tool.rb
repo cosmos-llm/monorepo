@@ -33,8 +33,9 @@ module Cosmos
       # and once answered runs the call again, which picks the subagent up
       # where it stopped, gives it the answer and lets it carry on. Where
       # nothing can wait (+Tool::Loop.run+, a direct +call+), the question
-      # raises {InputRequiredError}, which the loop returns to the model as
-      # an error. A subagent waiting on a task raises {SubagentError}.
+      # raises {InputRequiredError}, which ends a loop run with
+      # +:awaiting_input+ ({Tool::LoopQuestions}). A subagent waiting on a
+      # task raises {SubagentError}.
       #
       # @api private
       class SubagentTool

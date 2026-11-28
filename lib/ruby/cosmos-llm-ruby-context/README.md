@@ -254,6 +254,20 @@ listed by path with a hint to read them with the read tool.
 changed, and `digest.attribute(TokenCounts.new(input: n))` splits a token
 count across sections. The hashes match the Rust crate's for the same plan.
 
+`chat.with_prompt_plan(plan)` sets a chat's system prompt to the plan's
+rendering and sends a `prompt_digest` event with the digest and its drift
+from the last plan that chat was given (`new_session` for the first). The
+event carries section kinds, labels, hashes and sizes, never prompt text:
+
+```ruby
+Cosmos::Llm.subscribe('prompt_digest') { |e| warn e.payload.drift unless e.payload.drift['status'] == 'hit' }
+chat.with_prompt_plan(context.to_plan.prepare(profile))
+```
+
+A caller with only a `PlanDigest` uses `chat.report_prompt_digest(digest)`;
+pass `previous:` (a digest or its `to_h`) to compare with one saved before
+the chat was restored.
+
 ### Intent Signals
 
 An `IntentSignal` gates a large section on the user's own words. Its
