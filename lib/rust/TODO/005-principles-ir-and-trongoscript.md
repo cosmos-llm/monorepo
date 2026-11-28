@@ -78,6 +78,8 @@ truncation) are functions IR → IR.
 | `Proposal`, `ProposalTarget`, `Patch`, `SourceRef`, `ReviewPolicy`, `Review`, `ProposalBook` | `cosmos-llm-evaluate` | drafters; `ReviewPolicy::review*`, `gate` | `Proposal::apply_text` / `apply_demos` → memory, skills, signatures; stores | ../TODO/-1115 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |
 | `MemoryEntryDraft`, `ExtractionInput`, `ExtractionAttempt` | `cosmos-llm-memory` | `Extractor` (from a predict reply and a chat turn) | the store, `extraction.attempt` observers | ../TODO/-1107 |
+| `FeedbackNote`, `RuleDraft`, `Distillation` | `cosmos-llm-memory` | `FeedbackNote::from_feedback` (observe's `Feedback`); `heuristic_rules`, `RuleDistiller` (predict) | `RuleDraft::to_proposal` → evaluate's `Proposal`; `apply_proposal` → the store | ../TODO/-1108 |
+| `ConnectorTool`, `ArgHints`, `Synthesized`, `ExploreBudget`, `ExplorePlan`, `ExploreReport`, `ConnectorAttempt` | `cosmos-llm-memory` | `ConnectorTool::from_mcp` (MCP `tools/list`); config; `ToolArgSynth::from_schema`, `plan`, `Explore::run` | `ConnectorMemory` (predict) → drafts / the store | ../TODO/-1108 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |
 | `Record` (session log line) | `cosmos-llm-agent-core` | thread driver | log writer, replay | 200 |
 | `Op`, `Event` | `cosmos-llm-agent-core` | frontends / core | core / frontends | 210 |

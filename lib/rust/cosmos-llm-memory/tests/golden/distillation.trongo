@@ -1,0 +1,42 @@
+[
+  {
+    :v 1
+    :drafts [
+      {
+        :assertion "No placeholder text ships"
+        :check "No lorem ipsum or TODO copy anywhere in the output."
+        :verified_by "lint"
+        :source "llm"
+        :notes ["n1"]
+      }
+      {
+        :assertion "Charts need axis labels."
+        :check "Verify future artifacts satisfy: Charts need axis labels."
+        :verified_by "self-check scorecard"
+        :source "heuristic"
+        :notes ["n3"]
+      }
+    ]
+    :model {:status "succeeded" :drafts 1 :invalid 0}
+    :usage {:prompt_tokens 310 :completion_tokens 64}
+    :one_off ["n2"]
+    :known 0
+    :over_cap 0
+  }
+  {
+    :v 1
+    :drafts [
+      {
+        :assertion "Charts need axis labels."
+        :check "Verify future artifacts satisfy: Charts need axis labels."
+        :verified_by "self-check scorecard"
+        :source "heuristic"
+        :notes ["n3"]
+      }
+    ]
+    :model {:status "failed" :failure "truncated" :message "the model's reply was cut off at the token limit (max_tokens 256)"}
+    :notes_dropped ["n25"]
+    :known 1
+    :over_cap 0
+  }
+]

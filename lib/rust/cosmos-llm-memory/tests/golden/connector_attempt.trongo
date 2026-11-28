@@ -1,0 +1,14 @@
+[
+  {:v 1 :mode "propose" :sources 0 :status "skipped" :reason "no_sources"}
+  {
+    :v 1
+    :mode "write"
+    :sources 2
+    :status "succeeded"
+    :proposed [
+      {:type "reference" :name "PAY board" :body "Payments issues live on the Linear board PAY."}
+    ]
+    :written ["reference_pay_board"]
+    :dropped {:invalid 0 :repeated 0 :over_cap 0 :known 1}
+  }
+]

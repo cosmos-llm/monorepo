@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "budget": {
+    "servers": 5,
+    "reads_per_server": 14,
+    "reads_per_tool": 4,
+    "chars_per_source": 6000,
+    "chars_total": 80
+  },
+  "sources": [
+    {
+      "server": "linear",
+      "tool": "list_issues",
+      "args": {
+        "query": "payments",
+        "limit": 20
+      },
+      "text": "PAY-1 Ledger migration\nPAY-2 Refund flow"
+    },
+    {
+      "server": "slack",
+      "tool": "list_channels",
+      "args": {},
+      "text": "#payments-eng #ledger-oncall",
+      "truncated": true
+    }
+  ],
+  "chars_used": 68,
+  "skipped": [
+    {
+      "server": "linear",
+      "tool": "get_issue",
+      "type": "args",
+      "field": "issue_id",
+      "reason": "an id-like field with no hint"
+    },
+    {
+      "server": "linear",
+      "tool": "create_issue",
+      "type": "not_read_only"
+    },
+    {
+      "server": "slack",
+      "tool": "post_message",
+      "type": "no_read_only_hint"
+    }
+  ],
+  "unreached": [
+    {
+      "server": "linear",
+      "tool": "list_issues",
+      "reason": "char_budget"
+    },
+    {
+      "server": "drive",
+      "reason": "server_budget"
+    }
+  ],
+  "failed": [
+    {
+      "server": "notion",
+      "message": "tools/list: connection refused"
+    }
+  ],
+  "empty": 1,
+  "off_domain": 0
+}

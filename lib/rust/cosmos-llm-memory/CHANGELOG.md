@@ -4,6 +4,28 @@
 
 ### Added
 
+- `distill` (feature `extract`): `RuleDistiller` turns `FeedbackNote`s
+  (`from_feedback` reads a `cosmos_llm_observe::Feedback` reason) into
+  `RuleDraft`s. `heuristic_rules` always runs, one draft per note; the model
+  pass (`DistillRules` signature: `existing_rules, notes -> rules, one_off`)
+  generalizes and names one-off tweaks. `merge` puts model drafts first and
+  drops heuristic drafts they match or cover. Caps of 24 notes and 8 drafts;
+  rules already in memory dropped. A model failure, refusal or truncation
+  returns the heuristic drafts alone, with the failure on the
+  `Distillation`. Drafts are handed out as pending
+  `cosmos_llm_evaluate::proposal::Proposal`s, never written. Adds an
+  optional dependency on `cosmos-llm-observe` without default features.
+- `entry_proposal` and `apply_proposal`: a memory entry as a proposal, and
+  an approved proposal written as an active entry, idempotently.
+- `connector`: `ConnectorTool` (from MCP `tools/list`), `ToolArgSynth`
+  (arguments from a JSON Schema and `ArgHints`, or a skip), `score` and
+  `plan` (keyword ranking, −25 per required id-like field, round-robin under
+  an `ExploreBudget`), and `Explore` over the `Connector` trait, which calls
+  only `readOnlyHint: true` tools, drops meta lines and off-domain sources,
+  and reports what it skipped and did not reach in an `ExploreReport`. With
+  `extract`, `ConnectorMemory` extracts `connector`-sourced entries from a
+  report. `extract::SkipReason::NoSources` is new, and
+  `MemoryEntryDraft::to_entry_from` sets the source.
 - `rubric_from_snapshot` lowers the active `rule` entries into a
   `cosmos_llm_evaluate::rubric::Rubric` (id, name, `Check:` line), and
   `rubric_section` renders it as a tail `rule_pack` section with

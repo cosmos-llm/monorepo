@@ -1,0 +1,58 @@
+[
+  {
+    "server": "linear",
+    "name": "list_issues",
+    "description": "Recent issues assigned to me",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      }
+    },
+    "read_only": true
+  },
+  {
+    "server": "linear",
+    "name": "get_issue",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "issue_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "issue_id"
+      ]
+    },
+    "read_only": true
+  },
+  {
+    "server": "linear",
+    "name": "create_issue",
+    "input_schema": {
+      "type": "object"
+    },
+    "read_only": false
+  },
+  {
+    "server": "slack",
+    "name": "list_channels",
+    "input_schema": {
+      "type": "object"
+    },
+    "read_only": true
+  },
+  {
+    "server": "slack",
+    "name": "post_message",
+    "input_schema": {
+      "type": "object"
+    }
+  }
+]

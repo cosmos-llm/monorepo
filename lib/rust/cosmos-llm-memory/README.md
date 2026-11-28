@@ -167,10 +167,93 @@ redacted.
 turns, and `admission_score` compares drafts with its labels by type, so a
 change to the admission prompt can be measured.
 
+## Rules from feedback
+
+With `extract`, `distill::RuleDistiller` turns feedback notes into `rule`
+drafts: an assertion, a `Check:` line (what `rubric_from_snapshot` reads),
+and how it is verified.
+
+```rust
+use cosmos_llm_memory::distill::{FeedbackNote, RuleDistiller};
+
+let notes: Vec<FeedbackNote> = scores.iter().filter_map(FeedbackNote::from_feedback).collect();
+let d = RuleDistiller::new(model).distill(&store.snapshot()?, &notes).await;
+for p in d.proposals() {
+    book.submit(p); // a cosmos_llm_evaluate::proposal::ProposalBook
+}
+// later, once a ReviewPolicy or a person has approved one:
+cosmos_llm_memory::apply_proposal(&mut store, book.get_mut(&id).unwrap())?;
+```
+
+Two passes run. The heuristic pass always runs and makes one draft per note
+("Verify future artifacts satisfy: …"). The model pass generalizes related
+notes into fewer rules, says which notes each covers, and lists the notes
+that are one-off tweaks ("make THIS button green"). The model's drafts go
+first; a heuristic draft is dropped when a model draft has the same
+normalized assertion or covers all its notes, or when its note is one-off.
+Rules already in memory are dropped, at most 24 notes are read and at most 8
+drafts returned. The model's rules are parsed tolerantly: objects with any
+spelling of `verified_by`, or `Assertion: / Check: / Verified by:` text.
+
+When the model call fails, including a refusal or a reply cut off at the
+token limit, the heuristic drafts come back alone, each with source
+`heuristic`, and `Distillation::model` says why.
+
+Distilled rules are never written directly. A rule lands in the self-check
+rubric at the tail of every prompt, so one bad rule costs every later reply,
+and feedback is noisy. Each draft becomes a pending
+`cosmos_llm_evaluate::proposal::Proposal` (target `memory`, a `replace`
+patch holding the entry file, a `feedback` source per note), so a
+`ReviewPolicy` decides: a person, a trusted source, or an eval delta from
+`proposal::gate`. `apply_proposal` writes an approved one as an active entry
+with its provenance lines under the body. Applying it again writes nothing
+and does not turn back on an entry someone has unlinked.
+
+## Connector memory
+
+`connector` reads the tools a user has connected (usually MCP servers) under
+a budget, so memory can know what they work on before they say it.
+
+```rust
+use cosmos_llm_memory::connector::{ArgHints, ConnectorMemory, Explore, ExploreBudget};
+
+let report = Explore::new(connectors, ExploreBudget::default())
+    .hints(ArgHints::new().query("payments").since("2026-11-01"))
+    .run()
+    .await;
+let attempt = ConnectorMemory::new(model).extract(&mut store, &report).await;
+```
+
+- `ConnectorTool::from_mcp` lowers a `tools/list` entry. Only tools with
+  `readOnlyHint: true` are called; without the hint a tool is skipped.
+- `ToolArgSynth::from_schema(schema, hints)` fills arguments from the JSON
+  Schema: hint values by name, defaults, the first enum value, query, limit
+  and date fields from the hints. A required field it cannot fill, such as an
+  `id` or `*_id`, skips the tool. It is a pure function, useful for
+  smoke-testing an MCP server too.
+- `plan` ranks tools by keywords (+10 in the name, +3 in the description,
+  −25 per required id-like field) and lays out calls round-robin across
+  connectors. `ExploreBudget` defaults to 5 connectors, 14 reads per
+  connector, 4 per tool (several queries), 6000 characters per source and
+  24,000 in all.
+- `Explore::run` calls through the `Connector` trait, drops meta lines
+  ("Found 12 readable items", "next_cursor: …") and off-domain sources, cuts
+  each source, stops at the total, and returns an `ExploreReport` listing
+  what it skipped, did not reach (and why), and what failed.
+- `ConnectorMemory` (feature `extract`) sends the fenced sources to an
+  extraction signature and keeps `reference`, `project` and `user` drafts
+  with source `connector`, under the same cap, de-duplication and `write`
+  gate as the turn extractor.
+
+Tool output is untrusted. The report keeps it verbatim, and the prompt
+fences it and says it is data.
+
 ## IRs
 
 `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`,
-`RenderOptions`, and with `extract` `MemoryEntryDraft`, `ExtractionInput` and
-`ExtractionAttempt`, are data-only serde types with JSON and TrongoScript golden
-files under `tests/golden/`. The default `trongo` feature adds
-`trongo::{from_trongo, to_trongo}`.
+`RenderOptions`, `ConnectorTool`, `ArgHints`, `Synthesized`, `ExploreBudget`,
+`ExplorePlan` and `ExploreReport`, and with `extract` `MemoryEntryDraft`,
+`ExtractionInput`, `ExtractionAttempt`, `FeedbackNote`, `RuleDraft`,
+`Distillation` and `ConnectorAttempt`, are data-only serde types with JSON
+and TrongoScript golden files under `tests/golden/`. The default `trongo`
+feature adds `trongo::{from_trongo, to_trongo}`.

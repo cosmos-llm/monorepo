@@ -1,0 +1,47 @@
+{
+  "calls": [
+    {
+      "server": "linear",
+      "tool": "list_issues",
+      "args": {
+        "query": "payments",
+        "limit": 20
+      },
+      "score": 13
+    },
+    {
+      "server": "linear",
+      "tool": "list_issues",
+      "args": {
+        "query": "ledger",
+        "limit": 20
+      },
+      "score": 13
+    },
+    {
+      "server": "slack",
+      "tool": "list_channels",
+      "args": {},
+      "score": 10
+    }
+  ],
+  "skipped": [
+    {
+      "server": "linear",
+      "tool": "get_issue",
+      "type": "args",
+      "field": "issue_id",
+      "reason": "an id-like field with no hint"
+    },
+    {
+      "server": "linear",
+      "tool": "create_issue",
+      "type": "not_read_only"
+    },
+    {
+      "server": "slack",
+      "tool": "post_message",
+      "type": "no_read_only_hint"
+    }
+  ]
+}
