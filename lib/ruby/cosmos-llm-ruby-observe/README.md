@@ -259,6 +259,85 @@ packet.id  # stable over the run and the kept content
 `from_run` reads the run's `Transcript`, so tool payloads follow the payload
 policy. cosmos-llm-evaluate's `Proposals` cite a packet as a `SourceRef`.
 
+## AG-UI
+
+`AgUi::Encoder` turns a run's events (the `events:` log of `Tool::Loop.run`,
+or what cosmos-llm-backend's normalizers produce from a foreign agent) into
+[AG-UI](https://docs.ag-ui.com) 1.0 events, the protocol CopilotKit and
+other agent frontends read. It is the Ruby half of the Rust
+`cosmos-llm-agent-core` `ag_ui` module and produces the same frames, byte
+for byte, for the same events.
+
+```ruby
+enc = Observe::AgUi::Encoder.new('thread-1', 'run-1', redactor: Observe::AgentEventRedactor.new)
+frames = events.flat_map { |e| enc.encode(e) } + enc.finish
+frames.first.to_sse  # => "id: 1\ndata: {\"type\":\"RUN_STARTED\",...}\n\n"
+```
+
+Text and reasoning become bracketed `TEXT_MESSAGE_*` and `REASONING_*`
+events; tool calls become `TOOL_CALL_START`/`ARGS`/`END`/`RESULT`; approvals
+and questions for the user become `ACTIVITY_SNAPSHOT`s (`cosmos.approval`,
+`cosmos.input_request`). Events with no AG-UI counterpart (usage, loop
+warnings, deadlines, verdicts, the timeline) are sent whole as `CUSTOM`
+events named `cosmos.<type>`. `finish` ends the run with `RUN_ERROR` after
+an error that was not retried, otherwise `RUN_FINISHED`, whose outcome is
+`interrupt` while a question or approval is unanswered.
+
+Each frame has a `seq` that rises by one. The encoder is pure, so encoding a
+stored event log again gives the same numbering, and a client that
+reconnects with `Last-Event-ID: n` gets the frames after `n`
+(`AgUi.frames_after`). Pass a redactor for any feed a browser sees: without
+one, prompts, replies and tool payloads go out as they are.
+
+### Serving it over SSE
+
+`AgUi::SseBody` is a Rack response body. It encodes events as they arrive
+from anything with `each` (an array, a stored log, an `Enumerator` over a
+`Queue` the run writes to), skips what the client has already seen, and
+finishes the run. No Rack or Rails dependency is needed.
+
+```ruby
+# config.ru
+run lambda { |env|
+  body = Cosmos::Llm::Observe::AgUi::SseBody.new(
+    RunStore.events('run-1'), thread_id: 'thread-1', run_id: 'run-1',
+    after: Cosmos::Llm::Observe::AgUi.last_event_id(env),
+    redactor: Cosmos::Llm::Observe::AgentEventRedactor.new
+  )
+  Cosmos::Llm::Observe::AgUi.rack_response(body)
+}
+```
+
+In Rails, stream it from an `ActionController::Live` action:
+
+```ruby
+class RunEventsController < ApplicationController
+  include ActionController::Live
+
+  def show
+    run = current_user.runs.find(params[:id])
+    response.headers.merge!(Cosmos::Llm::Observe::AgUi::SSE_HEADERS)
+    body = Cosmos::Llm::Observe::AgUi::SseBody.new(
+      run.event_stream, # yields event hashes until the run ends
+      thread_id: run.conversation_id, run_id: run.id,
+      after: Cosmos::Llm::Observe::AgUi.last_event_id(request.env),
+      redactor: Cosmos::Llm::Observe::AgentEventRedactor.new
+    )
+    body.each { |chunk| response.stream.write(chunk) }
+  rescue ActionController::Live::ClientDisconnected
+    # The browser went away; it resumes with Last-Event-ID.
+  ensure
+    body&.close
+    response.stream.close
+  end
+end
+```
+
+`last_event_id` reads the `Last-Event-ID` header, or a `last_event_id` (or
+`after`) query parameter for clients that cannot set headers. The
+`on_close:` hook of `SseBody` runs when Rack closes the body, which is the
+place to stop a producer that is only running for this client.
+
 ## Development
 
 ```
