@@ -255,6 +255,28 @@ dropped with `round_not_open`. To read a reply as it streams, feed it to a
 `Tagged::StreamParser` built on the grammar and pass the events to
 `Critique.lower_transcript`.
 
+### Conformance
+
+`Conformance` measures whether a model follows a tagged output protocol, not
+whether its answers are right. A `Protocol` is a grammar, a `render` lambda
+(inputs to messages), and a `read` lambda (parsed events to an
+`Evaluate::Conformance::Observation`). Each reply is drained whole through a
+lenient parser, so a warning after the result still counts.
+
+```ruby
+protocol = Cosmos::Llm::Predict::Protocol.critique(panel, render: ->(inputs) { [{ role: 'user', content: inputs[:brief] }] })
+report = Cosmos::Llm::Predict::Conformance.new(protocol, client: client, model: 'claude-sonnet-4-5').run(devset)
+report.summary  # => "claude-sonnet-4-5 on critique: 90.0% shipped, 95.0% clean (...)"
+
+health = Cosmos::Llm::ModelHealth.new
+Cosmos::Llm::Predict::Conformance.record_health(health, report, ttl: 3600)
+```
+
+`record_health` marks the model degraded (source `conformance`) when a run had
+a protocol problem; a failed call marks nothing, since it is the provider's.
+Fallback routing (`Chat#with_fallbacks`) skips a marked model until the mark
+expires. A failed call is a `failed` row, so `run` never raises for one.
+
 ## Development
 
 ```

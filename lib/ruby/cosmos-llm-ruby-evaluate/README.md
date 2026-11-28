@@ -215,6 +215,32 @@ metric = Cosmos::Llm::Evaluate::Metrics.rubric_adherence(:reply, rubric: rubric)
 unclosed card stays in the prose. `rubric_adherence` measures what the model
 *reported*, not whether it complied: pair it with a judge or a lint metric.
 
+## Protocol conformance and the rollout ratchet
+
+Task metrics ask whether an answer is right; conformance asks whether the
+reply followed the output protocol well enough to use at all. A runner
+(`Predict::Conformance` in cosmos-llm-predict) records what it saw as a
+`Conformance::Observation`, and `Conformance.classify` applies open-design's
+ordered rules: a parser error is `degraded`, any other error `failed`, any
+warning `degraded` (even one after the result), a result missing a part
+`degraded`, a complete result `shipped`, and no result `failed`.
+
+```ruby
+c = Cosmos::Llm::Evaluate::Conformance
+c.classify(c::Observation.complete.with_warning('duplicate <SHIP> skipped')).reason  # => :warning
+
+report.summary  # => "mock-model on critique: 40.0% shipped, 80.0% clean (2/5 shipped, ...)"
+stat = Cosmos::Llm::Evaluate::Ratchet::DailyStat.from_report('2026-11-27', report)
+decision = Cosmos::Llm::Evaluate::Ratchet.evaluate(stats, Cosmos::Llm::Evaluate::Ratchet::Policy.new, '2026-11-27')
+decision.to_h  # => { "decision" => "hold", "reason" => { "kind" => "missing_days", "dates" => [...] }, ... }
+```
+
+`Ratchet.evaluate` is pure. It promotes only when every day of the window
+(14 by default) clears both the shipped (0.90) and clean-parse (0.95)
+thresholds, demotes when one day's shipped rate falls under half the shipped
+threshold, and otherwise holds with a reason that names the missing or failing
+days. The report, stats, policy and decisions share the Rust serde shapes.
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no

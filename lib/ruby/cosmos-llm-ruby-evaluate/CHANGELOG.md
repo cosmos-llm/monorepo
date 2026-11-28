@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added: `Conformance`, the Ruby half of the Rust `conformance` module. `Observation`,
+  `ResultState`, `Outcome`, `Row` and `Report` share the Rust serde shapes and round-trip its
+  `conformance_observation.json` and `conformance_report.json` goldens. `Conformance.classify`
+  applies open-design's ordered rules (parser error, other error, any warning, incomplete result,
+  shipped, no result); `Report` gives shipped and clean-parse rates, a summary line, and the first
+  protocol problem to mark a model's health with.
+- Added: `Ratchet`, the Ruby half of the Rust `ratchet` module. `Ratchet.evaluate(stats, policy,
+  today)` is pure and returns a `Decision`: promote only when every day of the window clears both
+  thresholds, demote below half the shipped threshold, otherwise hold with a `HoldReason` naming
+  the missing or failing days. `DailyStat`, `Policy` and `Decision` round-trip the Rust
+  `ratchet_*.json` goldens.
 - Added: `Rubric`, `RubricRule`, `Scorecard`, `ScorecardRow`, `Segment` and `Coverage`, the Ruby
   half of the Rust `rubric` module; they round-trip its `rubric.json`, `scorecard.json` and
   `rubric_coverage.json` goldens. `Rubric#prompt_text` and `#scorecard_schema` match Rust.
