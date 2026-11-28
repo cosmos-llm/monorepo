@@ -8,6 +8,15 @@ require_relative 'observe/rules'
 require_relative 'observe/redactor'
 require_relative 'observe/payload'
 require_relative 'observe/events'
+require_relative 'observe/agent_events'
+require_relative 'observe/export'
+require_relative 'observe/export/jsonl'
+require_relative 'observe/export/memory'
+require_relative 'observe/export/shadow'
+require_relative 'observe/export/langfuse'
+require_relative 'observe/feedback'
+require_relative 'observe/trace'
+require_relative 'observe/transcript'
 
 module Cosmos
   module Llm
@@ -20,7 +29,21 @@ module Cosmos
     #   output pass, are masked, or are dropped. The default is to drop, and
     #   dropped payloads never echo the tool's name.
     # - {EventRedactor} applies both to the +(kind, payload)+ events of
-    #   +Cosmos::Llm::Tool::Loop+.
+    #   +Cosmos::Llm::Tool::Loop+, and {AgentEventRedactor} to its +events:+
+    #   log (the Rust +AgentEvent+ shape).
+    #
+    # Trace export (lib/TODO/-1125), the Ruby half of the crate's +export+:
+    #
+    # - {TraceBuilder} turns a run's events into redacted {TraceEvent}s with
+    #   stable ids ({Observe.event_id}, byte-identical to Rust's), in an
+    #   {ExportBatch}, which only redacting paths build.
+    # - Exporters ({JsonlExporter}, {MemoryExporter}, {Langfuse::Exporter}
+    #   over a host transport, {Shadow} for a migration) return one
+    #   {Delivery} per event and never raise into the run; {DeliveryState}
+    #   keeps them from sending an id twice. {ExportHub} fans out, and can
+    #   subscribe to the instrumentation bus ({BusTrace}).
+    # - {Feedback} is a score event and a {FeedbackLabel}; {Transcript} a
+    #   readable JSONL transcript.
     #
     # The rules and the shared fixtures belong to the Rust crate
     # +cosmos-llm-observe+ ({RUST_CRATE_DIR}); this gem reads the same rules

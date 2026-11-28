@@ -163,6 +163,55 @@ Cosmos::Llm::Tool::Loop.run(
 events.counts # => { "email" => 2, "tool_input" => 1, ... }
 ```
 
+## Trace export
+
+`Loop.run(events:)` writes the run's events in the Rust `AgentEvent` shape.
+`TraceBuilder` turns them into redacted `TraceEvent`s: every event goes
+through an `AgentEventRedactor` (the Rust `EventRedactor`), adjacent deltas
+are merged first so a secret split across two of them is still caught, and
+each event gets a stable id,
+`sha256("cosmos-llm-observe/event/v1\n{purpose}\n{type}\n{run_id}/{seq}")`,
+the same bytes Rust computes. Exporting a run twice repeats every id.
+
+```ruby
+Observe = Cosmos::Llm::Observe
+
+trace = Observe::TraceBuilder.new('run-1')
+result = Cosmos::Llm::Tool::Loop.run(client: client, tools: tools, user: msg, events: trace)
+
+hub = Observe::ExportHub.new
+                        .with(Observe::JsonlExporter.append('traces.jsonl'))
+                        .with(Observe::Langfuse::Exporter.new(my_transport))
+hub.export(trace.take_batch) # => [["jsonl", [Delivery, ...]], ["langfuse", [...]]]
+hub.record_feedback(Observe::Feedback.thumbs('run-1', false, 'edited the wrong file'))
+```
+
+- An `ExportBatch` is only built by a redacting path (`TraceBuilder`,
+  `Feedback#to_batch`, `BusTrace`, or `ExportBatch.masked`).
+- An exporter's `export(batch)` returns one `Delivery` per event, delivered
+  or dropped with a typed `DropReason`, and never raises into the run;
+  `DeliveryState` (`{idempotency_key, status, attempts}` per id) skips what
+  was already delivered and can be saved and reloaded.
+- `JsonlExporter` writes a `{"type":"header","schema":"cosmos-llm-trace","v":1}`
+  line, then one event per line. `MemoryExporter` keeps events in process.
+- `Langfuse::Exporter` holds the network-free half of Langfuse ingestion
+  (`event-create` / `score-create` mapping, per-event errors in a 207,
+  retries only on 429 and 5xx) and sends through a transport you provide:
+  any object with `post_json(path, body)` returning a `Langfuse::Response`.
+- `Shadow.new(primary, candidate)` sends through the primary and, in `:dual`
+  mode, compares the candidate's locally built payload (`matched` or
+  `mismatch` with JSON-pointer paths) without sending it.
+- `ExportHub#subscribe(Cosmos::Llm, run_id:)` exports the instrumentation
+  bus's events (which carry no content) as they arrive.
+- `Feedback` is a score event with one id per run and name, and a
+  `FeedbackLabel` for eval records.
+- `Transcript` (and `Transcript.export_jsonl(prompt, events)`) writes a
+  readable JSONL transcript: merged text and thinking blocks, whole tool
+  calls and results, telemetry dropped.
+
+The IRs round-trip the Rust crate's `tests/golden/*.json`. There is no OTLP
+exporter yet, in either language.
+
 ## Development
 
 ```

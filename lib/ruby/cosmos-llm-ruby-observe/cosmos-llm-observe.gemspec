@@ -9,7 +9,7 @@ Gem::Specification.new do |spec|
   spec.authors = ['Durable Programming Team']
   spec.email = ['djberube@cosmos-llm.com']
 
-  spec.summary = 'Secret and PII redaction, and fail-closed tool payload policy, for LLM logs and traces'
+  spec.summary = 'Secret and PII redaction, fail-closed tool payload policy, and trace exporters for LLM traces'
   spec.description = 'Cosmos-LLM-Observe replaces secrets and PII in text with [REDACTED:<kind>] placeholders ' \
                      'using ordered rules shared with the Rust crate, and decides per tool whether its payloads ' \
                      'pass, are masked, or are dropped before anything is logged or exported.'
