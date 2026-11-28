@@ -15,6 +15,7 @@ require_relative 'memory/store'
 require_relative 'memory/files'
 require_relative 'memory/markdown_store'
 require_relative 'memory/extract'
+require_relative 'memory/rubric'
 
 module Cosmos
   module Llm

@@ -211,6 +211,126 @@ module Cosmos
           Score.new(value: judgment.passed.length.to_f / denominator, usage: score.usage, detail: judgment)
         end
 
+        # Lints a text field with a {Lint::Linter} (the Rust +metrics::lint+).
+        #
+        # Scores {Lint.score}, +1 - Σ weight(severity)+ floored at zero, or
+        # with +gate: true+ scores 1.0 when there is no P0 finding and 0.0
+        # otherwise. A non-string field is linted as its JSON text; a missing
+        # field scores zero.
+        #
+        # @param field [Symbol] the prediction field to lint
+        # @param linter [Lint::Linter, nil] defaults to {Lint::Linter.default}
+        # @param rules [Array<Lint::Rule, Hash>, nil] rules replacing the
+        #   default pack, when no linter is given
+        # @param gate [Boolean] score as a no-P0 gate
+        # @return [Proc] a metric
+        # @example
+        #   Metrics.lint(:copy, gate: true)
+        def lint(field = :answer, linter: nil, rules: nil, gate: false)
+          linter ||= rules ? Lint::Linter.new(rules) : Lint::Linter.default
+          lambda do |_example, prediction|
+            value = value_of(prediction, field)
+            next 0.0 if value.nil?
+
+            findings = linter.run(value.is_a?(String) ? value : JSON.generate(value))
+            next(Lint.count(findings, :p0).zero? ? 1.0 : 0.0) if gate
+
+            Lint.score(findings)
+          end
+        end
+
+        # The chosen round's composite as a fraction of the panel's scale,
+        # read from a {CritiqueReport} (or its hash) the program put in
+        # +field+ (the Rust +metrics::critique_composite+). +Predict::Critique+
+        # puts one in its prediction's +critique+ field.
+        #
+        # A failed run, or a chosen round no judge scored, scores zero; a
+        # missing field scores zero. Pair it with {critique_no_blockers} to
+        # gate a devset on "no blocking items" separately from the score.
+        #
+        # @param field [Symbol] the prediction field holding the report
+        # @return [Proc] a metric
+        # @raise [MetricError] (when scoring) for a field that is not a report
+        def critique_composite(field = :critique)
+          lambda do |_example, prediction|
+            report = critique_report(prediction, field)
+            next 0.0 if report.nil? || report.composite.nil?
+
+            (report.composite / report.scale).clamp(0.0, 1.0)
+          end
+        end
+
+        # 1.0 when the chosen round of a recorded critique run has no
+        # must-fix items, else 0.0; a failed run scores zero (the Rust
+        # +metrics::critique_no_blockers+). See {critique_composite}.
+        #
+        # @param field [Symbol] the prediction field holding the report
+        # @return [Proc] a metric
+        def critique_no_blockers(field = :critique)
+          lambda do |_example, prediction|
+            critique_report(prediction, field)&.must_fix_count&.zero? ? 1.0 : 0.0
+          end
+        end
+
+        # @api private
+        def critique_report(prediction, field)
+          value = value_of(prediction, field)
+          return nil if value.nil?
+          return value if value.is_a?(CritiqueReport)
+
+          CritiqueReport.from_h(value)
+        rescue KeyError, TypeError, ArgumentError, NoMethodError => e
+          raise MetricError, "field '#{field}' is not a critique report: #{e.message}"
+        end
+
+        # How fully the model's scorecard in +field+ reports compliance with
+        # +rubric+ (the Rust +metrics::rubric_adherence+).
+        #
+        # The field holds either the reply text, searched for a
+        # +<scorecard>+ block, or the scorecard itself ({Scorecard} or its
+        # hash). Scores {Coverage#adherence}, the fraction of rules covered by
+        # a row that did not fail, or with +gate: true+ 1.0 only when the
+        # coverage is +pass+ (or +skipped+). A missing field or scorecard
+        # scores zero; an empty rubric scores 1.0.
+        #
+        # This measures what the model *reported*, not what it did: a model
+        # can claim a rule it broke. Pair it with {judge} or {lint}.
+        #
+        # @param field [Symbol] the prediction field holding the reply or card
+        # @param rubric [Rubric, Hash, nil] the rubric; or give +rules:+
+        # @param rules [Array<RubricRule, Hash>, nil] the rubric's rules
+        # @param gate [Boolean] score 1.0 only on a +pass+
+        # @return [Proc] a metric
+        # @raise [ConfigurationError] when neither +rubric+ nor +rules+ is given
+        # @raise [MetricError] (when scoring) for a field that is neither text nor a scorecard
+        # @example
+        #   Metrics.rubric_adherence(:reply, rules: [{ 'id' => 'tone', 'assertion' => 'Plain words' }])
+        def rubric_adherence(field = :answer, rubric: nil, rules: nil, gate: false)
+          raise ConfigurationError, 'rubric_adherence needs rubric: or rules:' if rubric.nil? && rules.nil?
+
+          rubric = Rubric.from_h(rubric) if rubric.is_a?(Hash)
+          rubric ||= Rubric.new(rules: rules)
+          lambda do |_example, prediction|
+            coverage = rubric_coverage(rubric, value_of(prediction, field), field)
+            next coverage.adherence unless gate
+
+            %w[pass skipped].include?(coverage.status) ? 1.0 : 0.0
+          end
+        end
+
+        # @api private
+        def rubric_coverage(rubric, value, field)
+          case value
+          when nil then RubricCoverage.check(rubric, nil)
+          when String then RubricCoverage.check_output(rubric, value)
+          when Scorecard then RubricCoverage.check(rubric, value)
+          when Hash then RubricCoverage.check(rubric, Scorecard.from_h(value))
+          else raise MetricError, "field '#{field}' is neither text nor a scorecard"
+          end
+        rescue ArgumentError, KeyError => e
+          raise MetricError, "field '#{field}' is neither text nor a scorecard: #{e.message}"
+        end
+
         # Builds a metric that passes only when every supplied metric passes.
         #
         # @param metrics [Array<#call>] the metrics to combine

@@ -150,6 +150,22 @@ user text, so redact the attempt before you log it.
 you can measure the effect of a prompt change. A packaged gem carries a copy
 of the devset, which `rake data:sync` writes before `rake build`.
 
+## Rules as a self-check rubric
+
+Active `rule` entries can become a rubric the model scores its own output
+against. `Memory.rubric_from_snapshot` lowers them into a
+`Cosmos::Llm::Evaluate::Rubric` (id = entry id, assertion = name, check = the
+body's `Check:` line, else the description, else the body), and
+`Memory.rubric_section` renders it as a `rule_pack` section at the tail of the
+prompt plan. `Evaluate::RubricCoverage.check_output` then audits the
+`<scorecard>` the model emits.
+
+```ruby
+rubric = Cosmos::Llm::Memory.rubric_from_snapshot(store.snapshot)
+section = Cosmos::Llm::Memory.rubric_section(rubric)  # nil when no rule is active
+Cosmos::Llm::Evaluate::RubricCoverage.check_output(rubric, reply).status  # => "pass", "fail", "missing", ...
+```
+
 ## IRs
 
 | IR | Shape |

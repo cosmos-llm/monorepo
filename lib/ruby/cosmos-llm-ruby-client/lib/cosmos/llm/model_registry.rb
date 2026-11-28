@@ -242,11 +242,19 @@ module Cosmos
   # Access to the shared {Llm::ModelRegistry}.
   module Llm
     class << self
+      # The registry of the current context
+      # ({Cosmos::Llm.current_configuration}): the shared one
+      # ({shared_model_registry}) unless that context has its own
+      # ({Configuration#model_registry}).
+      #
+      # @return [ModelRegistry]
+      def model_registry = current_configuration.model_registry
+
       # The shared {ModelRegistry}, loaded on first use from the snapshot and
       # the user override files.
       #
       # @return [ModelRegistry]
-      def model_registry
+      def shared_model_registry
         @model_registry || ModelRegistry::SHARED_LOCK.synchronize { @model_registry ||= ModelRegistry.load }
       end
 

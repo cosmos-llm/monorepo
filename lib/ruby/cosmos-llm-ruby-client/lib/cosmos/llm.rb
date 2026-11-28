@@ -98,24 +98,26 @@ module Cosmos
   # @see Cosmos::Llm::Configuration
   module Llm
     class << self
-      # @return [Configuration] The global configuration instance
-      attr_accessor :configuration
+      # The default configuration, which {.default_context} reads. Built on
+      # first use from the config file and the environment.
+      #
+      # @return [Configuration]
+      def configuration = @configuration ||= Configuration.new
 
-      # Returns the current configuration instance.
+      # Replaces the default configuration (nil builds a fresh one on next
+      # use).
       #
-      # This is an alias for the configuration accessor, provided for convenience.
-      #
-      # @return [Configuration] The global configuration instance
+      # @param config [Configuration, nil]
+      attr_writer :configuration
+
+      # @return [Configuration] {.configuration}
       # @see #configuration
       def config
         configuration
       end
 
-      # Creates a new LLM client for the specified provider.
-      #
-      # This is a convenience method that creates a new Client instance with the
-      # given provider and options. It's equivalent to calling
-      # `Cosmos::Llm::Client.new(provider, options)`.
+      # Creates a new LLM client for the specified provider, in the
+      # current context ({.current_context}).
       #
       # @param provider [Symbol, String] The provider name (e.g., :openai, :anthropic)
       # @param options [Hash] Configuration options for the client
@@ -127,15 +129,13 @@ module Cosmos
       #   client = Cosmos::Llm.new(:openai, api_key: 'sk-...', model: 'gpt-4')
       # @example Create an Anthropic client
       #   client = Cosmos::Llm.new(:anthropic, api_key: 'sk-ant-...')
-      def new(provider=nil, options = {})
+      def new(provider = nil, options = {})
         Client.new(provider, options)
       end
     end
 
-    # Configures the global LLM settings.
-    #
-    # This method initializes or yields the global configuration instance,
-    # allowing you to set API keys, default providers, and other global options.
+    # Configures the default settings (+Cosmos::Llm.configuration+). A
+    # {ConfigContext} made before keeps the copy it took.
     #
     # @yield [configuration] The configuration instance to modify
     # @yieldparam configuration [Configuration] The global configuration object
@@ -146,43 +146,28 @@ module Cosmos
     #     config.anthropic.api_key = 'sk-ant-...'
     #     config.default_provider = 'openai'
     #   end
-    # @example Configure from environment
-    #   # Environment variables are automatically loaded
-    #   ENV['CLLM__OPENAI__API_KEY'] = 'sk-...'
-    #   Cosmos::Llm.configure do |config|
-    #     # Additional programmatic configuration
-    #   end
     def self.configure
-      self.configuration ||= Configuration.new
       yield(configuration)
     end
 
-    # Creates a quick completion with minimal setup.
-    #
-    # This is a convenience method for one-off completions that automatically
-    # creates a client, performs the completion, and returns the text result.
+    # One completion, returning its text, in the current context.
     #
     # @param text [String] The input text to complete
-    # @param provider [Symbol] The provider to use (default: :openai)
-    # @param model [String] The model to use (required)
+    # @param provider [Symbol, nil] defaults to the configured +default_provider+
+    # @param model [String, nil] defaults to the provider section's
+    #   +model+; one of them is required
     # @param options [Hash] Additional options for the client
     # @return [String] The completion text
     # @raise [ArgumentError] If required parameters are missing
     # @example Quick completion with OpenAI
     #   result = Cosmos::Llm.complete('What is Ruby?', model: 'gpt-4')
     #   puts result
-    # @example Quick completion with Anthropic
-    #   result = Cosmos::Llm.complete('Explain AI', provider: :anthropic, model: 'claude-3-opus-20240229')
-    #   puts result
-    def self.complete(text, provider: :openai, model: nil, **options)
-      raise ArgumentError, 'text is required' if text.nil? || text.to_s.strip.empty?
-      raise ArgumentError, 'model is required' if model.nil? || model.to_s.strip.empty?
-
-      client = new(provider, options.merge(model: model))
-      client.complete(text)
+    def self.complete(text, provider: nil, model: nil, **options)
+      current_context.complete(text, provider: provider, model: model, **options)
     end
 
-    # Starts a {Chat}, or, given messages, sends one chat completion.
+    # Starts a {Chat}, or, given messages, sends one chat completion, in
+    # the current context.
     #
     # Without +messages+ it returns a {Chat} on a new client: the
     # conversation object, whose settings stick and whose {Chat#ask} returns
@@ -190,67 +175,51 @@ module Cosmos
     # request, returning the provider's response object.
     #
     # @param messages [Array<Hash>, nil] Array of message hashes with :role and :content
-    # @param provider [Symbol] The provider to use (default: :openai)
-    # @param model [String] The model to use (required with +messages+)
+    # @param provider [Symbol, nil] defaults to the configured +default_provider+
+    # @param model [String, nil] defaults to the provider section's
+    #   +model+ (one is required with +messages+)
     # @param options [Hash] Additional options for the client and request
     # @return [Chat, Object] a chat, or the chat response object
     # @raise [ArgumentError] If required parameters are missing
     # @example A conversation
     #   chat = Cosmos::Llm.chat(provider: :anthropic, model: 'claude-sonnet-4-6')
     #   chat.ask('Hello!').text
-    # @example Simple chat
-    #   response = Cosmos::Llm.chat(
-    #     [{ role: 'user', content: 'Hello!' }],
-    #     model: 'gpt-4'
-    #   )
-    #   puts response.choices.first.message.content
-    def self.chat(messages = nil, provider: :openai, model: nil, **options)
-      return Chat.new(provider: provider, model: model, **options) if messages.nil?
-      raise ArgumentError, 'messages are required' if messages.empty?
-      raise ArgumentError, 'model is required' if model.nil? || model.to_s.strip.empty?
-
-      request_keys = %i[temperature max_tokens top_p frequency_penalty presence_penalty]
-      request_params = options.select { |k, _| request_keys.include?(k) }
-      client_options = options.reject { |k, _| request_keys.include?(k) }
-
-      client = new(provider, client_options.merge(model: model))
-      client.chat(messages: messages, **request_params)
+    def self.chat(messages = nil, provider: nil, model: nil, **options)
+      current_context.chat(messages, provider: provider, model: model, **options)
     end
 
-    # Embeds text with a new client and returns an {Embedding}.
+    # Embeds text with a new client and returns an {Embedding}, in the
+    # current context.
     #
     # @param input [String, Array<String>]
-    # @param provider [Symbol, String]
-    # @param model [String] the embedding model (required)
+    # @param provider [Symbol, String, nil] defaults to the configured +default_provider+
+    # @param model [String, nil] defaults to the provider section's
+    #   +embedding_model+; one of them is required
     # @param dimensions [Integer, nil] see {Client#embedding}
     # @param options [Hash] client options (+api_key:+, +base_url:+,
     #   +egress_policy:+, ...)
     # @return [Embedding] one vector per input, in input order
     # @example
     #   Cosmos::Llm.embed(%w[cat dog], provider: :openai, model: 'text-embedding-3-small').vectors.size # => 2
-    def self.embed(input, provider: :openai, model: nil, dimensions: nil, **options)
-      raise ArgumentError, 'model is required' if model.nil? || model.to_s.strip.empty?
-
-      new(provider, options).embedding(input, model: model, dimensions: dimensions)
+    def self.embed(input, provider: nil, model: nil, dimensions: nil, **options)
+      current_context.embed(input, provider: provider, model: model, dimensions: dimensions, **options)
     end
 
     # Lists available models for a provider.
     #
-    # @param provider [Symbol] The provider name (default: :openai)
+    # @param provider [Symbol, nil] defaults to the configured +default_provider+
     # @param options [Hash] Provider options (e.g., api_key)
     # @return [Array<String>] List of available model IDs
     # @example List OpenAI models
     #   models = Cosmos::Llm.models(:openai)
     #   puts models.inspect
-    def self.models(provider = :openai, **options)
-      client = new(provider, options)
-      client.models
+    def self.models(provider = nil, **options)
+      current_context.models(provider, **options)
     end
   end
 end
 
-Cosmos::Llm.configure do
-end
+require 'cosmos/llm/config_context'
 
 require 'cosmos/llm/usage'
 require 'cosmos/llm/embedding'

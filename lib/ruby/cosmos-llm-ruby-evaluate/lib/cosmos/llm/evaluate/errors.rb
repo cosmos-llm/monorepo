@@ -9,6 +9,11 @@ module Cosmos
       # Raised when an evaluation is configured with invalid arguments.
       class ConfigurationError < Error; end
 
+      # Raised by a metric when the field it scores holds a value of the
+      # wrong shape (e.g. a critique metric given something that is not a
+      # {CritiqueReport}).
+      class MetricError < Error; end
+
       # Raised when a judge's reply cannot be read as a judgment.
       class JudgeError < Error; end
 

@@ -212,7 +212,7 @@ module Cosmos
         private
 
         def configuration
-          Cosmos::Llm.respond_to?(:configuration) ? Cosmos::Llm.configuration : nil
+          Cosmos::Llm.respond_to?(:current_configuration) ? Cosmos::Llm.current_configuration : nil
         end
       end
     end

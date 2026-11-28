@@ -4,6 +4,11 @@
 
 ### Added
 
+- `Memory.rubric_from_snapshot`: the active `rule` entries, in index order, as a
+  `Cosmos::Llm::Evaluate::Rubric` (the check is the body's `Check:` line, else
+  the description, else the body), and `Memory.rubric_section`, which renders
+  it as a `rule_pack` section at the tail with `conversation` stability and the
+  label `rubric`. The gem now depends on `cosmos-llm-evaluate`.
 - `Extract::Extractor`: proposes memory entries from a chat turn through the
   `MemoryExtraction` predict signature, with the admission test as its
   instructions. Plain code after the call applies the type filter, an

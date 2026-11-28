@@ -140,6 +140,81 @@ verdict. The row is recorded as errored (`JudgeSkippedError`), with a skipped
 `dims`, `must_fix`, `notes`), plus `verdicts` and `skipped`. Use
 `Judge.new(scale: 10)` to score on the panel's scale.
 
+## Lint
+
+`Lint` runs cheap regex rules over output text. A rule is data (`id`,
+`severity` `p0`/`p1`/`p2`, `patterns`, `message`, `fix`), so a pack loads
+from the same JSON file as the Rust crate's `LintPack`; patterns are compiled
+with `(?u)` so `\b`, `\d` and `\s` are Unicode-aware, as in Rust. The default
+pack flags invented metrics, filler copy and unresolved placeholders.
+
+```ruby
+findings = Cosmos::Llm::Evaluate::Lint::Linter.default.run('Ships 10x faster. TODO: pricing')
+puts Cosmos::Llm::Evaluate::Lint.repair_message(findings, 'landing copy')
+
+metric = Cosmos::Llm::Evaluate::Metrics.lint(:copy)              # 1 - weighted findings
+gate   = Cosmos::Llm::Evaluate::Metrics.lint(:copy, gate: true)  # 1.0 when no P0 finding
+```
+
+`repair_message` sorts findings worst first, counts them per severity, clips
+snippets to 200 characters, and asks for the corrected output alone.
+`Predict::Refine` (in cosmos-llm-predict) feeds it back to the model.
+
+## Judge panel
+
+A `Panel` drives revisions rather than giving one score. Each round several
+judges score a draft and list blocking problems; the draft ships only when
+the composite clears the threshold *and* no must-fix item is left. The
+composite is re-normalized over the judges that actually scored, so a judge
+whose call was cut off or refused (no score) does not drag it to zero. A
+weight-0 seat is heard but does not score. A judge whose must-fix list copies
+another judge's raises a `weak_debate` warning.
+
+```ruby
+panel = Cosmos::Llm::Evaluate::Panel.new(
+  judges: [{ 'role' => 'author', 'weight' => 0 }, { 'role' => 'critic', 'weight' => 0.6 },
+           { 'role' => 'copy', 'weight' => 0.4 }],
+  threshold: 8.0, max_rounds: 3, fallback: 'ship_best'
+)
+judgment = Cosmos::Llm::Evaluate::Judgment
+round = panel.close_round(1, [judgment.new(role: 'critic', score: 9.0, must_fix: ['Cite the benchmark.']),
+                              judgment.new(role: 'copy', score: 8.0)])
+round.composite  # => 8.6
+round.decision   # => "revise"
+```
+
+`Panel`, `Round` and `CritiqueReport` share the Rust serde shapes, and the
+judgments are the same `Judgment` the LLM judge returns. `Predict::Critique`
+(in cosmos-llm-predict) runs the loop; `Metrics.critique_composite` and
+`Metrics.critique_no_blockers` score a recorded run separately, so a devset
+can gate on "no blockers".
+
+## Rule self-check
+
+A `Rubric` asks the model to check its output against every rule, fix
+failures in place, and emit one `<scorecard>` block; `RubricCoverage` audits
+the card with open-design's matching rule (a row covers a rule by id, by a
+substring of the assertion or check, or by two shared significant words).
+
+```ruby
+rubric = Cosmos::Llm::Evaluate::Rubric.new(rules: [
+  { 'id' => 'no-filler', 'assertion' => 'No placeholder copy' },
+  { 'id' => 'cite-numbers', 'assertion' => 'Every statistic cites its source' }
+])
+rubric.prompt_text       # the self-check instructions, for the end of the system prompt
+rubric.scorecard_schema  # the same card as a structured-output schema
+
+coverage = Cosmos::Llm::Evaluate::RubricCoverage.check_output(rubric, reply)
+coverage.status     # => "pass", "fail", "missing" or "skipped"
+coverage.uncovered  # => rule ids no row covers
+
+metric = Cosmos::Llm::Evaluate::Metrics.rubric_adherence(:reply, rubric: rubric)
+```
+
+`RubricCoverage.split` cuts a reply into prose and cards; a malformed or
+unclosed card stays in the prose. `rubric_adherence` measures what the model
+*reported*, not whether it complied: pair it with a judge or a lint metric.
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no

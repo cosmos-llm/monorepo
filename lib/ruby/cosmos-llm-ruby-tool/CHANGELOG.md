@@ -57,6 +57,10 @@
   turns from 1 and has its own `max_steps`; `result[:steps_taken]` and `result[:usage]` count
   every attempt.
 
+- `Loop.run` runs a turn's tool calls with its client's `ConfigContext` current
+  (cosmos-llm 1055), on worker threads too, so a subagent or a client a tool builds
+  uses the same tenant's keys and settings.
+
 - Added: `Tool::IdempotencyKeys`, a bounded, thread-safe LRU set of keys. Its
   `commit_after_success(key) { ... }` records the key only when the block
   returns without raising, so a failed attempt can be retried and a
