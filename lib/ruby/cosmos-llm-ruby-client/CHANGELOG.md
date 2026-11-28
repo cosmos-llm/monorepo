@@ -11,6 +11,16 @@
   (`Instrumentation::McpServerEvent`: server, transport, status, tools, error class,
   `retry_in_ms`). It is logged at `warn` on an outage.
 
+- Added `Cosmos::Llm::InheritedUsage`: a tool reports usage it spent on the chat's behalf
+  (`InheritedUsage.report(usage, source:)`, a subagent's requests) and the chat running
+  the tool adds it to `Chat#usage`, kept apart by source in `Chat#inherited_usage`,
+  `#inherited_usage_by_source` and `#own_usage` (Rust's inherited ledger entries).
+  `Chat#add_inherited_usage(usage, source:)` adds it directly. `ChatState` has a new
+  `inherited` field, saved as `inherited_usage` only when there is some, so saved chats
+  without it load unchanged.
+- Added `HumanInput.recorded`: what earlier runs of the current tool call asked, with
+  each question's `detail`, so a tool can keep its state in a question it asks.
+
 - Added `Chat#with_extra_instructions(key, text = nil, &block)` and `Chat#system_prompt`.
   An addition is sent after the instructions on every request but kept on the chat
   object, out of `ChatState`, `to_h` and `messages`, so a skill index (1073) is worked

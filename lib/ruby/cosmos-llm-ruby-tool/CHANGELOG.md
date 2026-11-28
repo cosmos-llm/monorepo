@@ -1,5 +1,38 @@
 ## [Unreleased]
 
+- Added: subagents. `Agent.to_tool(**bound_inputs)` is a tool named after the agent that
+  takes `task` plus the inputs not bound; each call runs a fresh agent on the task and
+  returns its last answer. An agent class also goes wherever a tool goes
+  (`chat.with_tools(ResearchAgent)`, `tools ResearchAgent`, `Registry#register`,
+  `Loop.run(tools:)`). The subagent's usage is added to the caller's `usage` and shown
+  apart in `inherited_usage` under the agent's name; its events carry `parent_chat_id`,
+  `root_chat_id`, `parent_call_id` and `subagent` in their context. A question or approval
+  the subagent stops on is asked of the caller's person as a question of the tool call
+  (an approval becomes a choice of `allow`/`allow_always`/`deny`/`abort`), with the
+  subagent's chat kept in its `detail`, so a parent `Chat` waits, survives a reload and
+  then picks the subagent up where it stopped. Where nothing can wait the question raises
+  `InputRequiredError` (an error result in `Loop.run`); a subagent waiting on a task, or
+  nested deeper than `max_depth:` (default 3), raises `Agent::SubagentError`.
+- Changed: `Loop.run` charges usage that a tool reports (`InheritedUsage`) to its chat, so
+  `result[:usage]` includes a subagent's.
+
+- Added: `Cosmos::Llm::Agent`, a named agent configuration over a `Chat`. Class macros
+  mirror the chat's setters (`model`/`provider`, `instructions`, `tools`, `schema`,
+  `thinking`, `caching`, `params`, `temperature`, `max_tokens`, `top_p`, `stop`,
+  `tool_choice`, `max_steps`, `approval_policy` (or `mode:`), `skills`, `before_request`),
+  plus `inputs`, `before_tool_call` / `after_tool_call` / `around_tool_call` (with `if:` /
+  `unless:`), `rescue_from` over the loop verbs, and `configure { |chat| }` for the rest.
+  A setting is a literal or a block run on each new agent with its inputs in scope;
+  subclasses get a copy of their parent's settings. An instance passes the chat API
+  through (a method returning the chat returns the agent) and continues a saved chat with
+  `new(state:)`.
+- Added: `Cosmos::Llm::AgentSpec`, an agent as data in the Rust `AgentSpec` shape (it
+  round-trips `cosmos-llm-agent-core`'s `agent_spec.json` golden), plus Ruby-only fields.
+  `AgentSpec.load(path)` reads `.json` (a map, a list or `{"agents": [...]}`) and markdown
+  with front matter (a port of the Rust reader); `.trongo` raises until there is a Ruby
+  binding. `Agent.from_spec(spec, tools:)`, `Agent.load(path, tools:)`,
+  `Agent.load_all(path, tools:)` and `Agent.to_spec` convert between the two forms.
+
 - Changed: the `messages:` of a `Loop.run` result start with the chat's
   `system_prompt` (instructions plus any `Chat#with_extra_instructions`), the system
   message the model was actually sent, instead of the instructions alone.

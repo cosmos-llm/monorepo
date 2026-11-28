@@ -7,6 +7,7 @@ require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_instructions'
+require 'cosmos/llm/chat_inherited_usage'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
 require 'cosmos/llm/chat_fallbacks'
@@ -59,6 +60,7 @@ module Cosmos
       extend Forwardable
       include ChatSettingsDsl
       include ChatPricing
+      include ChatInheritedUsage
       include ChatInput
       include ChatLoop
       include ChatFallbacks
