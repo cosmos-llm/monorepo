@@ -70,7 +70,7 @@ module Cosmos
           report[:attempted] = true
           prompt = reseed_prompt(conversation, turn.prompt, stable: include_stable, transcript: false)
           inv = plan.call(turn.with(prompt: prompt.text, resume_session_id: record.session_id))
-          acp = spec.stream_format == :acp_json_rpc
+          acp = spec.protocol?
           inv = inv.with(protocol: inv.protocol.with(fallback_prompt: fresh.text)) if inv.protocol
           held = []
           outcome, tap = tapped(inv, spec, sink, !acp, options, held: held)
@@ -84,8 +84,8 @@ module Cosmos
 
           report[:auto_reseeded] = true
           sent(report, fresh)
-          # The ACP client already sent the fallback prompt to a new
-          # session, and said so on the stream.
+          # The protocol driver (ACP, Codex app-server, pi) already sent
+          # the fallback prompt to a new session, and said so on the stream.
           return [outcome, tap] if acp
 
           sink.call(reseeded(spec, [:resume_rejected]))

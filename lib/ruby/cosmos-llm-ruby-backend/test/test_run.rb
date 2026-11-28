@@ -100,8 +100,13 @@ class TestRun < Minitest::Test
     refute File.exist?(File.join(@dir, 'ran'))
   end
 
-  def test_a_protocol_backend_cannot_run_here_yet
-    bin = write_script('codex', 'exit 0')
-    assert_raises(B::UnsupportedFormat) { B.run(reg['codex-app-server'], B::Detected.assume('codex', bin), turn) }
+  def test_a_protocol_server_that_exits_at_once_fails_the_run
+    bin = write_script('codex', 'echo gone >&2; exit 0')
+    events = []
+    outcome = B.run(reg['codex-app-server'], B::Detected.assume('codex', bin), turn, events: events)
+    assert outcome.failed?
+    refute outcome.completed?
+    error = events.find { |e| e['type'] == 'error' }
+    assert_equal 'codex-app-server exited during initialize: gone', error['message']
   end
 end

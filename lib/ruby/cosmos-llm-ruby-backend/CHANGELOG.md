@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Codex app-server and pi RPC drivers (1129)
+
+- `codex_app_server` specs run through `CodexApp::Session`: `initialize` /
+  `initialized`, `thread/resume` or `thread/start` (an archived thread is
+  unarchived once within `unarchive_timeout_ms`, then given up and reseeded
+  with the fallback prompt), `turn/start` with `localImage` inputs, and
+  `turn/interrupt` on cancel. Patch previews are requested from server
+  0.123.0 on (`CodexApp.server_version`). Supervised threads route command
+  and file-change approvals to `approver:` (`CodexApp.decision_wire`); every
+  other server request gets `-32601`.
+- `pi_rpc` specs run through `PiRpc::Session`: `switch_session` when
+  resuming, `prompt` with base64 images, `get_state` for the session file,
+  `clear_queue` + `abort` on cancel, and `steer` for rpc steering. The run
+  ends at `agent_end` / `agent_settled`, never at the prompt's
+  `success: true`. Extension dialogs become `HumanInputRequest`s
+  (`PiRpc.ui_request`) answered by the new `input:` option, with
+  `input_requested` / `input_resolved` / `input_failed` events, and fall
+  back to their defaults.
+- `CodexAppStream` and `PiStream` normalize live runs and recorded stdout
+  (`Normalize.for_format` now covers every stream format).
+- `DriverSettings` (`driver:`) holds both drivers' watchdog, timeouts and
+  grace periods. `BackendProcess#shutdown` ends a protocol process by
+  closing stdin, waiting, `SIGTERM`, waiting, then killing it, and
+  `ExitInfo#signal` says which step ended it.
+- The JSON-RPC helpers move to `JsonRpc` (`Acp::Rpc` remains an alias).
+- Protocol resumes in `Resume.run` treat every protocol driver like the ACP
+  client: the driver reseeds the new session itself.
+- Tests port the Rust fake-server scenarios (`test/fake_codex_server.rb`,
+  `test/fake_pi.rb`) and the normalizer unit tests.
+
 ### Mid-turn steering (1131)
 
 - `SteerHandle` injects a message into a running turn (`inject`, returning

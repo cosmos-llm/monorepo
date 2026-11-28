@@ -13,6 +13,7 @@ require_relative 'backend/launch'
 require_relative 'backend/process'
 require_relative 'backend/approvals'
 require_relative 'backend/framer'
+require_relative 'backend/jsonrpc'
 require_relative 'backend/tool_names'
 require_relative 'backend/partial_args'
 require_relative 'backend/normalize'
@@ -22,8 +23,13 @@ require_relative 'backend/normalize/opencode'
 require_relative 'backend/normalize/gemini'
 require_relative 'backend/normalize/plain'
 require_relative 'backend/normalize/acp'
+require_relative 'backend/normalize/codex_app'
+require_relative 'backend/normalize/pi'
 require_relative 'backend/acp'
 require_relative 'backend/acp/session'
+require_relative 'backend/driver'
+require_relative 'backend/codex_app'
+require_relative 'backend/pi_rpc'
 require_relative 'backend/steer'
 require_relative 'backend/run'
 require_relative 'backend/resume'
@@ -34,7 +40,7 @@ module Cosmos
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
     # OpenCode, Gemini CLI, any ACP agent) instead of running our own loop.
     # The Ruby half of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126,
-    # -1127, -1128, -1130, -1131).
+    # -1127, -1128, -1129, -1130, -1131).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -55,6 +61,9 @@ module Cosmos
     #   names mapped by a {ToolNameMap} (the crate's +data/tool_names.json+).
     #   An +acp_json_rpc+ spec is driven by the ACP client ({Acp}), which
     #   routes the agent's permission requests to our approver.
+    #   +codex_app_server+ and +pi_rpc+ specs are driven by their own
+    #   protocol drivers ({CodexApp}, {PiRpc}), which share {Driver}'s
+    #   watchdog and process-lifetime rules.
     # - {Resume.run} continues a backend's stored session only while
     #   {ResumeGuard} says it still matches the conversation, and reseeds a
     #   new one with the transcript when it does not, or when the backend

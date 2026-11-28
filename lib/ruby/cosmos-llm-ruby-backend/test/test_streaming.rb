@@ -134,11 +134,11 @@ class TestStreaming < Minitest::Test
     assert_equal src, B::ToolNameMap.from_h(src).to_h
   end
 
-  def test_unsupported_formats_are_refused
-    %i[codex_app_server pi_rpc].each do |format|
-      assert_raises(B::UnsupportedFormat) { B::Normalize.for_format(format, backend: 'x') }
-    end
+  def test_protocol_formats_have_normalizers
+    assert_raises(B::UnsupportedFormat) { B::Normalize.for_format(:nope, backend: 'x') }
     assert_kind_of B::AcpStream, B::Normalize.for_format(:acp_json_rpc, backend: 'x')
+    assert_kind_of B::CodexAppStream, B::Normalize.for_format(:codex_app_server, backend: 'x')
+    assert_kind_of B::PiStream, B::Normalize.for_format(:pi_rpc, backend: 'x')
   end
 
   def test_interrupt_ends_the_open_turn

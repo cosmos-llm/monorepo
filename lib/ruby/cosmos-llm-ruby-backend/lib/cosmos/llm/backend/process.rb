@@ -9,9 +9,14 @@ module Cosmos
       # Why a process could not be started.
       class SpawnError < StandardError; end
 
-      # How a process ended: its exit code (nil when killed by a signal) and
-      # the last {STDERR_TAIL_BYTES} of stderr.
-      ExitInfo = Data.define(:code, :stderr_tail) do
+      # How a process ended: its exit code (nil when killed by a signal), the
+      # signal that ended it (15 for +SIGTERM+, 9 for +SIGKILL+; nil when it
+      # exited) and the last {STDERR_TAIL_BYTES} of stderr.
+      ExitInfo = Data.define(:code, :stderr_tail, :signal) do
+        def initialize(code:, stderr_tail:, signal: nil)
+          super
+        end
+
         # Whether it exited 0.
         def success? = code == 0 # rubocop:disable Style/NumericPredicate
       end
@@ -144,9 +149,31 @@ module Cosmos
           # wait on it for long.
           tail = @stderr_thread.join(2) ? @stderr_thread.value : ''
           Probe.kill_group(@pid)
-          ExitInfo.new(code: status.exitstatus, stderr_tail: tail)
+          ExitInfo.new(code: status.exitstatus, stderr_tail: tail, signal: status.termsig)
         ensure
           remove_prompt_file
+        end
+
+        # Ends a process whose stdin is the protocol channel, by the rules
+        # the protocol drivers follow ({Driver}): close stdin, wait +grace+
+        # seconds for it to exit, then send +SIGTERM+ and wait +term_grace+,
+        # then kill it. {ExitInfo#signal} says which step ended it.
+        #
+        # @param grace [Numeric] seconds after closing stdin
+        # @param term_grace [Numeric] seconds after +SIGTERM+
+        # @return [ExitInfo]
+        def shutdown(grace:, term_grace:)
+          close_stdin
+          unless @waiter.join(grace)
+            terminated = begin
+              Process.kill('TERM', @pid)
+              true
+            rescue Errno::ESRCH, Errno::EPERM
+              false
+            end
+            kill unless terminated && @waiter.join(term_grace)
+          end
+          wait
         end
 
         private

@@ -1,7 +1,7 @@
 # cosmos-llm-backend
 
 Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
-Gemini CLI, any ACP agent) instead of running our own loop.
+Gemini CLI, pi, any ACP agent) instead of running our own loop.
 
 This is the Ruby half of the Rust crate
 [cosmos-llm-backend](../../rust/cosmos-llm-backend). Both read the same
@@ -92,9 +92,8 @@ process = B.spawn(inv)
 Approvals from a routed backend go through the client gem's approval layer.
 `Approvals.request` builds a `Cosmos::Llm::ApprovalRequest`, and
 `Approvals.decide` reads the approver's answer as a `Cosmos::Llm::Decision`
-the same way the tool loop does. The ACP client below is the driver that
-asks. The Codex app-server and pi drivers are not in this gem yet, so those
-specs can be planned but not run (`UnsupportedFormat`).
+the same way the tool loop does. The ACP client and the Codex app-server
+driver below are the drivers that ask.
 
 ## ACP agents
 
@@ -130,6 +129,48 @@ it) and request timeouts fail the run as retryable. An agent error is marked
 retryable when the client gem's provider-error pattern table calls it
 transient. The client offers no file-system or terminal methods.
 
+## Codex app-server and pi
+
+Two more backends speak their own protocol over stdio, and each has its own
+driver. Both share `DriverSettings` (silence watchdog, request timeout,
+cancel grace, and the process-lifetime grace periods).
+
+`codex-app-server` (`stream_format: codex_app_server`, `CodexApp::Session`)
+sends `initialize`, then `thread/resume` or `thread/start`, then
+`turn/start`, and reads notifications until `turn/completed`. A thread the
+server calls archived is unarchived once (within `unarchive_timeout_ms`,
+1.5 s by default) and resumed again; if that fails too, a new thread is
+started and gets the turn's `fallback_prompt` after a `session_reseeded`
+event. Servers from 0.123.0 on are asked for patch previews. A supervised
+thread runs under `approvalPolicy: untrusted`: its command and file-change
+approval requests go to `approver:` exactly as ACP permissions do, and the
+decision goes back as Codex's own (`accept`, `acceptForSession`, `decline`,
+`cancel`). Any other server request gets JSON-RPC `-32601`. An unattended
+thread runs with `approvalPolicy: never`. Cancelling sends `turn/interrupt`.
+
+`pi` (`stream_format: pi_rpc`, `PiRpc::Session`) sends `switch_session` when
+resuming, then `prompt` with images inline as base64, then `get_state` for
+the session file to resume next time. `success: true` only means the prompt
+was accepted: the run ends at `agent_end` (unless it says `willRetry`) or
+`agent_settled`. Cancelling sends `clear_queue` and `abort`. Steering sends
+`{"type": "steer"}`. pi's extension dialogs (`confirm`, `select`, `input`,
+`editor`) become `Cosmos::Llm::HumanInputRequest`s answered by `input:`:
+
+```ruby
+input = ->(request) { request.kind == :confirmation ? Cosmos::Llm::UserAnswer.answered(false) : nil }
+B.run(reg['pi'], found_pi, turn.with(posture: :unattended), input: input) { |e| ui << e }
+```
+
+Each question is sent as `input_requested`, then `input_resolved` or
+`input_failed`. An answer is checked against the question's schema. Without
+`input:`, or when it returns nil, a question gets its default (confirm: yes,
+select: the first option, input: the prefill) or is answered `cancelled`.
+
+Both servers outlive a turn, so the run always ends the process the same
+way (`BackendProcess#shutdown`): close stdin, wait `exit_grace_ms`, send
+`SIGTERM`, wait `term_grace_ms`, then kill. `outcome.exit.signal` says which
+step ended it.
+
 ## Running a turn and reading its events
 
 `Backend.run` plans, spawns and reads one turn. Each CLI's stream becomes
@@ -150,7 +191,8 @@ outcome.failed?    # => false
   is replayed on its own, so a valid frame is never lost.
 - There is one normalizer each for Claude Code stream-json, Codex
   `exec --json`, OpenCode `run --format json`, Gemini CLI stream-json and
-  plain text. They share an emitter that keeps the loop's event order. A turn
+  plain text, and one for each protocol (ACP, the Codex app-server, pi) to
+  replay a recorded server's stdout. They share an emitter that keeps the loop's event order. A turn
   runs from `turn_started` to `turn_finished`. A tool call runs from
   `tool_call_started` through `tool_call_ready` and `tool_started` to
   `tool_finished`. `usage` comes before the last `turn_finished`.
@@ -201,8 +243,8 @@ store(ran.record.with(last_message_id: 43)) if ran.record
   time, or an ACP agent that cannot load the session. The spec's
   `rejected_patterns` are only a fallback. A CLI's resumed attempt is held back
   until it shows output. A rejected one is dropped, a `session_reseeded` event
-  is sent, and the turn runs fresh, once. The ACP client sends the transcript to
-  the new session itself.
+  is sent, and the turn runs fresh, once. The protocol drivers (ACP, the Codex
+  app-server, pi) send the transcript to the new session themselves.
 - The report carries only a digest of the session handle.
 
 ## Steering a running turn
@@ -216,7 +258,8 @@ while it runs, for a backend whose spec has an input channel:
   closed once the CLI reports the end of its turn, never on a `tool_use` stop,
   so a message sent while the model is paused on a tool reaches it.
 - `steering: {"type": "rpc", "method": "..."}`: an ACP request with the
-  session id and a text block, sent while `session/prompt` runs.
+  session id and a text block, sent while `session/prompt` runs, or pi's
+  `{"type": "steer", "message"}` command.
 
 ```ruby
 handle = B::SteerHandle.new
@@ -237,8 +280,9 @@ bundle exec rake test
 bundle exec rubocop
 ```
 
-The tests use fake CLIs (shell scripts, and a scripted ACP agent in
-`test/fake_acp_agent.rb`) and the Rust crate's golden files. They never run a
+The tests use fake CLIs (shell scripts, and scripted servers in
+`test/fake_acp_agent.rb`, `test/fake_codex_server.rb` and `test/fake_pi.rb`)
+and the Rust crate's golden files. They never run a
 real agent.
 
 `rake build` runs `rake data:sync` first. It copies the crate's data files

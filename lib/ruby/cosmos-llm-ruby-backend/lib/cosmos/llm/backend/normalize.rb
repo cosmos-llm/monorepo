@@ -41,11 +41,12 @@ module Cosmos
       # +approval_requested+ and +approval_resolved+ between a call's
       # +tool_call_ready+ and +tool_started+.
       module Normalize
-        # Formats with a normalizer here. +acp_json_rpc+ reads a recorded
-        # agent's stdout (JSON-RPC messages, one per frame) for replay; a
-        # live run uses the ACP client. The other protocol formats need
-        # their drivers (lib/TODO/-1129), which this gem does not have yet.
-        FORMATS = %i[claude_stream_json codex_json opencode_json gemini_stream_json plain acp_json_rpc].freeze
+        # Formats with a normalizer here. The protocol formats
+        # (+acp_json_rpc+, +codex_app_server+, +pi_rpc+) read a recorded
+        # server's stdout (one message per frame) for replay; a live run
+        # uses their drivers ({Acp::Session}, {CodexApp}, {PiRpc}).
+        FORMATS = %i[claude_stream_json codex_json opencode_json gemini_stream_json plain acp_json_rpc
+                     codex_app_server pi_rpc].freeze
 
         module_function
 
@@ -64,6 +65,8 @@ module Cosmos
         def for_format(format, backend:, tool_names: ToolNameMap.builtin, emit_raw: false)
           emitter = Emitter.new(backend: backend, tool_names: tool_names, emit_raw: emit_raw)
           return AcpStream.new(emitter) if format.to_sym == :acp_json_rpc
+          return CodexAppStream.new(emitter) if format.to_sym == :codex_app_server
+          return PiStream.new(emitter) if format.to_sym == :pi_rpc
 
           parser = case format.to_sym
                    when :claude_stream_json then ClaudeParser.new
