@@ -100,7 +100,7 @@ module Cosmos
       # - +:ready+: {Chat#complete} has work to do (calls to run, or a
       #   message to answer);
       # - +:idle+: the model has answered, a tool halted, or the turn was
-      #   aborted.
+      #   aborted or cancelled.
       #
       # {ChatLoop#phase} says the same in more detail.
       #
@@ -108,7 +108,7 @@ module Cosmos
       def status
         case phase
         when :needs_generate then :ready
-        when :complete, :halted, :aborted then :idle
+        when :complete, :halted, :aborted, :cancelled then :idle
         else
           return :waiting if waiting?
 

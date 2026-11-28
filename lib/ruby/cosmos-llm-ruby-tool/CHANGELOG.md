@@ -4,6 +4,15 @@
   `system_prompt` (instructions plus any `Chat#with_extra_instructions`), the system
   message the model was actually sent, instead of the instructions alone.
 
+- Added: `Loop.run(cancel: token)` / `Loop.start(cancel:)` take a `Cosmos::Llm::CancelToken`
+  (1063, Rust `090-loop-interrupts`). Cancelling it from any thread ends the run with the new reason
+  `:interrupted` and a `turn_finished` stop `interrupted` (no `error` event): the text a cancelled
+  stream showed is kept, the calls of the turn that did not run (or stopped with
+  `CancelToken.check!`) answer `Loop::INTERRUPTED` (`"Interrupted by user"`) as an error result, and
+  the history validates. The token is set on the chat only while each turn runs, so the result's
+  `chat` can be continued. `Executor` lets `Cosmos::Llm::CancelledError` through `rescue_from` and
+  the error wrapping, as it does `InputRequiredError`.
+
 - Added: `Tool.halt(result)` (and `Base#halt`) returns a `Tool::Halt`; a tool that returns
   it ends the turn. In a `Chat` the chat stops without another request (`halted?`); in
   `Loop.run` the run ends with reason `:finished` (the Rust `StopReason` a

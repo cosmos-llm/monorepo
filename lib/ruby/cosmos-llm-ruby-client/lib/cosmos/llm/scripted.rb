@@ -110,7 +110,7 @@ module Cosmos
         # @param status [Integer, nil]
         # @return [Fail]
         # @raise [ArgumentError] for a category no error stands for
-        #   (+:cancelled+, +:aborted+, ...)
+        #   (+:aborted+, +:limit_reached+, ...); +:cancelled+ is a {CancelledError}
         def error(what = ServerError, message = nil, after: nil, retry_after: nil, status: nil)
           if what.is_a?(Symbol) || what.is_a?(String)
             what, default = category_error(what)

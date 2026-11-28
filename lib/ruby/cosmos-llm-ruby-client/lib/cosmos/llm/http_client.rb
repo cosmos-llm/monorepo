@@ -216,20 +216,21 @@ module Cosmos
         Response.new(OpenStruct.new(status: status, body: e.response_body, headers: e.response_headers || {}))
       end
 
-      def status_for(error)
-        case error
-        when Faraday::UnauthorizedError then 401
-        when Faraday::TooManyRequestsError then 429
-        end
-      end
+      # The status a Faraday error class stands for, when its response has none.
+      ERROR_STATUSES = { Faraday::UnauthorizedError => 401, Faraday::TooManyRequestsError => 429 }.freeze
+      private_constant :ERROR_STATUSES
+
+      def status_for(error) = ERROR_STATUSES.find { |klass, _| error.is_a?(klass) }&.last
 
       # Parses SSE from a successful response and yields each JSON event to
       # +handler+. Calls +on_bytes+ when bytes of a successful response
-      # arrive, which rules out replaying the request.
+      # arrive, which rules out replaying the request. A cancelled
+      # {CancelToken} raises {CancelledError} here, which aborts the read.
       def sse_handler(handler, &on_bytes)
         parser = EventStreamParser::Parser.new
         proc do |chunk, _bytes, env|
           raise_for_status(env, chunk) if env && env.status != 200
+          CancelToken.check!
           on_bytes.call
           parser.feed(chunk) { |_type, data| deliver(handler, data) }
         end

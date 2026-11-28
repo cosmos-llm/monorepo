@@ -25,6 +25,7 @@ module InstrumentationTestHelpers
     config.logger = nil
     config.log_level = nil
     config.log_bodies = nil
+    super # webmock/minitest resets its request log here
   end
 
   def names = @events.map(&:name)

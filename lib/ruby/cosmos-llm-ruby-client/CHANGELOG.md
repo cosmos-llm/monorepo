@@ -31,6 +31,47 @@
   carry, now including image types the API rejects (TIFF, SVG, ...) and audio other than
   WAV/MP3 on chat completions, where it used to send them.
 
+- Added cancellation (1063). `Chat#cancel(reason = nil)` is thread-safe and stops the verb running
+  on the chat (`complete`, `ask`, `generate`, `run_tools`, `step`), which raises the new
+  `Cosmos::Llm::CancelledError` (a `LocalError`, category `:cancelled`, never retried and never a
+  fallback). Each verb runs under a `CancelToken`, checked before each request and each HTTP attempt,
+  at every stream event (aborting the read), during a retry backoff (which it cuts short) and before
+  each tool. The history stays valid: a cancelled stream leaves an assistant message with the text the
+  caller saw (`Message#cancelled?`, `finish_reason: "cancelled"`; half-streamed tool calls and
+  thinking dropped); a reply that arrives after the cancel is dropped but its usage counted; tool calls
+  that did not finish get an `is_error` result (`ChatCancel::CANCELLED_NOT_RUN` /
+  `CANCELLED_RUNNING`) marked `turn_end: "cancelled"`. A `cancelled` event
+  (`Instrumentation::CancelledEvent`: stage, kept partial, closed calls) is sent.
+  `Chat#with_cancel_token(token)` runs every verb under a child of a caller's token; `Chat#running?`.
+  `CancelToken` (`cancel`, `cancelled?`, `check!`, `wait`, `child`, and the fiber-local
+  `CancelToken.current` / `.with_current` / `.check!` / `.pause`) works without a `Chat` too.
+- **Behaviour changes.** `ChatLoop::PHASES` gains `:cancelled` (after a cancel during tools; `complete?`
+  is true, `status` is `:idle`). `ToolRun` lets `CancelledError` through instead of turning it into an
+  error result. The scripted provider checks the current token before each step and each streamed
+  chunk, and `Scripted.error(:cancelled)` now gives a `CancelledError` instead of raising
+  `ArgumentError`. `HttpClient#status_for` is a table lookup (same results).
+
+- Added model fallbacks to `Chat` (1062). `chat.with_fallbacks('gpt-4o-mini', { model: 'claude-haiku-4-5',
+  provider: :anthropic }, on:, drop_unsupported:, health:)` sends the same request (history, instructions,
+  tools lowered for the fallback's protocol, settings) to the next model when one fails with a category that
+  implicates the model or its provider (`ChatFallbacks::DEFAULT_ON`: rate limit, server, timeout, network,
+  model not found, empty output, invalid response, streaming). Invalid requests, context overflows, content
+  filters, configuration, authentication and quota errors are raised as before, and so is any failure after
+  stream chunks reached the caller. Signed thinking is stripped for another model by the existing replay
+  rule. A fallback that answered takes the rest of that `complete`; each such reply has
+  `meta[:fallback_for]`. `drop_unsupported: true` retries the same model once without a parameter it
+  rejected (`UnsupportedParameterError`, or a 400 naming the `param`). Each move sends a `fallback` event
+  (`Instrumentation::FallbackEvent`) and calls `before_fallback { |event| }`.
+- Fallbacks are coordinated with the transport's retries: inside `Transport.with_fallback_ready`, which a
+  chat with a fallback left sets, a timeout or failed connection is not retried on the same model and a
+  retry wait longer than `Transport::FALLBACK_WAIT_MS` (2 s) stops with `stopped_because: :fallback_ready`.
+  `RetryPolicy#decide` takes `fallback_wait_ms:`. The scripted provider follows the same rule.
+- Added `ModelHealth` and `HealthMark`, a port of the Rust health registry (`first_healthy`, `mark_failure`,
+  TTL marks on an injectable clock, the Rust `health_marks.json` serde shape). A chat given `health:` skips
+  degraded models and marks the ones that fail.
+- `ProviderUtilities.complete_with_fallback` is deprecated in favour of `Chat#with_fallbacks`; its behaviour
+  is unchanged.
+
 - Reworked the error hierarchy so the classes are the ones actually raised (1053).
   `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,
   `code`, `param`, `provider_message` and `retry_after` (seconds, from `Retry-After`), plus

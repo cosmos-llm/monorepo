@@ -6,8 +6,11 @@ require 'cosmos/llm/chat_state'
 require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
+require 'cosmos/llm/chat_instructions'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
+require 'cosmos/llm/chat_fallbacks'
+require 'cosmos/llm/chat_cancel'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -38,6 +41,9 @@ module Cosmos
     # responds to +call_outcome+ answers with its own content blocks (images,
     # documents) and error flag. A call can wait for an approval, an answer
     # or a task ({ChatInput}); the waiting state is part of the transcript.
+    # {#with_fallbacks} names models to try when a request fails at the
+    # model or its provider ({ChatFallbacks}). {#cancel} stops a running
+    # verb from another thread and leaves a valid history ({ChatCancel}).
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -55,6 +61,9 @@ module Cosmos
       include ChatPricing
       include ChatInput
       include ChatLoop
+      include ChatFallbacks
+      include ChatCancel
+      include ChatInstructions
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -82,6 +91,7 @@ module Cosmos
         @handlers = {}
         @before_request = nil
         @extra_instructions = {}
+        @cancel_lock = Mutex.new
       end
 
       # Restores a chat saved with {#to_h}.
@@ -151,34 +161,6 @@ module Cosmos
         self
       end
 
-      # Adds text to the system prompt of every request, after the
-      # instructions, under +key+. Unlike {#with_instructions} it is not
-      # data: it stays on the chat object, out of {#state}, {#to_h} and
-      # {#messages}, so what it lists (a skill index, say) is worked out
-      # again by whoever restores the chat instead of being saved stale.
-      # A callable is called on each request.
-      #
-      # @param key [Symbol, String] replaces an earlier addition under it
-      # @param text [String, #call, nil] nil removes it
-      # @return [self]
-      # @example
-      #   chat.with_extra_instructions(:skills, skills.lower.map(&:rendered).join("\n\n"))
-      def with_extra_instructions(key, text = nil, &block)
-        text = block if block
-        text.nil? ? @extra_instructions.delete(key.to_sym) : @extra_instructions[key.to_sym] = text
-        self
-      end
-
-      # The system prompt the next request sends: the instructions, then
-      # each {#with_extra_instructions} addition, separated by blank lines.
-      #
-      # @return [String, nil] nil when there is none
-      def system_prompt
-        extras = @extra_instructions.values.map { |t| t.respond_to?(:call) ? t.call : t }
-        parts = [settings.instructions, *extras].compact.map(&:to_s).reject(&:empty?)
-        parts.empty? ? nil : parts.join("\n\n")
-      end
-
       # Appends a message to the history.
       #
       # @param message [Message, Hash]
@@ -220,20 +202,9 @@ module Cosmos
       # (lowered for the current provider's protocol).
       #
       # @return [CompletionRequest]
-      def completion_request
-        fields = settings.request_fields
-        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
-        request = CompletionRequest.from_options(model: model, messages: request_history, **fields)
-        settings.with_cache(request, protocol_class)
-      end
+      def completion_request = build_request(model, @client, settings)
 
       private
-
-      # The history after the {#system_prompt}, as a leading system message.
-      def request_history
-        prompt = system_prompt
-        prompt ? [Message.system(prompt), *messages] : messages
-      end
 
       # The state with the client's provider, and a model: the one given,
       # else the state's, else the client's.
@@ -241,17 +212,50 @@ module Cosmos
         state.with(provider: @client.provider_slug || state.provider, model: model || state.model || @client.model)
       end
 
-      # Sends one request, records the reply and its usage.
-      def request(&block)
-        params = completion_request.to_params.merge(settings.reply_options)
-        reply = @client.reply(params, before_send: @before_request, &block)
-        spent = reply.meta[:usage]
-        @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)
-        reply
+      # Sends one request, through the fallbacks when there are any.
+      def request(&)
+        @fallbacks ? request_with_fallbacks(&) : request_on(primary_route, settings, &)
       end
 
-      def protocol_class
-        klass = @client.provider&.class
+      # Sends one request to +route+ ({ChatFallbacks::Route}) with
+      # +chat_settings+, and records the reply and its usage.
+      #
+      # The run's {CancelToken} is checked before, at each stream chunk and
+      # once the reply is in: a reply that arrives after a cancel is not
+      # kept (its usage is), and a cancelled stream leaves the text the
+      # caller saw ({ChatCancel}).
+      def request_on(route, chat_settings, &block)
+        CancelToken.check!
+        seen = block && StreamAccumulator.new
+        reply = send_request(route, chat_settings, &guarded_stream(block, seen))
+        spend(reply.meta[:usage])
+        CancelToken.check!
+        @state = @state.with(messages: [*messages, reply])
+        reply
+      rescue CancelledError
+        keep_partial(seen, route, spent: !reply.nil?)
+        raise
+      end
+
+      def send_request(route, chat_settings, &)
+        params = build_request(route.model, route.client, chat_settings).to_params.merge(chat_settings.reply_options)
+        route.client.reply(params, before_send: @before_request, &)
+      end
+
+      def spend(spent)
+        @state = @state.with(usage: usage + spent) if spent
+      end
+
+      def build_request(model, client, chat_settings)
+        protocol = protocol_class(client)
+        fields = chat_settings.request_fields
+        fields[:tools] = ToolSchema.lower(tools, protocol) unless tools.empty?
+        request = CompletionRequest.from_options(model: model, messages: request_history(chat_settings), **fields)
+        chat_settings.with_cache(request, protocol)
+      end
+
+      def protocol_class(client = @client)
+        klass = client.provider&.class
         klass.respond_to?(:protocol_class) ? klass.protocol_class : nil
       end
     end
@@ -273,11 +277,14 @@ module Cosmos
       #   says it failed), +[:halt, content, failure]+ when the tool
       #   returned a {ToolHalt}, +[:task, ToolTask]+ or
       #   +[:input, Array<HumanInputRequest>]+
+      # @raise [CancelledError] when the tool stopped for a cancel
       def self.call(handler, call)
         input = call.input || {}
         settle(handler.respond_to?(:call_outcome) ? handler.call_outcome(input, call) : handler.call(input))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end
@@ -297,6 +304,8 @@ module Cosmos
         settle(handler.resume_outcome(task, call.input || {}, call))
       rescue InputRequiredError => e
         [:input, e.requests]
+      rescue CancelledError
+        raise
       rescue StandardError => e
         [:result, "#{e.class}: #{e.message}", e]
       end

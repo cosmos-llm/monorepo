@@ -22,6 +22,8 @@ module Cosmos
     # | +retry_decided+ | {HttpClient}, per failed attempt | {RetryEvent}       |
     # | +tool_call+     | {Chat}, per tool it ran          | {ToolCallEvent}    |
     # | +chat+          | {Chat#complete}                  | {ChatEvent}        |
+    # | +fallback+      | {Chat}, per fallback (-1062)     | {FallbackEvent}    |
+    # | +cancelled+     | {Chat}, per cancelled verb       | {CancelledEvent}   |
     # | +prompt_digest+ | (reserved for the context gem)   | {PromptDigestEvent}|
     #
     # **No content by default.** Payloads hold names, counts, sizes,

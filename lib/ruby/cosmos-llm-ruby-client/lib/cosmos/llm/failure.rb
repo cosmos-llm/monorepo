@@ -75,6 +75,7 @@ module Cosmos
         'Cosmos::Llm::Egress::DeniedError' => 'egress_denied',
         'Cosmos::Llm::HistoryError' => 'invalid_request',
         'Cosmos::Llm::AttachmentError' => 'attachment',
+        'Cosmos::Llm::CancelledError' => 'cancelled',
         'Cosmos::Llm::Error' => 'api',
         # Ruby only: another local error (a tool waiting for input, ...).
         'Cosmos::Llm::LocalError' => 'local',

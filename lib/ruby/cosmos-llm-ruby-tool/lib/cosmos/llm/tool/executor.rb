@@ -74,7 +74,8 @@ module Cosmos
         # A block runs instead of the handler (a +resume+), given the
         # validated input. A question the tool asks
         # (+Cosmos::Llm::InputRequiredError+) is not a failure: it passes
-        # through untouched, so a +Chat+ can pause the call.
+        # through untouched, so a +Chat+ can pause the call. Nor is a cancel
+        # (+Cosmos::Llm::CancelledError+), which the run handles.
         #
         # @api private
         def self.invoke(tool, params, call, &run)
@@ -85,7 +86,7 @@ module Cosmos
             validated = validate_and_apply_defaults(tool, params)
             run ||= ->(input) { HandlerSignature.new(tool.handler).call(input, call) }
             [with_timeout(tool) { run.call(validated) }, false]
-          rescue Cosmos::Llm::InputRequiredError
+          rescue Cosmos::Llm::InputRequiredError, Cosmos::Llm::CancelledError
             raise
           rescue StandardError => e
             rescuer = tool.rescue_handler_for(e)

@@ -147,6 +147,40 @@ module Cosmos
       ChatEvent = payload(:chat_id, :provider, :model, :steps, :stop, :status, :error, :duration_ms,
                           symbols: %i[stop status])
 
+      # One move to a fallback model, or one retry of the same model
+      # without a parameter it rejected ({Chat#with_fallbacks}). Sent before
+      # the next attempt; that attempt's +request+ event follows.
+      #
+      # @!attribute [r] from_model
+      #   @return [String] the model that failed
+      # @!attribute [r] to_model
+      #   @return [String] the model tried next (+from_model+ for a retry
+      #     without a parameter)
+      # @!attribute [r] attempt
+      #   @return [Integer] the failed attempt within this request, from 1
+      # @!attribute [r] error
+      #   @return [String] the error's class name, never its message
+      # @!attribute [r] category
+      #   @return [Symbol] its {Failure} category
+      # @!attribute [r] dropped_parameter
+      #   @return [String, nil] the setting left out of the retry
+      # @!attribute [r] health_marked
+      #   @return [Boolean] whether the failed model was marked degraded
+      FallbackEvent = payload(:from_provider, :from_model, :to_provider, :to_model, :attempt, :error, :category,
+                              :dropped_parameter, :health_marked, symbols: %i[category])
+
+      # A {Chat} verb stopped by a cancel ({ChatCancel}). Sent after the
+      # history was settled, before {CancelledError} is raised.
+      #
+      # @!attribute [r] stage
+      #   @return [Symbol] +:request+ (before or during a request, a retry
+      #     backoff included), +:stream+ (while a reply streamed) or +:tools+
+      # @!attribute [r] kept_partial
+      #   @return [Boolean] whether streamed text was kept as a message
+      # @!attribute [r] closed_calls
+      #   @return [Integer] tool calls given a cancelled result
+      CancelledEvent = payload(:stage, :kept_partial, :closed_calls, symbols: %i[stage])
+
       # A prompt digest and how it drifted from the previous one, the Rust
       # +Record::PromptDigest { digest, drift }+ (+cosmos-llm-agent-core+).
       # Reserved for the context gem (+lib/TODO/-1101+ item 5); the client
@@ -161,6 +195,8 @@ module Cosmos
         'retry_decided' => RetryEvent,
         'tool_call' => ToolCallEvent,
         'chat' => ChatEvent,
+        'fallback' => FallbackEvent,
+        'cancelled' => CancelledEvent,
         'prompt_digest' => PromptDigestEvent
       }.freeze
 

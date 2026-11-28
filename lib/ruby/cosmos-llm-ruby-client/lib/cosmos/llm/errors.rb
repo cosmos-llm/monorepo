@@ -14,7 +14,7 @@
 #   request anyway.
 # - {Cosmos::Llm::LocalError} is for problems found without asking a
 #   provider: configuration, an unknown provider, an invalid history, an
-#   egress policy refusal, a tool waiting for input.
+#   egress policy refusal, a tool waiting for input, a cancellation.
 #
 # Both include {Cosmos::Llm::AnyError}, so +rescue Cosmos::Llm::AnyError+
 # catches everything the gem raises on purpose.
@@ -382,6 +382,11 @@ module Cosmos
     # The provider name is not recognised. Rust: +UnsupportedProvider+.
     # A {LocalError}.
     class UnsupportedProviderError < LocalError; end
+
+    # The caller stopped the work: {Chat#cancel}, or the {CancelToken} it
+    # ran under. A {LocalError}, never retried and never a reason to fall
+    # back. Rust: +Cancelled+.
+    class CancelledError < LocalError; end
   end
 end
 

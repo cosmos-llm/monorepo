@@ -29,15 +29,31 @@ module Cosmos
           calls = each_open_call.map { |call, state| [call, state, gate.decision(call, state)] }
           return abort_turn(calls) if calls.any? { |*, decision| decision&.type == :abort }
 
-          calls.each { |call, state, decision| settle_call(call, state, decision) }
-          nil
+          settle_calls(calls)
         end
 
-        # Runs, denies or leaves one call, by its decision.
+        # Settles each call, checking the run's {CancelToken} before each.
+        def settle_calls(calls)
+          calls.each do |call, state, decision|
+            CancelToken.check!
+            settle_call(call, state, decision)
+          end
+          nil
+        rescue CancelledError
+          @cancel_stage = :tools
+          raise
+        end
+
+        # Runs, denies or leaves one call, by its decision. The call that
+        # runs is remembered until it returns, so a cancel can tell it from
+        # the ones that never started.
         def settle_call(call, state, decision)
           return if decision.nil? || CallState.unanswered(state)
+          return add_result(call, denial(decision), :denied) unless decision.allowed?
 
-          decision.allowed? ? run_open_call(call, state) : add_result(call, denial(decision), :denied)
+          @running_call = call.id
+          run_open_call(call, state)
+          @running_call = nil
         end
 
         def abort_turn(calls)
@@ -82,8 +98,8 @@ module Cosmos
           task ? ToolRun.resume(handler, task, call) : ToolRun.call(handler, call)
         end
 
-        # A call answered without running it (+failure+ is +:denied+ or
-        # +:aborted+) still sends a +tool_call+ event.
+        # A call answered without running it (+failure+ is +:denied+,
+        # +:aborted+ or +:cancelled+) still sends a +tool_call+ event.
         def add_result(call, content, failure, turn_end: nil)
           content, failure = Instrumentation.tool_call(call) { [content, failure] }
           record_result(call, content, failure, turn_end: turn_end)

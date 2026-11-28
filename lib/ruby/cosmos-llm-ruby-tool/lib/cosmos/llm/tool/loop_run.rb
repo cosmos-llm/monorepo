@@ -46,7 +46,7 @@ module Cosmos
             @chat = new_chat(client, system)
             @chat.add_message(Cosmos::Llm::Message.user(user))
             @max_steps = max_steps
-            @session, @budget, @on_event = options.values_at(:session, :budget, :on_event)
+            @session, @budget, @on_event, @cancel = options.values_at(:session, :budget, :on_event, :cancel)
             @on_chunk = options[:stream] ? ->(chunk) { @on_event&.call(:delta, chunk) } : nil
             @guard = LoopGuard.new(options[:loop_guard])
             @log = EventLog.new(options[:events])
@@ -63,20 +63,27 @@ module Cosmos
           def done? = !@reason.nil?
 
           # One model turn: one request, no tools. A reply without tool
-          # calls ends the run with +:finished+.
+          # calls ends the run with +:finished+. A cancel of the run's
+          # token ends it with +:interrupted+; the text streamed so far is
+          # kept in the chat and returned.
           #
-          # @return [Cosmos::Llm::Message] the reply
+          # @return [Cosmos::Llm::Message, nil] the reply (nil when a cancel
+          #   left nothing)
           # @raise [Cosmos::Llm::HistoryError] while the last turn's calls
           #   have no results ({#run_tools} first)
           def generate
             @steps_taken += 1
             @log.turn_started(@steps_taken)
             reply = @log.model_call do
-              Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { @chat.generate(&@on_chunk) }
+              Cosmos::Llm::Instrumentation.with_context(turn: @steps_taken) { under_token { @chat.generate(&@on_chunk) } }
             end
             read_text(reply)
             finish_text_turn(reply.text.to_s) if reply.tool_calls.empty?
             reply
+          rescue Cosmos::Llm::CancelledError
+            interrupted
+            last = @chat.messages.last
+            last if last&.cancelled?
           end
 
           # Runs the open calls of the last reply (approvals first), adds
@@ -90,10 +97,10 @@ module Cosmos
             return [] if calls.empty?
 
             @log.calls_ready(calls)
-            outcomes, aborted = run_calls(calls)
+            outcomes, aborted = Cosmos::Llm::CancelToken.with_current(@cancel) { run_calls(calls) }
             @log.tool_results(calls, outcomes)
             add_results(calls, outcomes, aborted)
-            after_tools(calls, outcomes, aborted)
+            @interrupted ? interrupted : after_tools(calls, outcomes, aborted)
             outcomes
           end
 
@@ -140,6 +147,24 @@ module Cosmos
             text = reply.text.to_s
             @last_text = text unless text.empty?
             @log.text(text)
+          end
+
+          # Runs a chat verb under the run's token, which is not left on the
+          # chat: the chat in {#result} can be continued after the run.
+          def under_token
+            return yield unless @cancel
+
+            @chat.with_cancel_token(@cancel)
+            yield
+          ensure
+            @chat.with_cancel_token(nil) if @cancel
+          end
+
+          # Ends the run after a cancel of its token (Rust
+          # +StopReason::Interrupted+).
+          def interrupted
+            @log.turn_finished(@steps_taken, :interrupted)
+            @reason = :interrupted
           end
 
           def finish_text_turn(text)
@@ -232,6 +257,7 @@ module Cosmos
           end
 
           def turn_end(call, aborted)
+            return Cosmos::Llm::ChatCancel::TURN_CANCELLED if @interrupted
             return Cosmos::Llm::ChatInput::TURN_ABORTED if aborted
             return Cosmos::Llm::ChatInput::HALTED if @halted_ids&.include?(call.id)
 
@@ -264,10 +290,14 @@ module Cosmos
 
           # Runs each call the approvals allow under {Tool.with_call}, so
           # the tool can report progress, and returns an {Outcome} per call,
-          # in order, and whether a call was aborted.
+          # in order, and whether a call was aborted. Once the run's token
+          # is cancelled, the calls left answer {INTERRUPTED} unrun.
           def run_calls(calls)
             aborted = false
             outcomes = calls.map do |call|
+              @interrupted ||= @cancel&.cancelled?
+              next Outcome.error('error' => INTERRUPTED) if @interrupted
+
               decision = aborted ? Decision.abort : @approvals.decide(call)
               aborted ||= decision.type == :abort
               outcome = decision.allowed? ? run_call(call) : refusal(decision)
@@ -291,6 +321,9 @@ module Cosmos
             raise
           rescue InputRequiredError => e
             Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}")
+          rescue Cosmos::Llm::CancelledError
+            @interrupted = true
+            Outcome.error('error' => INTERRUPTED)
           rescue StandardError => e
             Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
           end
