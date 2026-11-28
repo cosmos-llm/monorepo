@@ -1,5 +1,37 @@
 ## [Unreleased]
 
+- Added: run-level retry that respects side effects (`lib/TODO/-1117`, the Ruby half of the
+  Rust `run_retry` module). `Loop.run(run_retry: true | RunRetryPolicy | Hash | RunRetry)`
+  recovers from a failed model call only when no side effect would repeat. `RunRetry.decide`
+  (pure) turns a `RunFailure`, the attempt number, `SideEffects` (visible output, executed
+  calls, non-idempotent calls, writes, billable submits, counted from the run's events) and a
+  `RunRetryPolicy` into a `RetryDecision`: `retry` (undo the attempt and run again), `resume`
+  (keep the transcript, close calls left without a result with `LOST_RESULT_TEXT`, append
+  `CONTINUATION_MESSAGE`) or `stop` with one reason from `RETRY_SUPPRESSIONS`, checked in the
+  Rust order. Rate limits need a real 429; timeouts and empty replies retry only before the
+  first token (or right after tool results, when resuming); the paid-request rule (policy
+  `billable`, or a `billable` tool that ran) never retries a network failure or a timeout and
+  allows one recovery on a 429 or 503; `Retry-After` is honoured up to 60 s; the backoff is
+  equal jitter from 1 s (rate limits) or 0.5 s, doubling to 8 s. One recovery by default. The
+  sleeper and random source are injectable (`RunRetry.new(policy, sleeper:, random:)`), and a
+  cancel during the wait ends the run with the original error. `SideEffects`, `RetryDecision`
+  and `RunRetryPolicy` round-trip the Rust goldens; `CallTraits` reads `idempotent` and
+  `billable` from the spec and the effect per call.
+- Run-level retry does not multiply transport retries: a failure the client's transport
+  already retried (`stopped_because: :attempts_exhausted`, or a 429, 5xx or connection
+  failure before the first byte while its retries are on) counts as having used the run's
+  recoveries and stops with `attempt_limit_reached`. What is left to the run is what the
+  transport will not replay (a broken stream, a request that timed out after it was sent), or
+  everything when the client has `max_retries: 0`. The `RunRetry` docs say how the layers
+  stack.
+- **Behaviour changes.** The `events:` log gains `tool_started` before each call that runs
+  (the Rust `ToolStarted`), and `retry_decided` with `run_retry:`. A streamed turn now logs a
+  `text_delta` (and `thinking_delta`) per chunk, as Rust does, instead of one for the whole
+  reply, so a stream that fails part-way classifies as `mid_stream`; without streaming, a
+  reply's thinking is logged as `thinking_delta`. With `run_retry:`, each attempt numbers its
+  turns from 1 and has its own `max_steps`; `result[:steps_taken]` and `result[:usage]` count
+  every attempt.
+
 - `Loop.run(cancel:, tool_options: { concurrency: :threads })`: no call starts after the
   token is cancelled, so those calls answer `INTERRUPTED`. A tool that stops with
   `CancelToken.check!` interrupts the run, and finished calls keep their results. Subagent

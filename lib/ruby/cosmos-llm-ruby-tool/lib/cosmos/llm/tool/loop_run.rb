@@ -31,8 +31,12 @@ module Cosmos
           # @return [Cosmos::Llm::Chat] the run's history
           attr_reader :chat
 
-          # @return [Integer] model turns taken
+          # @return [Integer] model turns taken in the current attempt
+          #   (all of them, without +run_retry:+)
           attr_reader :steps_taken
+
+          # @return [Cosmos::Llm::CancelToken, nil] the run's cancel token
+          attr_reader :cancel
 
           # @return [Symbol, nil] why the run ended (see {Loop}), nil while
           #   it runs
@@ -47,7 +51,8 @@ module Cosmos
             @chat.add_message(Cosmos::Llm::Message.user(user))
             @max_steps = max_steps
             @session, @budget, @on_event, @cancel = options.values_at(:session, :budget, :on_event, :cancel)
-            @on_chunk = options[:stream] ? ->(chunk) { @on_event&.call(:delta, chunk) } : nil
+            @on_chunk = options[:stream] ? ->(chunk) { streamed(chunk) } : nil
+            @client = client
             @guard = LoopGuard.new(options[:loop_guard])
             @log = EventLog.new(options[:events])
             @approvals = LoopApprovals.new(options[:approver], @registry)
@@ -55,6 +60,7 @@ module Cosmos
             @chat.with_context_budget(options[:context_budget]) if options[:context_budget]
             @lock = Mutex.new
             @steps_taken = 0
+            @steps_before = 0
             @last_text = ''
             @detections = []
             @halted = nil
@@ -134,8 +140,72 @@ module Cosmos
           #
           # @return [Hash]
           def result
-            { text: @last_text, steps_taken: @steps_taken, reason: @reason || :finished, usage: @chat.usage,
+            { text: @last_text, steps_taken: total_steps, reason: @reason || :finished, usage: @chat.usage,
               messages: history, loop_detections: @detections, chat: @chat, halted: @halted }
+          end
+
+          # Starts an attempt for {RunRetry}: the turn count starts again
+          # from 1 (so {Tool.classify_run} reads a new attempt, and
+          # +max_steps+ caps each attempt, as in Rust), while {#result}
+          # counts every turn.
+          #
+          # @api private
+          # @return [Integer] the number of messages the attempt starts from
+          def begin_attempt
+            @steps_before += @steps_taken
+            @steps_taken = 0
+            @reason = nil
+            @interrupted = nil
+            @chat.messages.size
+          end
+
+          # Undoes an attempt: the chat goes back to its first +size+
+          # messages; its usage keeps what was spent.
+          #
+          # @api private
+          # @param size [Integer] from {#begin_attempt}
+          # @return [void]
+          def rewind(size)
+            @chat.rewind_to(size)
+          end
+
+          # Prepares a resumed attempt: every open call gets an error result
+          # saying its outcome is unknown ({LOST_RESULT_TEXT}), and +message+
+          # is added as a user turn unless the last one already says it.
+          #
+          # @api private
+          # @param message [String]
+          # @return [void]
+          def resume(message)
+            @chat.pending_tool_calls.each { |call| @chat.add_tool_result(call.id, LOST_RESULT_TEXT, is_error: true) }
+            last = @chat.messages.last
+            repeated = last && last.role == :user && !last.tool_result? && last.text == message
+            @chat.add_message(Cosmos::Llm::Message.user(message)) unless repeated
+          end
+
+          # Records a {RetryDecision}: a +retry_decided+ event and an
+          # +on_event+ +:retry_decided+.
+          #
+          # @api private
+          def retry_decided(attempt, decision)
+            @log.retry_decided(attempt, decision)
+            @on_event&.call(:retry_decided, { attempt: attempt, decision: decision })
+          end
+
+          # The {CallTraits} of a call to +name+ with +input+, from the
+          # registry; defaults for a tool it does not hold.
+          #
+          # @api private
+          # @return [CallTraits]
+          def call_traits(name, input) = CallTraits.of(@registry.get(name.to_s.to_sym), input)
+
+          # The client's transport retry policy, when it has one.
+          #
+          # @api private
+          # @return [Cosmos::Llm::Transport::RetryPolicy, nil]
+          def transport_policy
+            provider = @client.respond_to?(:provider) ? @client.provider : nil
+            provider.respond_to?(:transport) ? provider.transport.retry_policy : nil
           end
 
           # Options {Loop.start} takes in +tool_options:+.
@@ -164,11 +234,22 @@ module Cosmos
             @workers = Cosmos::Llm::ToolPool.workers(options[:workers])
           end
 
+          # A streamed reply's deltas were logged chunk by chunk.
           def read_text(reply)
             text = reply.text.to_s
             @last_text = text unless text.empty?
+            return if @on_chunk
+
+            reply.content.each { |block| @log.thinking(block.text) if block.is_a?(Cosmos::Llm::Block::Thinking) }
             @log.text(text)
           end
+
+          def streamed(chunk)
+            @log.chunk(chunk)
+            @on_event&.call(:delta, chunk)
+          end
+
+          def total_steps = @steps_before + @steps_taken
 
           # Runs a chat verb under the run's token, which is not left on the
           # chat: the chat in {#result} can be continued after the run.
@@ -306,7 +387,7 @@ module Cosmos
           end
 
           def within_budget?
-            @budget.lambda? && @budget.arity == 1 ? @budget.call(@chat.usage) : @budget.call(@chat.usage, @steps_taken)
+            @budget.lambda? && @budget.arity == 1 ? @budget.call(@chat.usage) : @budget.call(@chat.usage, total_steps)
           end
 
           # Asks the approvals about each call, one at a time and in order
@@ -357,6 +438,7 @@ module Cosmos
           def guarded_call(call, usage)
             return [Outcome.error('error' => INTERRUPTED), :interrupted] if @cancel&.cancelled?
 
+            @lock.synchronize { @log.tool_started(call) }
             Cosmos::Llm::InheritedUsage.charging(usage) { run_call(call) }
           end
 

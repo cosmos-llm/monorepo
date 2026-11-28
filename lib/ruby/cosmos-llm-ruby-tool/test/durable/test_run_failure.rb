@@ -86,7 +86,8 @@ module Cosmos
             Loop.run(client: client, tools: [read_tool], user: 'look', events: events)
           end
 
-          assert_equal(%w[turn_started text_delta tool_call_ready tool_finished turn_finished turn_started error],
+          assert_equal(%w[turn_started text_delta tool_call_ready tool_started tool_finished turn_finished turn_started
+                          error],
                        events.map { |e| e['type'] })
           verdict = Tool.classify_run(events, error)
           assert_equal :timeout, verdict.category
