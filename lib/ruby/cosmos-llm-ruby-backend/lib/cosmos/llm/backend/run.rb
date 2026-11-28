@@ -7,7 +7,23 @@ module Cosmos
       # (to continue it next turn), whether the backend reported the end of
       # its turn (or, for plain text, exited cleanly), whether the run failed
       # (an +error+ event was sent), and whether it was cancelled.
-      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted) do
+      #
+      # +resumed+ says whether the stored session the turn asked to resume
+      # was continued: nil when the turn did not resume, or the backend gives
+      # no signal (the CLI formats); an ACP agent that cannot load the
+      # session gets a new one and +false+. +approvals+ lists each ACP
+      # permission request and its answer ({Acp::PermissionRecord}), in
+      # order. +resume_rejected+ is set when the turn tried to resume and
+      # the backend's structured signal says the stored session was
+      # rejected ({ResumeFailure}); it is always false for a turn that did
+      # not resume.
+      RunOutcome = Data.define(:exit, :session_id, :completed, :failed, :interrupted, :resumed, :approvals,
+                               :resume_rejected) do
+        def initialize(exit:, session_id:, completed:, failed:, interrupted:, resumed: nil, approvals: [],
+                       resume_rejected: false)
+          super
+        end
+
         alias_method :completed?, :completed
         alias_method :failed?, :failed
         alias_method :interrupted?, :interrupted
@@ -35,47 +51,105 @@ module Cosmos
         # @param tool_names [ToolNameMap, nil] the built-in map when nil
         # @param emit_raw [Boolean] send frames no other event carries as +raw+
         # @param cancel [#cancelled?, nil] a +Cosmos::Llm::CancelToken+: the
-        #   process is killed and the open turn ends as +interrupted+
+        #   process is killed and the open turn ends as +interrupted+ (an ACP
+        #   agent is sent +session/cancel+ first)
+        # @param approver [#call, nil] answers an ACP agent's permission
+        #   requests ({Approvals.decide} reads its answer). Without one,
+        #   +:unattended+ allows ({Acp::UNATTENDED_APPROVER}) and
+        #   +:supervised+ denies.
+        # @param acp [Acp::AcpSettings] the watchdog and timeouts of an ACP run
+        # @param steer [SteerHandle, nil] takes more user messages while the
+        #   turn runs (-1131): the turn keeps the backend's input channel
+        #   open, when its spec has one, and the handle refuses with
+        #   +:runtime_unsupported+ when it has none. Stdin is closed once the
+        #   backend reports the end of its turn, never on a +tool_use+ stop.
         # @param events [#<<, nil] receives each event, when no block is given
         # @yieldparam event [Hash] an AgentEvent in its serde shape
         # @return [RunOutcome]
-        # @raise [LaunchError, SpawnError, UnsupportedFormat] when the turn
+        # @raise [LaunchError, SpawnError, UnsupportedFormat, ProtocolError] when the turn
         #   cannot start. Once the process runs, failures are events.
-        def run(spec, detected, turn, prompt_dir: nil, **, &)
-          inv = Planner.plan(spec, detected, turn, prompt_dir: prompt_dir)
-          run_invocation(inv, spec.stream_format, **, &)
+        def run(spec, detected, turn, prompt_dir: nil, **options, &)
+          inv = Planner.plan(spec, detected, steered(turn, options), prompt_dir: prompt_dir)
+          run_invocation(inv, spec.stream_format, **options, &)
         end
+
+        # The turn, asking for an input channel when a steering handle is
+        # given.
+        #
+        # @param turn [Turn]
+        # @param options [Hash] the run's options
+        # @return [Turn]
+        def steered(turn, options) = options[:steer] && !turn.steer ? turn.with(steer: true) : turn
 
         # Like {.run}, for an {Invocation} already planned.
         #
         # @return [RunOutcome]
-        def run_invocation(inv, format, tool_names: nil, emit_raw: false, cancel: nil, events: nil, &block)
+        def run_invocation(inv, format, tool_names: nil, emit_raw: false, cancel: nil, events: nil, approver: nil,
+                           acp: Acp::AcpSettings.new, steer: nil, &block)
           sink = block || (events ? ->(e) { events << e } : ->(_) {})
+          if format.to_sym == :acp_json_rpc
+            return Acp::Session.run(inv, sink: sink, tool_names: tool_names || ToolNameMap.builtin,
+                                         emit_raw: emit_raw, cancel: cancel, approver: approver, acp: acp,
+                                         steer: steer)
+          end
+          raise UnsupportedFormat, format.to_sym unless Normalize::FORMATS.include?(format.to_sym)
+
           normalizer = Normalize.for_format(format, backend: inv.backend, tool_names: tool_names || ToolNameMap.builtin,
                                                     emit_raw: emit_raw)
           process = BackendProcess.spawn(inv)
           begin
-            interrupted = cancelled_while_reading?(process, Reader.for(format), normalizer, cancel, sink)
+            open_steering(steer, inv, process)
+            interrupted = cancelled_while_reading?(process, Reader.for(format), normalizer, cancel, sink, steer)
             settle(inv, format, process, normalizer, interrupted, sink)
           ensure
             process.kill
           end
+        ensure
+          steer&.finish
         end
 
-        # Reads stdout to EOF, or until the cancel token fires.
+        # @api private
+        def open_steering(steer, inv, process)
+          return unless steer
+
+          inv.steering.type == :stdin_jsonl && process.stdin_open? ? steer.open : steer.unsupported
+        end
+
+        # Reads stdout to EOF, or until the cancel token fires. Steered
+        # messages go to stdin between reads.
         #
         # @return [Boolean] whether it was cancelled
-        def cancelled_while_reading?(process, reader, normalizer, cancel, sink)
+        def cancelled_while_reading?(process, reader, normalizer, cancel, sink, steer = nil)
+          steering = steer && process.stdin_open?
           loop do
             return true if cancel&.cancelled?
 
-            chunk = process.read(timeout: cancel ? CANCEL_POLL_SECONDS : nil)
+            steering &&= steered_and_open?(process, normalizer, steer, sink)
+            chunk = process.read(timeout: cancel || steering ? CANCEL_POLL_SECONDS : nil)
             next if chunk == :timeout
             break if chunk.nil?
 
             reader.push(chunk).each { |frame| normalizer.feed(frame).each(&sink) }
           end
           reader.finish.each { |frame| normalizer.feed(frame).each(&sink) }
+          false
+        end
+
+        # Writes steered messages as stream-json user lines, and closes
+        # stdin once the turn is over, so the CLI can exit. Never on a
+        # +tool_use+ stop, which is not the end of the backend's turn.
+        #
+        # @return [Boolean] whether stdin is still open for steering
+        def steered_and_open?(process, normalizer, steer, sink)
+          steer.take.each do |text|
+            if process.write_line(Planner.stream_json_user_message(text))
+              sink.call('type' => 'input_delivered', 'text' => text)
+            end
+          end
+          return true unless normalizer.ended? || !process.stdin_open?
+
+          process.close_stdin
+          steer.close
           false
         end
 
@@ -94,7 +168,7 @@ module Cosmos
           end
           normalizer.finish.each(&sink) if !interrupted && !failed
           RunOutcome.new(exit: exit_info, session_id: normalizer.session_id, completed: completed, failed: failed,
-                         interrupted: interrupted)
+                         interrupted: interrupted, resume_rejected: inv.resuming && normalizer.resume_rejected?)
         end
 
         # @api private

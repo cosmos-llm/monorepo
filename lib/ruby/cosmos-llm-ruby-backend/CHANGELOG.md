@@ -2,6 +2,83 @@
 
 ## Unreleased
 
+### Mid-turn steering (1131)
+
+- `SteerHandle` injects a message into a running turn (`inject`, returning
+  `:ok` or a refusal from `STEER_REFUSALS`: `runtime_unsupported`,
+  `run_terminal`, `stdin_closed`, `not_started`; `inject!` raises
+  `SteerRefused`). Pass it as `steer:` to `Runner.run`, `Resume.run` or
+  `Acp::Session.run`. Each delivered message is followed by
+  `input_delivered`.
+- `stdin_jsonl` steering (Claude Code, with `--input-format stream-json` under
+  the `steering` condition) plans the prompt as a stream-json line on a stdin
+  that stays open (`Turn#steer`, `Invocation#steering`,
+  `BackendProcess#write_line`). The run closes stdin once the CLI reports the
+  end of its turn, never on a `tool_use` stop, so a message sent during a
+  tool pause reaches it and the turn continues.
+- `rpc` steering sends an ACP request with the session id and a text block
+  while `session/prompt` runs.
+- Tests round-trip the `steering` and `steer_refused` goldens and port the
+  Rust fake-CLI and fake-ACP steering tests.
+
+### Resume guard and reseed (1130)
+
+- `ResumeRecord` stores a backend session per conversation (id, model, cwd,
+  message cursor, stable prompt digest, last input tokens). `ResumeGuard`
+  compares it with the conversation now (`ResumeState`) and resumes only
+  when nothing changed; otherwise the verdict is fresh, with reasons
+  `model_changed`, `cwd_changed`, `missing_cursor`, `conversation_advanced`
+  or `backend_changed`.
+- `Resume.reseed_prompt` sends a resumed turn only the new message (plus the
+  stable prefix when its digest changed) and a fresh one the full transcript,
+  rendered as `<message role>` blocks rather than `## user` lines, with a bare
+  continuation directive expanded into the last real request.
+- `ResumeFailure.detect` recognizes a backend refusing the resume, only for a
+  turn that tried to resume and produced nothing: Claude Code's error result
+  with no turns and no API time (`RunOutcome#resume_rejected`, from the
+  Claude normalizer), or an ACP agent that cannot load the session, first,
+  and the spec's `rejected_patterns` as a fallback.
+- `Resume.run` (`Backend.run_resumable`) holds a CLI's resumed attempt back
+  until it shows output, drops a rejected one, sends `session_reseeded`, and
+  runs the turn fresh once. The ACP client sends `ProtocolTurn#fallback_prompt`
+  to the new session itself, also when `session/load` returns an error. The
+  `ResumeReport` carries only a digest of the session handle.
+- Tests round-trip the `resume_record`, `resume_report` and `resume_verdicts`
+  goldens and port the Rust fake-CLI and fake-ACP resume tests.
+
+### ACP client (1128)
+
+- `Runner.run` drives an `acp_json_rpc` spec over the agent's stdio
+  (`Acp::Session`): `initialize`, `session/load` when resuming and the agent
+  can (its replayed history is not re-sent as events) or `session/new`,
+  model selection by `session/set_config_option` with a `session/set_model`
+  fallback, and `session/prompt` with `resource_link` images. Cancelling
+  sends `session/cancel` and kills after a grace period.
+- `session/request_permission` goes to the new `approver:` option as a
+  `Cosmos::Llm::ApprovalRequest` whose `origin` is the backend, with
+  `approval_requested` / `approval_resolved` between the call's
+  `tool_call_ready` and `tool_started`. `Acp.choose_option` maps the
+  `Decision` onto the agent's options, `allow_always` grants are remembered
+  for the run, and a request that no option fits cancels the turn and fails
+  the run instead of hanging. Without an approver, `:unattended` uses
+  `Acp::UNATTENDED_APPROVER` and supervised runs deny. Each answer is an
+  `Acp::PermissionRecord` in the new `RunOutcome#approvals`.
+- Tool rows the agent never closes are closed at turn end with
+  `display.host_synthesized`. A silence watchdog (`Acp::AcpSettings`, 10
+  minutes, reset by every line, paused while the approver decides) and
+  request timeouts fail the run as retryable; agent errors are classified
+  by the client gem's provider-error pattern table. Client file-system and
+  terminal methods are refused.
+- `AcpStream` normalizes a recorded ACP stream, so `Normalize.for_format`
+  accepts `acp_json_rpc`. The emitter gains `tool_ready_waiting`,
+  `tool_running`, `call_state` and a retryable `error`.
+- `BackendProcess` keeps stdin open for a `:protocol` invocation (`write`,
+  `close_stdin`), and `wait(grace:)` kills a process that outlives the
+  grace period. `RunOutcome` gains `resumed`.
+- Tests run against a scripted fake agent (`test/fake_acp_agent.rb`), a port
+  of the Rust `tests/acp_fake.rs` scenarios, and round-trip the
+  `acp_settings`, `permission_record` and `invocation_acp` goldens.
+
 ### Backend event normalization (1127)
 
 - `JsonLines` frames a backend's stdout. It reassembles a frame

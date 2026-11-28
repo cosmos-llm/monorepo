@@ -91,6 +91,10 @@
   `ModelInfo#outputs?`, matching the Rust `ModelInfo`.
 - Added egress routes `:media` and `:media_download` and `Egress.url_origin`.
 
+- `ApprovalRequest` carries `origin` (the Rust `ToolOrigin` shape), left off the wire for our own
+  loop's calls as in Rust: a foreign agent's call (`cosmos-llm-backend`'s ACP client, 1128) is
+  `{"type" => "backend", "id", "tool"}`. The digest covers it.
+
 - Added `Cosmos::Llm::RunTimeline` (1124), the Rust `RunTimeline` IR: lifecycle marks
   (`model_call_start`, `first_model_event`, `first_token`, `first_visible_output`,
   `first_tool_call`, `first_tool_start`, `first_tool_result`, `finalize_start`, `run_end`) and

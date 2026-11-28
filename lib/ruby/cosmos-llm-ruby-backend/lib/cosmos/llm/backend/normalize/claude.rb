@@ -211,6 +211,10 @@ module Cosmos
             out.usage(turn)
           end
           if frame['is_error'] == true
+            # Version-stable: a rejected --resume fails before any model
+            # call, so it reports no turns and no API time. Prose is only a
+            # fallback (ResumeSpec#rejected_patterns).
+            out.resume_rejected = true if frame['num_turns'] == 0 && frame['duration_api_ms'] == 0 # rubocop:disable Style/NumericPredicate
             out.error(failure(frame))
           else
             out.close_turn('end_turn')

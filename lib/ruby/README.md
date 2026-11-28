@@ -94,12 +94,15 @@ plan = Cosmos::Llm::Context::PromptPlan.new.with_section(store.render)
 ### `cosmos-llm-backend` — [cosmos-llm-ruby-backend](cosmos-llm-ruby-backend/)
 
 Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
-Gemini CLI). Each CLI is described as data, in the same `backends.json` the
-Rust crate reads.
+Gemini CLI, any ACP agent). Each CLI is described as data, in the same
+`backends.json` the Rust crate reads.
 
 - Parallel detection of version, login state, optional flags and models, with a timeout per probe
 - Exact command lines planned as data, supervised by default, with large prompts sent on stdin
 - Each CLI's stream normalized into `AgentEvent`s, checked against the Rust crate's recorded fixtures
+- An ACP client whose permission requests go to our approver
+- Stored sessions resumed only while they match the conversation, reseeded with the transcript otherwise
+- Mid-turn steering through stdin or an ACP request
 
 ```ruby
 require 'cosmos/llm/backend'

@@ -1,7 +1,7 @@
 # cosmos-llm-backend
 
 Drive the coding-agent CLI a user already has (Claude Code, Codex, OpenCode,
-Gemini CLI) instead of running our own loop.
+Gemini CLI, any ACP agent) instead of running our own loop.
 
 This is the Ruby half of the Rust crate
 [cosmos-llm-backend](../../rust/cosmos-llm-backend). Both read the same
@@ -92,9 +92,43 @@ process = B.spawn(inv)
 Approvals from a routed backend go through the client gem's approval layer.
 `Approvals.request` builds a `Cosmos::Llm::ApprovalRequest`, and
 `Approvals.decide` reads the approver's answer as a `Cosmos::Llm::Decision`
-the same way the tool loop does. The protocol drivers that ask (ACP, the
-Codex app-server) are not in this gem yet, so a routed backend can be planned
-but not run (`UnsupportedFormat`).
+the same way the tool loop does. The ACP client below is the driver that
+asks. The Codex app-server and pi drivers are not in this gem yet, so those
+specs can be planned but not run (`UnsupportedFormat`).
+
+## ACP agents
+
+A spec with `stream_format: acp_json_rpc` (and `prompt_delivery` `[protocol]`)
+is driven over the agent's stdio by `Acp::Session`. It sends `initialize`,
+then `session/load` when the turn resumes and the agent can load sessions (the
+replayed history is not re-sent as events) or `session/new`, then the model
+by `session/set_config_option` with a `session/set_model` fallback, and
+`session/prompt` with a `resource_link` per image. Cancelling sends
+`session/cancel` and kills the agent after a grace period.
+
+A `session/request_permission` goes to `approver:` as an `ApprovalRequest`
+whose `origin` is the backend, between the call's `tool_call_ready` and
+`tool_started`, with `approval_requested` / `approval_resolved` events. The
+`Decision` goes back as one of the agent's options (`Acp.choose_option`). An
+`allow_always` is remembered for the run. A decision no offered option fits
+cancels the turn and fails the run instead of hanging. Without an approver,
+`:unattended` allows for the session and `:supervised` denies. Each answer is
+an `Acp::PermissionRecord` in `outcome.approvals`.
+
+```ruby
+D = Cosmos::Llm::Decision
+approver = ->(request) { request.hints.read_only ? D.allow : D.deny('ask first') }
+outcome = B.run(reg['my-acp-agent'], found_acp, turn, approver: approver,
+                acp: B::Acp::AcpSettings.new(silence_limit_ms: 120_000))
+outcome.approvals.map { |r| r.outcome.to_h }
+```
+
+A call the agent never closes is closed at turn end with an error outcome
+whose `display` says `host_synthesized`. The silence watchdog (10 minutes by
+default, reset by every line, paused while the approver decides, 0 disables
+it) and request timeouts fail the run as retryable. An agent error is marked
+retryable when the client gem's provider-error pattern table calls it
+transient. The client offers no file-system or terminal methods.
 
 ## Running a turn and reading its events
 
@@ -135,6 +169,66 @@ The Rust crate's recorded streams (`tests/fixtures/<backend>/*.jsonl`) are
 replayed against their expected `*.events.json` here too, so both languages
 normalize the same way.
 
+## Resuming a stored session
+
+A backend that keeps sessions can be told to continue one, so the prompt only
+needs the new message. That is only right while the stored session matches
+the conversation. `Backend.run_resumable` checks, runs, and recovers:
+
+```ruby
+conversation = B::Conversation.new(transcript: history, last_message_id: 41,
+                                   stable_prefix: rules, stable_prompt_hash: rules_digest)
+ran = B.run_resumable(reg['claude'], found_claude, turn, conversation, stored_record) do |event|
+  ui << event
+end
+ran.report.to_h  # => {"verdict"=>{"type"=>"resume"}, "handle"=>"sha256:…", "attempted"=>true, …}
+store(ran.record.with(last_message_id: 43)) if ran.record
+```
+
+- `ResumeGuard.evaluate(record, state)` resumes only when the backend, model,
+  working directory and message cursor all still match. Otherwise the verdict
+  is `fresh`, with every reason: `model_changed`, `cwd_changed`,
+  `missing_cursor`, `conversation_advanced` (another backend ran, or a message
+  was edited), `backend_changed`.
+- A resumed turn gets only the new message, plus the stable prefix when its
+  digest changed. A fresh one gets the full transcript as `<message
+  role="...">` blocks (never `## user` lines, which the output-integrity
+  guard treats as a fabricated turn). A bare "continue" is replaced by the last
+  real request.
+- `ResumeFailure.detect` catches a backend that rejects the resume anyway,
+  but only for a turn that tried to resume and produced nothing. Structured
+  signals come first: Claude Code's error `result` with no turns and no API
+  time, or an ACP agent that cannot load the session. The spec's
+  `rejected_patterns` are only a fallback. A CLI's resumed attempt is held back
+  until it shows output. A rejected one is dropped, a `session_reseeded` event
+  is sent, and the turn runs fresh, once. The ACP client sends the transcript to
+  the new session itself.
+- The report carries only a digest of the session handle.
+
+## Steering a running turn
+
+A `SteerHandle` passed as `steer:` pushes more user messages into a turn
+while it runs, for a backend whose spec has an input channel:
+
+- `steering: {"type": "stdin_jsonl"}`: stdin stays open, and the prompt and
+  each later message go in as one stream-json user line (Claude Code, with
+  `--input-format stream-json` added under the `steering` condition). Stdin is
+  closed once the CLI reports the end of its turn, never on a `tool_use` stop,
+  so a message sent while the model is paused on a tool reaches it.
+- `steering: {"type": "rpc", "method": "..."}`: an ACP request with the
+  session id and a text block, sent while `session/prompt` runs.
+
+```ruby
+handle = B::SteerHandle.new
+Thread.new { B.run(reg['claude'], found_claude, turn, steer: handle) { |e| ui << e } }
+handle.inject('also update the README') # => :ok
+```
+
+`inject` returns `:ok` or why not: `:runtime_unsupported` (no channel),
+`:not_started`, `:stdin_closed` (the turn ended) or `:run_terminal`.
+`inject!` raises `SteerRefused` instead. Each delivered message is followed by
+an `input_delivered` event.
+
 ## Development
 
 ```sh
@@ -143,8 +237,9 @@ bundle exec rake test
 bundle exec rubocop
 ```
 
-The tests use fake CLIs (shell scripts) and the Rust crate's golden files.
-They never run a real agent.
+The tests use fake CLIs (shell scripts, and a scripted ACP agent in
+`test/fake_acp_agent.rb`) and the Rust crate's golden files. They never run a
+real agent.
 
 `rake build` runs `rake data:sync` first. It copies the crate's data files
 into `data/`, which is git-ignored, so the packaged gem works outside the

@@ -27,6 +27,11 @@ module Cosmos
         # stdin payload from a thread (so a large prompt cannot deadlock
         # against a full stdout pipe) before closing stdin.
         #
+        # For a +:protocol+ invocation stdin stays open as the protocol
+        # channel: {#write} to it, and {#close_stdin} when done. With
+        # +stdin_jsonl+ steering it stays open after the payload for
+        # {#write_line}, until {#close_stdin}.
+        #
         # @param inv [Invocation]
         # @return [BackendProcess]
         # @raise [SpawnError]
@@ -80,12 +85,59 @@ module Cosmos
         # Kills the process group.
         def kill = Probe.kill_group(@pid)
 
+        # Writes to the open stdin of a +:protocol+ process.
+        #
+        # @param bytes [String]
+        # @return [Boolean] false when stdin is not open (closed, or the
+        #   process stopped reading)
+        def write(bytes)
+          return false unless @stdin_pipe && !@stdin_pipe.closed?
+
+          @stdin_pipe.write(bytes)
+          @stdin_pipe.flush
+          true
+        rescue Errno::EPIPE, IOError
+          false
+        end
+
+        # Whether stdin is still open for {#write_line} (+stdin_jsonl+
+        # steering).
+        def stdin_open? = !@lines.nil? && !@lines.closed? && @stdin_thread.alive?
+
+        # Queues a line for a stdin kept open for steering, after the
+        # payload and any earlier lines.
+        #
+        # @param line [String]
+        # @return [Boolean] false when stdin is not open
+        def write_line(line)
+          return false unless stdin_open?
+
+          @lines.push(line)
+          true
+        rescue ClosedQueueError
+          false
+        end
+
+        # Closes stdin: the open stdin of a +:protocol+ process (the agent's
+        # sign that we are done), or one kept open for steering, once the
+        # queued lines are written.
+        def close_stdin
+          @lines&.close
+          @stdin_pipe.close if @stdin_pipe && !@stdin_pipe.closed?
+        rescue IOError
+          nil
+        end
+
         # Waits for the process to exit and collects the stderr tail. The
         # prompt file is removed.
         #
+        # @param grace [Numeric, nil] seconds to wait before the process
+        #   group is killed; nil waits as long as it takes
         # @return [ExitInfo]
-        def wait
+        def wait(grace: nil)
           @stdout.close unless @stdout.closed?
+          close_stdin
+          kill if grace && !@waiter.join(grace)
           status = @waiter.value
           @stdin_thread&.join
           # A grandchild can keep stderr open after the process exits; don't
@@ -102,7 +154,8 @@ module Cosmos
         def start(inv)
           out_r, out_w = IO.pipe
           err_r, err_w = IO.pipe
-          in_r, in_w = inv.stdin ? IO.pipe : [File::NULL, nil]
+          protocol = inv.prompt_method == :protocol
+          in_r, in_w = inv.stdin || protocol ? IO.pipe : [File::NULL, nil]
           begin
             @pid = Probe.spawn_retrying(inv.env, inv.program, inv.args, chdir: inv.cwd, in: in_r, out: out_w,
                                                                         err: err_w)
@@ -114,7 +167,13 @@ module Cosmos
           @stdout.binmode
           @waiter = Process.detach(@pid)
           @stderr_thread = Thread.new { tail_of(err_r) }
-          @stdin_thread = in_w && Thread.new { write_stdin(in_w, inv.stdin) }
+          if protocol
+            @stdin_pipe = in_w
+            @stdin_pipe.sync = true
+          else
+            @lines = Thread::Queue.new if in_w && inv.steering.type == :stdin_jsonl
+            @stdin_thread = in_w && Thread.new { write_stdin(in_w, inv.stdin, @lines) }
+          end
         rescue SystemCallError
           [out_r, err_r, in_w].each { |io| io.close if io.is_a?(IO) && !io.closed? }
           raise
@@ -122,8 +181,15 @@ module Cosmos
 
         # A CLI that exits without reading stdin closes the pipe; that is
         # its business, and its exit status will say so.
-        def write_stdin(pipe, payload)
+        def write_stdin(pipe, payload, lines)
           pipe.write(payload)
+          return unless lines
+
+          pipe.flush
+          while (line = lines.pop)
+            pipe.write(line)
+            pipe.flush
+          end
         rescue Errno::EPIPE, IOError
           nil
         ensure

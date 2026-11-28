@@ -263,8 +263,10 @@ module Cosmos
         end
       end
 
-      # How a backend continues a session (+-1130+). Read and written here so
-      # specs round-trip; this gem does not act on it yet.
+      # How a backend continues a session (+-1130+): who chooses the session
+      # id, and error-text fragments (case-insensitive) that mean the session
+      # asked for no longer exists, a fallback for CLIs without a structured
+      # signal ({ResumeFailure}).
       ResumeSpec = Data.define(:mode, :rejected_patterns) do
         def initialize(mode: :none, rejected_patterns: [])
           super(mode: Wire.enum(mode, RESUME_MODES, 'resume mode'),
@@ -291,8 +293,9 @@ module Cosmos
       end
 
       # How a CLI takes more input while a turn runs (+-1131+): +:none+,
-      # +:stdin_jsonl+, or +:rpc+ with a +method+. Read and written here so
-      # specs round-trip; this gem does not steer yet.
+      # +:stdin_jsonl+, or +:rpc+ with a +method+ (an ACP request). Mirrors
+      # the Rust +Steering+ (+tests/golden/steering.json+); see
+      # {SteerHandle}.
       Steering = Data.define(:type, :rpc_method) do
         def initialize(type: :none, rpc_method: nil)
           type = Wire.enum(type, %i[none stdin_jsonl rpc], 'steering')
