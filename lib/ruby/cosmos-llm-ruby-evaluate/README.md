@@ -140,6 +140,26 @@ verdict. The row is recorded as errored (`JudgeSkippedError`), with a skipped
 `dims`, `must_fix`, `notes`), plus `verdicts` and `skipped`. Use
 `Judge.new(scale: 10)` to score on the panel's scale.
 
+## Lint
+
+`Lint` runs cheap regex rules over output text. A rule is data (`id`,
+`severity` `p0`/`p1`/`p2`, `patterns`, `message`, `fix`), so a pack loads
+from the same JSON file as the Rust crate's `LintPack`; patterns are compiled
+with `(?u)` so `\b`, `\d` and `\s` are Unicode-aware, as in Rust. The default
+pack flags invented metrics, filler copy and unresolved placeholders.
+
+```ruby
+findings = Cosmos::Llm::Evaluate::Lint::Linter.default.run('Ships 10x faster. TODO: pricing')
+puts Cosmos::Llm::Evaluate::Lint.repair_message(findings, 'landing copy')
+
+metric = Cosmos::Llm::Evaluate::Metrics.lint(:copy)              # 1 - weighted findings
+gate   = Cosmos::Llm::Evaluate::Metrics.lint(:copy, gate: true)  # 1.0 when no P0 finding
+```
+
+`repair_message` sorts findings worst first, counts them per severity, clips
+snippets to 200 characters, and asks for the corrected output alone.
+`Predict::Refine` (in cosmos-llm-predict) feeds it back to the model.
+
 ## Datasets
 
 `Dataset.load` reads JSON Lines, JSON, and YAML (safely: no Ruby objects, no

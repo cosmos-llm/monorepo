@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+- Added: `Refine`, which re-runs a module with lint findings (cosmos-llm-evaluate's `Lint`, loaded on
+  first use) as `feedback` and the rejected text as `draft` until no P0 finding is left, keeping the
+  best round when out of rounds. The prediction gains `refine_rounds`, `refine_clean`,
+  `refine_findings` and, when a later round failed, `refine_error`; usage is summed over rounds.
+  `Predict.repair_inputs` adds the two optional inputs to a signature.
 - Added: `TruncatedError` and `RefusedError`. A reply whose `finish_reason` says it was cut off at
   the token limit (`length`, `max_tokens`, `MAX_TOKENS`, `model_context_window_exceeded`) or
   withheld (`content_filter`, `refusal`, `SAFETY`, `RECITATION`, ...) now raises instead of being

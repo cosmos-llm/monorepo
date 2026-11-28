@@ -211,6 +211,34 @@ module Cosmos
           Score.new(value: judgment.passed.length.to_f / denominator, usage: score.usage, detail: judgment)
         end
 
+        # Lints a text field with a {Lint::Linter} (the Rust +metrics::lint+).
+        #
+        # Scores {Lint.score}, +1 - Σ weight(severity)+ floored at zero, or
+        # with +gate: true+ scores 1.0 when there is no P0 finding and 0.0
+        # otherwise. A non-string field is linted as its JSON text; a missing
+        # field scores zero.
+        #
+        # @param field [Symbol] the prediction field to lint
+        # @param linter [Lint::Linter, nil] defaults to {Lint::Linter.default}
+        # @param rules [Array<Lint::Rule, Hash>, nil] rules replacing the
+        #   default pack, when no linter is given
+        # @param gate [Boolean] score as a no-P0 gate
+        # @return [Proc] a metric
+        # @example
+        #   Metrics.lint(:copy, gate: true)
+        def lint(field = :answer, linter: nil, rules: nil, gate: false)
+          linter ||= rules ? Lint::Linter.new(rules) : Lint::Linter.default
+          lambda do |_example, prediction|
+            value = value_of(prediction, field)
+            next 0.0 if value.nil?
+
+            findings = linter.run(value.is_a?(String) ? value : JSON.generate(value))
+            next(Lint.count(findings, :p0).zero? ? 1.0 : 0.0) if gate
+
+            Lint.score(findings)
+          end
+        end
+
         # Builds a metric that passes only when every supplied metric passes.
         #
         # @param metrics [Array<#call>] the metrics to combine

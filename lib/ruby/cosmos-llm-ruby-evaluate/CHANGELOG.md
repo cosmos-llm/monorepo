@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- Added: `Lint`, the Ruby half of the Rust `lint` module. `Lint::Rule`, `Lint::Pack` and
+  `Lint::Finding` share the Rust serde shapes and round-trip its `lint_pack.json` and
+  `lint_findings.json` goldens. `Lint::Linter` compiles patterns with `(?u)` so they match as in
+  Rust, reports byte offsets, and takes checks written in code (`with_check`). `Lint.repair_message`
+  renders the same repair prompt as Rust; `Lint.score` and `Lint.count` back `Metrics.lint`, which
+  scores `1 - weighted findings` or gates on no P0 finding.
 - Added: `Metrics.judge` and `Judge`, an LLM-as-judge metric. One `Predict` call per example grades
   every criterion as `passed`, `failed`, or `unassessed` with a reason. The graded answer is fenced
   and treated as data. A judge reply cut off at the token limit or refused is not a verdict: the
