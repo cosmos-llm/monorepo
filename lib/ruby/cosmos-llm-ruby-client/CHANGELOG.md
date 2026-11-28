@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+- Added single-use approvals (1072). A handler whose `approval_single_use?(input)` is
+  true (a sandbox escalation) is gated more strictly: the chat's approval policy can deny
+  the call but not allow it, no remembered `allow_always` grant covers it, and
+  `approve(remember: true)` / `decide(id, allow_always)` raise `ArgumentError`. An
+  approval is recorded with the digest of the request it approved
+  (`ApprovalRequest#digest`, in the call's `meta[:call_state]` as `approved`); just
+  before the call runs the request is built again, and if its input or preview changed
+  the call gets an error result (`ChatInput::CHANGED_AFTER_APPROVAL`) instead of running.
+- Added `ApprovalRequest#digest`: `"sha256:<hex>"` of the request's JSON.
+
 - Added `Chat#with_extra_instructions(key, text = nil, &block)` and `Chat#system_prompt`.
   An addition is sent after the instructions on every request but kept on the chat
   object, out of `ChatState`, `to_h` and `messages`, so a skill index (1073) is worked

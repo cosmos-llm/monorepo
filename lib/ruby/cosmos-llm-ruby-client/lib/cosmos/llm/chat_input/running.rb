@@ -7,6 +7,9 @@ module Cosmos
       ABORTED = 'Aborted by the user.'
       # What the other open calls of an aborted turn answer.
       NOT_RUN = 'Not run: the user aborted this turn.'
+      # What a single-use call answers when it changed after its approval.
+      CHANGED_AFTER_APPROVAL = 'Not run: this call changed after it was approved, so the approval does not ' \
+                               'apply to it. Make the call again to ask for a new approval.'
       # Where a tool result records that it ended the turn.
       TURN_END = :turn_end
       # {TURN_END} of a result whose tool returned a {ToolHalt}.
@@ -29,15 +32,18 @@ module Cosmos
           calls = each_open_call.map { |call, state| [call, state, gate.decision(call, state)] }
           return abort_turn(calls) if calls.any? { |*, decision| decision&.type == :abort }
 
-          calls.each { |call, state, decision| settle_call(call, state, decision) }
+          calls.each { |call, state, decision| settle_call(call, state, decision, gate) }
           nil
         end
 
-        # Runs, denies or leaves one call, by its decision.
-        def settle_call(call, state, decision)
+        # Runs, denies or leaves one call, by its decision. A single-use
+        # approval is checked against the call once more first.
+        def settle_call(call, state, decision, gate)
           return if decision.nil? || CallState.unanswered(state)
+          return add_result(call, denial(decision), :denied) unless decision.allowed?
+          return add_result(call, CHANGED_AFTER_APPROVAL, :denied) if gate.changed_since_approval?(call, state)
 
-          decision.allowed? ? run_open_call(call, state) : add_result(call, denial(decision), :denied)
+          run_open_call(call, state)
         end
 
         def abort_turn(calls)
