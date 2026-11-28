@@ -393,3 +393,27 @@ fn rule_pack_golden() {
     assert_eq!(ordered.sections[1].kind, SectionKind::RulePack);
     assert_eq!(ordered.sections[1].stability, Stability::Static);
 }
+
+/// Detector cases shared with the Ruby gem, which compiles the same patterns
+/// with Onigmo: each must match (or not) the same way in both.
+#[test]
+fn detector_cases_shared_with_ruby() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        detector: Detector,
+        text: String,
+        matches: bool,
+    }
+    let cases: Vec<Case> =
+        serde_json::from_str(include_str!("golden/detector_cases.json")).unwrap();
+    assert!(!cases.is_empty());
+    for (i, c) in cases.iter().enumerate() {
+        assert_eq!(
+            c.detector.matches("case", &c.text).unwrap(),
+            c.matches,
+            "case {i}: {:?} on {:?}",
+            c.detector,
+            c.text
+        );
+    }
+}

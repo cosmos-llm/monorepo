@@ -256,7 +256,7 @@ module Cosmos
           set = SkillSet.new.with_skill(spec('deck', 'Slide decks', 'Use 16:9.')).with_alias('slides', 'deck')
           index = set.lower(RunProfile.with_tools)
           assert_equal 1, index.length
-          assert_equal :skill, index[0].kind
+          assert_equal :catalog_index, index[0].kind
           assert_equal 'skills', index[0].label
           assert_equal ProfilePredicate.tools, index[0].requires
           assert_equal "Catalog \"skills\":\n- deck: Slide decks\nBefore following a skill, call `load_skill` " \
