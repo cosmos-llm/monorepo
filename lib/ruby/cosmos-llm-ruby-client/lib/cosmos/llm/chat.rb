@@ -216,11 +216,10 @@ module Cosmos
       #
       # @return [CompletionRequest]
       def completion_request
-        history = messages
-        history = [Message.system(settings.instructions), *history] if settings.instructions
         fields = settings.request_fields
         fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
-        CompletionRequest.from_options(model: model, messages: history, **fields)
+        request = CompletionRequest.from_options(model: model, messages: settings.history_for(messages), **fields)
+        settings.with_cache(request, protocol_class)
       end
 
       private

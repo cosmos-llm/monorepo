@@ -83,6 +83,22 @@ module Cosmos
         update_settings(**fields)
       end
 
+      # Turns on prompt caching, until changed: every request marks the
+      # tool list, the system prompt and the two newest messages as cache
+      # breakpoints ({CachePolicy}). Anthropic sends them as
+      # +cache_control+ (four at most); OpenAI and Gemini cache prefixes on
+      # their own and ignore them. +with_caching(false)+ turns it off.
+      #
+      # @param enabled [Boolean]
+      # @param ttl [String, nil] +'5m'+ (default) or +'1h'+
+      # @param key [String, nil] OpenAI +prompt_cache_key+ (chat completions only)
+      # @return [self]
+      # @example
+      #   chat.with_caching(ttl: '1h').ask('...')
+      def with_caching(enabled = :on, ttl: nil, key: nil)
+        update_settings(caching: enabled == false ? nil : CachePolicy.new(ttl: ttl, key: key))
+      end
+
       # Provider fields sent verbatim, merged into earlier ones.
       #
       # @param params [Hash]

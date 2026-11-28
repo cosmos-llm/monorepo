@@ -294,7 +294,7 @@ module Cosmos
           when Block::Text then blk.text.empty? ? nil : { 'text' => blk.text }
           when Block::Image then media(blk.source, blk.source.media_type)
           when Block::Document, Block::Audio then media(blk.source, blk.media_type)
-          when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => blk.input } }
+          when Block::ToolUse then { 'functionCall' => { 'name' => blk.name, 'args' => Block.canonical(blk.input) } }
           when Block::ToolResult
             name = names[blk.tool_use_id] || fallback_name || blk.tool_use_id
             { 'functionResponse' => { 'name' => name, 'response' => { 'result' => blk.text } } }

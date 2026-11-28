@@ -4,6 +4,7 @@ require 'json'
 require 'cosmos/llm/message'
 require 'cosmos/llm/response_schema'
 require 'cosmos/llm/reasoning'
+require 'cosmos/llm/cache_policy'
 
 module Cosmos
   module Llm
@@ -147,6 +148,16 @@ module Cosmos
       #
       # @return [CompletionRequest]
       def with_reasoning(reasoning) = with(reasoning: Reasoning.coerce(reasoning))
+
+      # A copy with the default cache breakpoints
+      # ({CachePolicy.apply_default_breakpoints}): the tool list, the last
+      # system message and the two newest messages.
+      #
+      # @param hint [Symbol] +:ephemeral+ or +:ephemeral_long+
+      # @return [CompletionRequest]
+      def with_default_cache_breakpoints(hint = :ephemeral)
+        CachePolicy.apply_default_breakpoints(self, hint: hint)
+      end
 
       # A copy with a cache breakpoint after the tool list.
       #

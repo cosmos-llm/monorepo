@@ -19,7 +19,12 @@ module Cosmos
       # - Thinking is sent only with its signature, and only to the model that
       #   wrote it ({Protocol.replayable?}).
       # - Cache hints become +cache_control+; a message's hint goes on its last
-      #   block that can carry one.
+      #   block that can carry one, and {CompletionRequest#cache_tools} on the
+      #   last tool. Past Anthropic's four breakpoints, the oldest message
+      #   hints are dropped first, then system ones ({AnthropicRequest}).
+      #   While any message carries a hint, every message is sent as a block
+      #   array, so a breakpoint that moves to a later turn does not change
+      #   the bytes of the turns before it.
       #
       # Legacy hash messages pass through as they are, apart from a leading
       # system hash, which is hoisted. +max_tokens+ defaults to 1024, since
@@ -53,8 +58,7 @@ module Cosmos
           options['max_tokens'] ||= DEFAULT_MAX_TOKENS
           options['stream'] = true if stream
           body = request.ir_messages? ? ir_body(options) : legacy_body(options, options['messages'])
-          body = self.class.with_output_format(body, request.schema)
-          AnthropicRequest.apply_reasoning(body, request.reasoning, request.model)
+          AnthropicRequest.apply(self.class.with_output_format(body, request.schema), request)
         end
 
         # Adds +output_config.format+ for +schema+, keeping any other
@@ -193,15 +197,21 @@ module Cosmos
         def self.render(messages, model: nil, system: nil)
           msgs = prepare(messages, provider: PROVIDER, model: model)
           system_msgs, rest = msgs.partition { |m| m.role == :system }
-          out = { 'messages' => render_messages(rest) }
+          out = { 'messages' => render_messages(rest, as_blocks: cached?(rest)) }
           sys = render_system(system, system_msgs)
           out['system'] = sys if sys
           out
         end
 
+        # @return [Boolean] whether any message or block carries a cache hint
+        def self.cached?(messages)
+          messages.any? { |m| m.cache || m.content.any? { |b| b.respond_to?(:cache) && b.cache } }
+        end
+
         # @param messages [Array<Message>] no system messages
+        # @param as_blocks [Boolean] send one text block as a block array, not a string
         # @return [Array<Hash>] wire messages
-        def self.render_messages(messages)
+        def self.render_messages(messages, as_blocks: false)
           messages.each_with_object([]) do |msg, wire|
             if msg.role == :tool && msg.tool_results.empty?
               raise InvalidRequestError, 'Anthropic needs a tool_result block in a tool message; ' \
@@ -222,7 +232,7 @@ module Cosmos
               # A user message right after the results (a loop-guard
               # reminder) joins their turn, after them, so turns alternate.
               prev['content'].concat(blocks)
-            elsif blocks.size == 1 && blocks[0]['type'] == 'text' && !blocks[0].key?('cache_control')
+            elsif !as_blocks && blocks.size == 1 && blocks[0]['type'] == 'text' && !blocks[0].key?('cache_control')
               wire << { 'role' => msg.role.to_s, 'content' => blocks[0]['text'] }
             else
               wire << { 'role' => msg.role.to_s, 'content' => blocks }
@@ -359,8 +369,9 @@ module Cosmos
           write = raw['cache_creation_input_tokens']
           input = raw['input_tokens']
           Usage.new(prompt_tokens: input && (input + read.to_i + write.to_i), completion_tokens: raw['output_tokens'],
-                    cache_read_tokens: read, cache_write_tokens: write, accounting: :additive, source: :provider,
-                    cost_status: CostStatus.unpriced(:not_reported))
+                    cache_read_tokens: read, cache_write_tokens: write,
+                    cache_write_long_tokens: raw.dig('cache_creation', 'ephemeral_1h_input_tokens'),
+                    accounting: :additive, source: :provider, cost_status: CostStatus.unpriced(:not_reported))
         end
 
         # --- response objects ----------------------------------------------

@@ -7,6 +7,7 @@ require 'cosmos/llm/usage'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/response_schema'
 require 'cosmos/llm/reasoning'
+require 'cosmos/llm/cache_policy'
 
 module Cosmos
   module Llm
@@ -24,17 +25,19 @@ module Cosmos
     #   the model at each request, so a model switch re-resolves it.
     # - +split_think_tags+: move +<think>+ spans in replies to thinking
     #   ({ThinkTags}).
+    # - +caching+: a {CachePolicy}; each request gets its breakpoints.
     #
     # @example
     #   Cosmos::Llm::ChatSettings.new(temperature: 0.2).to_h # => { 'temperature' => 0.2 }
     ChatSettings = Data.define(:instructions, :temperature, :max_tokens, :top_p, :stop, :tool_choice, :params,
-                               :schema, :thinking, :split_think_tags) do
+                               :schema, :thinking, :split_think_tags, :caching) do
       def initialize(instructions: nil, temperature: nil, max_tokens: nil, top_p: nil, stop: nil, # rubocop:disable Metrics/ParameterLists
-                     tool_choice: nil, params: {}, schema: nil, thinking: nil, split_think_tags: nil)
+                     tool_choice: nil, params: {}, schema: nil, thinking: nil, split_think_tags: nil, caching: nil)
         super(instructions: instructions, temperature: temperature, max_tokens: max_tokens, top_p: top_p,
               stop: stop, tool_choice: tool_choice, params: JSON.parse(JSON.generate(params || {})).freeze,
               schema: schema && (schema.is_a?(ResponseSchema) ? schema : ResponseSchema.from_h(schema)),
-              thinking: Reasoning.coerce(thinking), split_think_tags: split_think_tags ? true : nil)
+              thinking: Reasoning.coerce(thinking), split_think_tags: split_think_tags ? true : nil,
+              caching: CachePolicy.coerce(caching))
       end
 
       # @param hash [Hash, nil] string or symbol keys
@@ -46,12 +49,22 @@ module Cosmos
 
       # @return [Hash] string keys, unset fields left out
       def to_h
-        hash = members.to_h { |m| [m.to_s, public_send(m)] }
+        hash = members.to_h { |m| [m.to_s, public_send(m).then { |v| v.is_a?(Data) ? v.to_h : v }] }
         hash.delete('params') if params.empty?
-        hash['schema'] = schema&.to_h
-        hash['thinking'] = thinking&.to_h
         JSON.parse(JSON.generate(hash.compact))
       end
+
+      # @param messages [Array<Message>]
+      # @return [Array<Message>] +messages+ after the instructions, as a
+      #   leading system message, when there are any
+      def history_for(messages) = instructions ? [Message.system(instructions), *messages] : messages
+
+      # +request+ with the {CachePolicy}'s breakpoints, when caching is on.
+      #
+      # @param request [CompletionRequest]
+      # @param protocol [Class, nil]
+      # @return [CompletionRequest]
+      def with_cache(request, protocol) = caching ? caching.apply(request, protocol) : request
 
       # Options for {Client#reply} that are not request fields.
       #

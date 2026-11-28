@@ -1,5 +1,23 @@
 ## [Unreleased]
 
+- Added prompt caching. `Chat#with_caching(ttl: '5m' | '1h', key:)` (sticky, saved in
+  `to_h`; `with_caching(false)` turns it off) marks, on every request, the tool list, the
+  system prompt and the two newest messages, as the Rust `apply_default_cache_breakpoints`
+  does; `CompletionRequest#with_default_cache_breakpoints` and
+  `Cosmos::Llm::CachePolicy.apply_default_breakpoints` do the same for a bare request.
+  `key:` is sent as OpenAI's `prompt_cache_key` on chat-completions requests.
+- Anthropic now lowers `CompletionRequest#cache_tools` (`cache_control` on the last tool)
+  and keeps a request within four breakpoints, dropping the oldest message hints first,
+  then system ones. While any message carries a hint, every message is sent as a block
+  array, so a breakpoint moving to a later turn leaves the earlier turns' bytes unchanged.
+  OpenRouter forwards message hints as `cache_control` on content parts. Other protocols
+  ignore hints; `cache_tools` no longer raises `UnsupportedParameterError` there.
+- `Usage#cache_write_long_tokens` (Ruby-only) reads Anthropic's one-hour cache writes, and
+  `Cost.for` bills them at twice the input price.
+- Tool-call arguments are serialized with their keys in sorted order on chat completions
+  and Gemini (`Block.canonical`), so the same call is the same bytes however its hash was
+  built. Anthropic `tool_use.input` is sent as the model produced it.
+
 - Added reasoning settings. `Cosmos::Llm::Reasoning` mirrors the Rust `Reasoning`
   (`off`, `effort`, `budget`), plus a Ruby-only `default` (the model's registered default),
   efforts `xhigh` / `max` and `display: :summarized | :omitted`. `Chat#with_thinking`

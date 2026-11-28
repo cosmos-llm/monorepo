@@ -18,6 +18,9 @@ module Cosmos
     # - +completion_tokens+: generated tokens, reasoning included.
     # - +total_tokens+: prompt plus completion.
     # - +cache_read_tokens+, +cache_write_tokens+: subsets of +prompt_tokens+.
+    # - +cache_write_long_tokens+: the part of +cache_write_tokens+ written
+    #   with Anthropic's one-hour TTL, which is billed at a higher rate.
+    #   Ruby-only (the Rust reader ignores it); nil when not reported.
     # - +reasoning_tokens+: a subset of +completion_tokens+.
     # - +cost+: what the account was charged, in US dollars, when the
     #   provider says (OpenRouter, xAI). A figure computed from a price table
@@ -37,7 +40,7 @@ module Cosmos
     #   usage.uncached_input  # => 20
     #   usage.cost            # => nil
     Usage = Data.define(:prompt_tokens, :completion_tokens, :total_tokens, :cache_read_tokens, :cache_write_tokens,
-                        :reasoning_tokens, :cost, :accounting, :source, :cost_status) do
+                        :reasoning_tokens, :cost, :accounting, :source, :cost_status, :cache_write_long_tokens) do
       # Every field is optional and defaults to nil. +total_tokens+, when
       # not given, is the sum of the prompt and completion counts if both
       # are known.
@@ -193,7 +196,7 @@ module Cosmos
     end
 
     Usage::COUNTS = %i[prompt_tokens completion_tokens total_tokens cache_read_tokens cache_write_tokens
-                       reasoning_tokens].freeze
+                       reasoning_tokens cache_write_long_tokens].freeze
     Usage::ACCOUNTINGS = %i[inclusive additive].freeze
     Usage::SOURCES = %i[provider estimated derived].freeze
     Usage::BLANK = Usage.members.to_h { |m| [m, nil] }.freeze

@@ -6,7 +6,8 @@ module Cosmos
   module Llm
     module Protocols
       # Request-level lowering for {AnthropicMessages} that is not about
-      # messages: reasoning ({CompletionRequest#reasoning}).
+      # messages: reasoning ({CompletionRequest#reasoning}) and the tool
+      # breakpoint and breakpoint limit of prompt caching.
       #
       # Reasoning becomes +thinking+:
       #
@@ -29,7 +30,55 @@ module Cosmos
         # The API's smallest thinking budget.
         MIN_BUDGET = 1024
 
+        # Cache breakpoints Anthropic allows in one request.
+        MAX_BREAKPOINTS = 4
+
         module_function
+
+        # Applies the tool breakpoint, the breakpoint limit and reasoning.
+        #
+        # @param body [Hash] the rendered body, changed in place
+        # @param request [CompletionRequest]
+        # @return [Hash] +body+
+        def apply(body, request)
+          apply_cache(body, request.cache_tools)
+          apply_reasoning(body, request.reasoning, request.model)
+        end
+
+        # Puts +cache_control+ on the last tool for +hint+, then keeps the
+        # body within {MAX_BREAKPOINTS}: hints on the oldest messages go
+        # first, then the system prompt's; the tool breakpoint is kept, as
+        # the Rust client keeps it.
+        #
+        # @param body [Hash] the rendered body, changed in place
+        # @param hint [Symbol, nil] {CompletionRequest#cache_tools}
+        # @return [Hash] +body+
+        def apply_cache(body, hint)
+          tools = body['tools']
+          if hint && tools.is_a?(Array) && !tools.empty?
+            body['tools'] = [*tools[0...-1], tools.last.merge('cache_control' => AnthropicMessages.cache_control(hint))]
+          end
+          limit_breakpoints(body)
+        end
+
+        # @api private
+        def limit_breakpoints(body)
+          marked = breakpoints(body['messages']) + breakpoints(body['system'])
+          excess = marked.size + breakpoints(body['tools']).size - MAX_BREAKPOINTS
+          marked.first([excess, 0].max).each { |block| block.delete('cache_control') }
+          body
+        end
+
+        # Every hash under +value+ that carries +cache_control+, in order.
+        #
+        # @api private
+        def breakpoints(value)
+          case value
+          when Array then value.flat_map { |v| breakpoints(v) }
+          when Hash then (value.key?('cache_control') ? [value] : []) + breakpoints(value['content'])
+          else []
+          end
+        end
 
         # @param body [Hash] the rendered body, changed in place
         # @param reasoning [Reasoning, nil]

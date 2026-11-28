@@ -53,6 +53,20 @@ module Cosmos
         pairs.compact
       end
 
+      # +value+ with every hash's keys in sorted order, all the way down:
+      # tool-call arguments serialized from it are the same bytes however
+      # the hash was built, which keeps a cached prompt prefix stable.
+      #
+      # @param value [Object]
+      # @return [Object]
+      def self.canonical(value)
+        case value
+        when Hash then value.sort_by { |k, _| k.to_s }.to_h { |k, v| [k, canonical(v)] }
+        when Array then value.map { |v| canonical(v) }
+        else value
+        end
+      end
+
       # Parses a JSON-string tool argument list, as OpenAI sends it.
       # Malformed, empty or non-object arguments become an empty hash.
       #

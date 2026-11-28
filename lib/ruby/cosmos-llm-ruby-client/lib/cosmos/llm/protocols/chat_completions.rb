@@ -4,6 +4,7 @@ require 'json'
 require 'cosmos/llm/protocol'
 require 'cosmos/llm/usage'
 require 'cosmos/llm/providers/chat_completions_response'
+require 'cosmos/llm/protocols/anthropic_messages'
 require 'cosmos/llm/providers/embedding_vectors'
 
 module Cosmos
@@ -81,8 +82,9 @@ module Cosmos
 
         # @api private
         def render_messages(request, provider)
+          openrouter = @reasoning == :openrouter
           self.class.render(request.messages, provider: provider, model: request.model,
-                                              reasoning_details: @reasoning == :openrouter)
+                                              reasoning_details: openrouter, cache_parts: openrouter)
         end
 
         # Adds the reasoning field for +reasoning+ unless +extra+ set one.
@@ -219,11 +221,30 @@ module Cosmos
         # @param model [String, nil]
         # @param reasoning_details [Boolean] replay signed and encrypted
         #   thinking as OpenRouter +reasoning_details+
+        # @param cache_parts [Boolean] send a message's cache hint as
+        #   +cache_control+ on its last text part, which OpenRouter passes on
+        #   to Anthropic models
         # @return [Array<Hash>]
-        def self.render(messages, provider: 'openai', model: nil, reasoning_details: false)
+        def self.render(messages, provider: 'openai', model: nil, reasoning_details: false, cache_parts: false)
           prepare(messages, provider: provider, model: model).flat_map do |msg|
-            render_message(msg, reasoning_details: reasoning_details)
+            wires = render_message(msg, reasoning_details: reasoning_details)
+            add_cache_control(wires.last, msg.cache) if cache_parts && msg.cache
+            wires
           end
+        end
+
+        # Puts +cache_control+ on the last text part of +wire+, turning
+        # string content into one text part first.
+        #
+        # @api private
+        def self.add_cache_control(wire, hint)
+          content = wire['content']
+          content = [{ 'type' => 'text', 'text' => content }] if content.is_a?(String) && !content.empty?
+          return unless content.is_a?(Array)
+
+          target = content.reverse.find { |p| p['type'] == 'text' }
+          target&.store('cache_control', AnthropicMessages.cache_control(hint))
+          wire['content'] = content
         end
 
         # @return [Array<Hash>] one or more wire messages for +msg+
@@ -318,7 +339,7 @@ module Cosmos
         # @api private
         def self.tool_call(call)
           { 'id' => call.id, 'type' => 'function',
-            'function' => { 'name' => call.name, 'arguments' => JSON.generate(call.input) } }
+            'function' => { 'name' => call.name, 'arguments' => JSON.generate(Block.canonical(call.input)) } }
         end
 
         # The +tool+ messages for a result message, plus a +user+ message

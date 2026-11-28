@@ -1,0 +1,19 @@
+{
+  "model": "placeholder",
+  "messages": [
+    {"role": "system", "content": [{"type": "text", "text": "You are a careful calculator."}]},
+    {"role": "user", "content": [{"type": "text", "text": "What is 3*3?"}]},
+    {"role": "assistant", "content": [
+      {"type": "tool_use", "id": "call_a", "name": "calc", "input": {"expr": "3*3", "digits": 2}}
+    ]},
+    {"role": "tool", "content": [
+      {"type": "tool_result", "tool_use_id": "call_a", "content": [{"type": "text", "text": "9"}]}
+    ]},
+    {"role": "user", "content": [{"type": "text", "text": "And 4*4?"}]}
+  ],
+  "max_tokens": 1024,
+  "tools": [
+    {"name": "calc", "description": "Evaluate arithmetic.", "input_schema": {"type": "object", "properties": {"expr": {"type": "string"}}}},
+    {"name": "note", "description": "Write a note.", "input_schema": {"type": "object"}}
+  ]
+}

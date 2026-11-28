@@ -86,6 +86,32 @@ module Cosmos
           @name.to_sym == block_type.to_sym
         end
 
+        # The prompt-cache hint the block asks for with its +cache:+
+        # metadata (+block :system, '...', cache: true+): +:ephemeral+ for
+        # +true+, +'5m'+ or +:ephemeral+, +:ephemeral_long+ for +'1h'+ or
+        # +:ephemeral_long+, nil when unset or false. These are the
+        # client's +Cosmos::Llm::Block::CACHE_HINTS+; the renderers here
+        # produce one string, so the hint is lowered once a renderer emits
+        # messages (-1083).
+        #
+        # @return [Symbol, nil]
+        def cache_hint
+          Block.cache_hint(@metadata[:cache])
+        end
+
+        # @api private
+        def self.cache_hint(value)
+          return nil if value.nil? || value == false
+
+          CACHE_HINTS.fetch(value.to_s) do
+            raise ValidationError, "unknown cache hint #{value.inspect} (expected true, '5m' or '1h')"
+          end
+        end
+
+        # +cache:+ metadata values and the hint each means.
+        CACHE_HINTS = { 'true' => :ephemeral, '5m' => :ephemeral, 'ephemeral' => :ephemeral,
+                        '1h' => :ephemeral_long, 'ephemeral_long' => :ephemeral_long }.freeze
+
         # Converts the block to a hash representation.
         #
         # @return [Hash] Hash with name, content, and metadata
@@ -165,6 +191,7 @@ module Cosmos
         def validate_metadata(metadata)
           raise ValidationError, "Metadata must be a Hash, got #{metadata.class}" unless metadata.is_a?(Hash)
 
+          Block.cache_hint(metadata[:cache])
           metadata
         end
       end
