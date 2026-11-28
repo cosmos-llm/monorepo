@@ -205,6 +205,30 @@ store(ran.record.with(last_message_id: 43)) if ran.record
   the new session itself.
 - The report carries only a digest of the session handle.
 
+## Steering a running turn
+
+A `SteerHandle` passed as `steer:` pushes more user messages into a turn
+while it runs, for a backend whose spec has an input channel:
+
+- `steering: {"type": "stdin_jsonl"}`: stdin stays open, and the prompt and
+  each later message go in as one stream-json user line (Claude Code, with
+  `--input-format stream-json` added under the `steering` condition). Stdin is
+  closed once the CLI reports the end of its turn, never on a `tool_use` stop,
+  so a message sent while the model is paused on a tool reaches it.
+- `steering: {"type": "rpc", "method": "..."}`: an ACP request with the
+  session id and a text block, sent while `session/prompt` runs.
+
+```ruby
+handle = B::SteerHandle.new
+Thread.new { B.run(reg['claude'], found_claude, turn, steer: handle) { |e| ui << e } }
+handle.inject('also update the README') # => :ok
+```
+
+`inject` returns `:ok` or why not: `:runtime_unsupported` (no channel),
+`:not_started`, `:stdin_closed` (the turn ended) or `:run_terminal`.
+`inject!` raises `SteerRefused` instead. Each delivered message is followed by
+an `input_delivered` event.
+
 ## Development
 
 ```sh

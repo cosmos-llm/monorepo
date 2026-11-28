@@ -19,18 +19,20 @@ module Cosmos
 
       # One turn to hand to a backend. Mirrors the Rust +Turn+; {#to_h} is
       # its serde shape (+tests/golden/turn.json+). A new turn is supervised
-      # and uses tools.
+      # and uses tools. +steer+ keeps an input channel open for mid-turn
+      # messages when the spec has one ({BackendSpec#steering}, -1131);
+      # {Runner.run} sets it when given a {SteerHandle}.
       #
       # @example
       #   Cosmos::Llm::Backend::Turn.new(prompt: 'fix the failing test', cwd: '/tmp/repo', model: 'sonnet')
       Turn = Data.define(:prompt, :cwd, :model, :images, :extra_dirs, :resume_session_id, :new_session_id,
-                         :uses_tools, :posture) do
+                         :uses_tools, :posture, :steer) do
         def initialize(prompt:, cwd:, model: nil, images: [], extra_dirs: [], resume_session_id: nil,
-                       new_session_id: nil, uses_tools: true, posture: :supervised)
+                       new_session_id: nil, uses_tools: true, posture: :supervised, steer: false)
           super(prompt: prompt.to_s, cwd: cwd.to_s, model: model&.to_s, images: images.map(&:to_s).freeze,
                 extra_dirs: extra_dirs.map(&:to_s).freeze, resume_session_id: resume_session_id&.to_s,
                 new_session_id: new_session_id&.to_s, uses_tools: uses_tools ? true : false,
-                posture: Wire.enum(posture, POSTURES, 'posture'))
+                posture: Wire.enum(posture, POSTURES, 'posture'), steer: steer ? true : false)
         end
 
         # @return [Turn]
@@ -39,7 +41,7 @@ module Cosmos
           new(prompt: h.fetch('prompt'), cwd: h.fetch('cwd'), model: h['model'], images: h['images'] || [],
               extra_dirs: h['extra_dirs'] || [], resume_session_id: h['resume_session_id'],
               new_session_id: h['new_session_id'], uses_tools: h.fetch('uses_tools', true),
-              posture: h['posture'] || :supervised)
+              posture: h['posture'] || :supervised, steer: h['steer'])
         end
 
         # Whether the turn continues a stored session.
@@ -55,6 +57,7 @@ module Cosmos
           hash['new_session_id'] = new_session_id if new_session_id
           hash['uses_tools'] = uses_tools
           hash['posture'] = posture.to_s
+          hash['steer'] = true if steer
           hash
         end
       end
@@ -106,15 +109,18 @@ module Cosmos
 
       # A command ready to spawn. Mirrors the Rust +Invocation+; {#to_h} is
       # its serde shape (+tests/golden/invocation.json+). With no +stdin+
-      # payload, stdin is closed at once.
+      # payload, stdin is closed at once. +steering+ is the input channel
+      # kept open for steering: with +stdin_jsonl+ stdin stays open after
+      # the prompt line.
       Invocation = Data.define(:backend, :program, :args, :cwd, :env, :prompt_method, :stdin, :prompt_file,
-                               :protocol, :resuming) do
+                               :protocol, :resuming, :steering) do
         def initialize(backend:, program:, args:, cwd:, prompt_method:, env: {}, stdin: nil, prompt_file: nil,
-                       protocol: nil, resuming: false)
+                       protocol: nil, resuming: false, steering: Steering.new)
           super(backend: backend.to_s, program: program.to_s, args: args.map(&:to_s).freeze, cwd: cwd.to_s,
                 env: env.to_h { |k, v| [k.to_s, v.to_s] }.freeze,
                 prompt_method: Wire.enum(prompt_method, PROMPT_METHODS, 'prompt method'), stdin: stdin,
-                prompt_file: prompt_file, protocol: protocol, resuming: resuming ? true : false)
+                prompt_file: prompt_file, protocol: protocol, resuming: resuming ? true : false,
+                steering: steering.is_a?(Steering) ? steering : Steering.from_h(steering))
         end
 
         # @return [Invocation]
@@ -123,7 +129,8 @@ module Cosmos
           new(backend: h.fetch('backend'), program: h.fetch('program'), args: h.fetch('args'), cwd: h.fetch('cwd'),
               env: h['env'] || {}, prompt_method: h.fetch('prompt_method'), stdin: h['stdin'],
               prompt_file: h['prompt_file'] && PromptFile.from_h(h['prompt_file']),
-              protocol: h['protocol'] && ProtocolTurn.from_h(h['protocol']), resuming: h['resuming'])
+              protocol: h['protocol'] && ProtocolTurn.from_h(h['protocol']), resuming: h['resuming'],
+              steering: h['steering'])
         end
 
         # @return [Hash] the serde shape
@@ -135,6 +142,7 @@ module Cosmos
           hash['prompt_file'] = prompt_file.to_h if prompt_file
           hash['protocol'] = protocol.to_h if protocol
           hash['resuming'] = true if resuming
+          hash['steering'] = steering.to_h unless steering.none?
           hash
         end
       end
@@ -247,9 +255,12 @@ module Cosmos
           end
 
           max_arg = spec.prompt_delivery.max_arg_bytes || default_max_arg_bytes
-          spec.prompt_delivery.prompt_methods.each do |method|
+          steering = steering_of(spec, turn)
+          # Steering by stdin sends the prompt the same way, as the first line.
+          methods = steering.type == :stdin_jsonl ? [:stdin] : spec.prompt_delivery.prompt_methods
+          methods.each do |method|
             inv = attempt(spec, detected, turn, method, max_arg, prompt_dir)
-            return inv if inv
+            return inv.with(steering: steering) if inv
           end
           raise PromptTooLarge.new(spec.id, turn.prompt.bytesize)
         end
@@ -262,7 +273,8 @@ module Cosmos
           when :protocol
             build(spec, detected, turn, method).with(protocol: protocol_turn(turn))
           when :stdin
-            stream_json = spec.prompt_delivery.stdin_format == :stream_json
+            stream_json = spec.prompt_delivery.stdin_format == :stream_json ||
+                          steering_of(spec, turn).type == :stdin_jsonl
             payload = stream_json ? stream_json_user_message(turn.prompt) : turn.prompt
             build(spec, detected, turn, method, stdin: payload)
           when :arg
@@ -290,7 +302,7 @@ module Cosmos
                       'resume_id' => turn.resume_session_id, 'session_id' => turn.new_session_id,
                       'cwd' => turn.cwd }
           repeats = { 'dir' => turn.extra_dirs, 'image' => turn.images, 'mcp_arg' => [] }
-          args = spec.args.select { |rule| holds?(rule, detected, turn) }.flat_map do |rule|
+          args = spec.args.select { |rule| holds?(spec, rule, detected, turn) }.flat_map do |rule|
             render(rule, scalars, repeats)
           end
           Invocation.new(backend: spec.id, program: detected.path, args: args, cwd: turn.cwd, env: spec.env,
@@ -298,7 +310,7 @@ module Cosmos
         end
 
         # @api private
-        def holds?(rule, detected, turn)
+        def holds?(spec, rule, detected, turn)
           rule.when.all? do |c|
             case c.type
             when :capability then detected.has?(c.name)
@@ -307,11 +319,16 @@ module Cosmos
             when :supervised then turn.posture == :supervised
             when :resuming then turn.resuming?
             when :fresh then !turn.resuming?
-            # This gem keeps no input channel open yet (-1131).
-            when :steering then false
+            when :steering then steering_of(spec, turn).type != :none
             end
           end
         end
+
+        # The input channel a turn gets: the spec's, when the turn asks for
+        # one.
+        #
+        # @return [Steering]
+        def steering_of(spec, turn) = turn.steer ? spec.steering : Steering.new
 
         # @api private
         def render(rule, scalars, repeats)

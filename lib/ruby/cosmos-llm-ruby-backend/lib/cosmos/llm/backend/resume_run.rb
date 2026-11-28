@@ -43,7 +43,7 @@ module Cosmos
           report = { verdict: verdict, handle: record&.handle_digest, attempted: false, rejection: nil,
                      auto_reseeded: false, runs: 1 }
           fresh = reseed_prompt(conversation, turn.prompt, stable: true, transcript: true)
-          plan = ->(t) { Planner.plan(spec, detected, t, prompt_dir: prompt_dir) }
+          plan = ->(t) { Planner.plan(spec, detected, Runner.steered(t, options), prompt_dir: prompt_dir) }
 
           outcome, tap =
             if verdict.resume? && record

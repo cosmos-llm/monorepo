@@ -122,6 +122,7 @@ class FakeAcpAgent
       say("fs error #{answer(77)['error']['code']}")
       respond(id, ENDED)
     when 'overloaded' then fail_with(id, -32_603, 'Overloaded')
+    when 'steer' then steer(id)
     when 'crash'
       warn 'boom: out of cheese'
       exit 3
@@ -149,6 +150,20 @@ class FakeAcpAgent
       picked
     end
     say("chose #{chosen.join(',')}")
+    respond(id, ENDED)
+  end
+
+  def steer(id)
+    say('waiting')
+    loop do
+      m = next_msg or raise 'client went away'
+      next unless m['method'] == 'session/steer'
+      raise "steered the wrong session: #{m}" unless m.dig('params', 'sessionId') == 'new-1'
+
+      say(" steered: #{m.dig('params', 'prompt', 0, 'text')}")
+      respond(m['id'], {})
+      break
+    end
     respond(id, ENDED)
   end
 

@@ -40,17 +40,20 @@ module Cosmos
           # @param cancel [#cancelled?, nil]
           # @param approver [#call, nil] answers permission requests; see {Acp}
           # @param acp [AcpSettings]
+          # @param steer [SteerHandle, nil] open while the prompt runs, when
+          #   the spec's steering is +rpc+; refused as +:runtime_unsupported+
+          #   otherwise
           # @param sink [#call] receives each event
           # @return [RunOutcome]
           # @raise [ProtocolError] when the invocation carries no protocol turn
           def self.run(inv, sink:, tool_names: ToolNameMap.builtin, emit_raw: false, cancel: nil, approver: nil,
-                       acp: AcpSettings.new)
+                       acp: AcpSettings.new, steer: nil)
             new(inv, sink: sink, tool_names: tool_names, emit_raw: emit_raw, cancel: cancel, approver: approver,
-                     settings: acp).run
+                     settings: acp, steer: steer).run
           end
 
           # @api private
-          def initialize(inv, sink:, tool_names:, emit_raw:, cancel:, approver:, settings:)
+          def initialize(inv, sink:, tool_names:, emit_raw:, cancel:, approver:, settings:, steer: nil)
             @inv = inv
             @turn = inv.protocol or raise ProtocolError,
                                           "#{inv.backend}: an ACP invocation needs a protocol turn " \
@@ -73,10 +76,15 @@ module Cosmos
             @failure = nil
             @grace_until = nil
             @resumed = nil
+            @steer = steer
+            # The spec's rpc steering method.
+            @steer_method = inv.steering.type == :rpc ? inv.steering.rpc_method : nil
+            @steering = false
           end
 
           # @return [RunOutcome]
           def run
+            @steer&.unsupported unless @steer_method
             @process = BackendProcess.spawn(@inv)
             @last_activity = now
             halt = begin
@@ -94,6 +102,7 @@ module Cosmos
                            approvals: @records.freeze)
           ensure
             @process&.kill
+            @steer&.finish
           end
 
           private
@@ -150,10 +159,16 @@ module Cosmos
             @stream.begin_prompt
             flush
             @prompting = true
+            if @steer && @steer_method
+              @steer.open
+              @steering = true
+            end
             result = begin
               call('session/prompt', { 'sessionId' => session_id, 'prompt' => prompt }, timed: false)
             ensure
               @prompting = false
+              @steering = false
+              @steer&.close
             end
             finish_prompt(result)
           end
@@ -288,14 +303,29 @@ module Cosmos
 
           # Whether the read must wake up to check something other than
           # the agent's output.
-          def polling? = @cancel && !@cancel_seen
+          def polling? = (@cancel && !@cancel_seen) || @steering
 
-          # Checks the cancel token. Extended in -1131 for steering.
+          # Checks the cancel token, and sends steered messages.
           def between_reads
-            return unless @cancel && !@cancel_seen && @cancel.cancelled?
+            if @cancel && !@cancel_seen && @cancel.cancelled?
+              @cancel_seen = true
+              raise Halt, :cancelled unless cancel_prompt?
+            end
+            @steer.take.each { |text| steer_send(text) } if @steering
+          end
 
-            @cancel_seen = true
-            raise Halt, :cancelled unless cancel_prompt?
+          # Sends a steered message as the spec's steering request. Its
+          # answer is not waited for: like a late response, it is ignored
+          # when it comes.
+          def steer_send(text)
+            sid = @stream.session_id
+            return unless sid
+
+            @next_id += 1
+            write(Rpc.request(@next_id, @steer_method,
+                              { 'sessionId' => sid, 'prompt' => [{ 'type' => 'text', 'text' => text }] }))
+            flush
+            @sink.call('type' => 'input_delivered', 'text' => text)
           end
 
           def enqueue(frames)

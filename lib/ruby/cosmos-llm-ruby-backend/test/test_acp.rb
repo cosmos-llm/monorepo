@@ -222,6 +222,27 @@ class TestAcp < Minitest::Test
     assert ran.text.start_with?('prompt=do it model=default session=old-9'), ran.text
   end
 
+  def test_a_steering_request_reaches_the_agent_mid_prompt
+    s = acp_spec('steer').with(steering: B::Steering.new(type: :rpc, rpc_method: 'session/steer'))
+    assert_empty s.validate
+    handle = B::SteerHandle.new
+    events = []
+    outcome = B.run(s, B::Detected.assume('fake-acp', agent_bin), turn('do it'), steer: handle) do |e|
+      assert_equal :ok, handle.inject('use tabs') if e == { 'type' => 'text_delta', 'text' => 'waiting' }
+      events << e
+    end
+    ran = Ran.new(outcome, events)
+    assert ran.outcome.completed? && !ran.outcome.failed?
+    assert_equal 'waiting steered: use tabs', ran.text
+    assert_includes ran.events, { 'type' => 'input_delivered', 'text' => 'use tabs' }
+    assert_equal :run_terminal, handle.inject('late')
+
+    # Without a steering method the agent takes nothing mid-turn.
+    handle = B::SteerHandle.new
+    go('echo', steer: handle)
+    assert_equal :runtime_unsupported, handle.inject('x')
+  end
+
   def test_the_model_falls_back_to_set_model
     ran = go('set_model', turn('do it', model: 'm2'))
     assert_includes ran.text, 'model=m2'

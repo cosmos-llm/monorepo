@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Mid-turn steering (1131)
+
+- `SteerHandle` injects a message into a running turn (`inject`, returning
+  `:ok` or a refusal from `STEER_REFUSALS`: `runtime_unsupported`,
+  `run_terminal`, `stdin_closed`, `not_started`; `inject!` raises
+  `SteerRefused`). Pass it as `steer:` to `Runner.run`, `Resume.run` or
+  `Acp::Session.run`. Each delivered message is followed by
+  `input_delivered`.
+- `stdin_jsonl` steering (Claude Code, with `--input-format stream-json` under
+  the `steering` condition) plans the prompt as a stream-json line on a stdin
+  that stays open (`Turn#steer`, `Invocation#steering`,
+  `BackendProcess#write_line`). The run closes stdin once the CLI reports the
+  end of its turn, never on a `tool_use` stop, so a message sent during a
+  tool pause reaches it and the turn continues.
+- `rpc` steering sends an ACP request with the session id and a text block
+  while `session/prompt` runs.
+- Tests round-trip the `steering` and `steer_refused` goldens and port the
+  Rust fake-CLI and fake-ACP steering tests.
+
 ### Resume guard and reseed (1130)
 
 - `ResumeRecord` stores a backend session per conversation (id, model, cwd,

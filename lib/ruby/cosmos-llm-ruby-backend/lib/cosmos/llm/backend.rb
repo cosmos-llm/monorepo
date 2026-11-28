@@ -24,6 +24,7 @@ require_relative 'backend/normalize/plain'
 require_relative 'backend/normalize/acp'
 require_relative 'backend/acp'
 require_relative 'backend/acp/session'
+require_relative 'backend/steer'
 require_relative 'backend/run'
 require_relative 'backend/resume'
 require_relative 'backend/resume_run'
@@ -33,7 +34,7 @@ module Cosmos
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
     # OpenCode, Gemini CLI, any ACP agent) instead of running our own loop.
     # The Ruby half of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126,
-    # -1127, -1128, -1130).
+    # -1127, -1128, -1130, -1131).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -58,6 +59,9 @@ module Cosmos
     #   {ResumeGuard} says it still matches the conversation, and reseeds a
     #   new one with the transcript when it does not, or when the backend
     #   rejects the resume ({ResumeFailure}).
+    # - A {SteerHandle} passed as +steer:+ pushes more user messages into a
+    #   running turn, for a backend that keeps an input channel open
+    #   ({BackendSpec#steering}).
     #
     # == Posture
     #
