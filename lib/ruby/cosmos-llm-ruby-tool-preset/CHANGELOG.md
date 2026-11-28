@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- Added: the `load_skill` preset (`Preset::LoadSkill`, `Preset.load_skill(set)`) over a
+  `Cosmos::Llm::Context::SkillSet` (1073, 1105). `skill` takes an id from the index;
+  a deprecated id forwards and the result carries a `warning`. Without `file` it
+  returns the lowered skill (pre-flight line, path preamble, body); with `file`, one
+  of the skill's listed side files, up to 256 KiB. Anything not listed (absolute
+  paths, `..`, `SKILL.md`, symlinks out of the folder) is refused with the valid
+  files named. `effect :read_only`, idempotent.
+- Added: `Preset.with_skills(chat, set, only: nil)` puts the skill index in the
+  chat's system prompt on every request (`Chat#with_extra_instructions`, so it is
+  neither a message nor saved) and offers `load_skill`.
+- Changed: depends on `cosmos-llm-context`. `preset/load_skill` is autoloaded, so
+  the other presets do not load it.
+
 - Added: `Preset::Workspace`, what the file tools share: a `VirtualFilesystem::Store`,
   a `FileTracker` and the spill limits. Every preset takes a workspace, a store or a
   `Filesystem`; tools built from the same object share one workspace
