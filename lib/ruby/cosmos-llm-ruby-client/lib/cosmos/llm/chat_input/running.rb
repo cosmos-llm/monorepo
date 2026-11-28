@@ -78,7 +78,7 @@ module Cosmos
         end
 
         def run_or_resume(call, task)
-          handler = @handlers.fetch(call.name.to_s)
+          handler = tool_handlers.fetch(call.name.to_s)
           task ? ToolRun.resume(handler, task, call) : ToolRun.call(handler, call)
         end
 

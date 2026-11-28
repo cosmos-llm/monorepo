@@ -82,6 +82,8 @@ module Cosmos
         @handlers = {}
         @before_request = nil
         @extra_instructions = {}
+        @toolsets = {}
+        @toolset_handlers = nil
       end
 
       # Restores a chat saved with {#to_h}.
@@ -222,7 +224,8 @@ module Cosmos
       # @return [CompletionRequest]
       def completion_request
         fields = settings.request_fields
-        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
+        offered = tools + toolset_schemas
+        fields[:tools] = ToolSchema.lower(offered, protocol_class) unless offered.empty?
         request = CompletionRequest.from_options(model: model, messages: request_history, **fields)
         settings.with_cache(request, protocol_class)
       end

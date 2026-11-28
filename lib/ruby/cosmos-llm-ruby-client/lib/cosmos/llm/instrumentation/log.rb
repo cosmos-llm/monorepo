@@ -47,6 +47,7 @@ module Cosmos
           case event.name
           when 'request', 'chat' then event.payload.status == :error ? :warn : :info
           when 'retry_decided' then :warn
+          when 'mcp_server' then event.payload.status == :outage ? :warn : :info
           else :debug
           end
         end

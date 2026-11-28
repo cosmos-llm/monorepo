@@ -39,8 +39,10 @@ module Cosmos
       MODES = %i[enabled disabled allowlist].freeze
 
       # The kinds of request checked. +:embedding+ is Ruby-only for now: the
-      # Rust client has no embeddings call.
-      ROUTES = %i[completion stream models embedding].freeze
+      # Rust client has no embeddings call. +:mcp+ is Ruby-only too: the
+      # requests +cosmos-llm-mcp+ sends to an MCP server over HTTP, checked
+      # against the server's endpoint URL with no model.
+      ROUTES = %i[completion stream models embedding mcp].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.

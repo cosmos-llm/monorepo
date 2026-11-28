@@ -112,7 +112,7 @@ module Cosmos
         else
           return :waiting if waiting?
 
-          open_calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
+          open_calls.all? { |call| tool_handlers.key?(call.name.to_s) } ? :ready : :tool_calls
         end
       end
 
@@ -202,14 +202,14 @@ module Cosmos
 
       def open_calls = OpenTurn.of(messages)&.calls || []
 
-      def input_gate = Gate.new(@handlers, @approval_policy, OpenTurn.grants(messages))
+      def input_gate = Gate.new(tool_handlers, @approval_policy, OpenTurn.grants(messages))
 
       # Open calls the chat has handlers for, with their recorded state.
       def each_open_call
         turn = OpenTurn.of(messages)
         return [] unless turn
 
-        turn.calls.select { |call| @handlers.key?(call.name.to_s) }.map { |call| [call, turn.state(call.id)] }
+        turn.calls.select { |call| tool_handlers.key?(call.name.to_s) }.map { |call| [call, turn.state(call.id)] }
       end
 
       def open_call?(id) = open_calls.any? { |call| call.id == id }
