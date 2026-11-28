@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+- Added: the `catalog_fetch` preset (1103, Rust's `catalog_fetch_tool`):
+  `Preset.catalog_fetch(catalogs, bodies:)` reads one `Context::Catalog` entry by
+  `catalog` (optional with one catalog) and `id`. Only the entry's own body ref is read,
+  so an id that looks like a path never reaches the filesystem; an unknown catalog or id
+  is an error listing the valid names. `Preset.with_catalogs(chat, catalogs, bodies:)`
+  puts the catalogs' index in the chat's system prompt and adds the tool.
 - Tests: an integration test checks that a spilled `grep` result passes a chat's context
   budget (`Chat#with_context_budget`, client 1065) unchanged, and that an unspilled one is
   cut. No library change.

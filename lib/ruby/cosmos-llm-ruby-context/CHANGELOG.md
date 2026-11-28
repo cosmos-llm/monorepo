@@ -51,8 +51,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     labelled `skills`: the index (`- id: description` lines and an instruction
     to call `load_skill`) for a run with tools, every lowered body inline
     (32 KiB cap) for one without. The text matches Rust's catalog lowering.
+- Intent signals (1102), mirroring Rust's `signal.rs`: `IntentSignal`,
+  `Detector` (`regex`, `any_of`, and a Ruby-only `custom` block that does not
+  serialize), `SectionKey`, `Utterance`, `SignalLatch` and `LatchUpdate`.
+  `to_h`/`from_h` round-trip the Rust `intent_signals`, `utterances` and
+  `signal_latch` goldens.
+  - `Signals.user_authored_text` reads only non-synthetic user text;
+    `Utterance.from_messages` lowers client messages (tool results become
+    `tool` utterances, `meta[:synthetic]` marks host-written text).
+  - `SignalLatch#update(utterances, signals)` only grows; `PromptPlan#gate_on_signals`
+    adds `ProfilePredicate.signal` requirements and raises gated sections to
+    `conversation` stability, so a newly fired signal changes the prompt only
+    after the cached prefix.
+  - Regex detectors take Rust `regex` syntax and are translated for Onigmo:
+    compiled with `(?u)`; `^`/`$` anchor the whole text unless `m` is set
+    (inline `(?m)` groups are followed); Rust's `s` becomes Ruby's `m`; `U` is
+    accepted (it never changes whether a pattern matches); `(?P<name>` and
+    `\pL` are rewritten. The cases in the Rust crate's
+    `tests/golden/detector_cases.json` pass in both languages.
+- Catalogs (1103), mirroring Rust's `catalog.rs`: `Catalog`, `CatalogEntry`,
+  `BodyRef` (`inline`, `vfs`, `store`) and `CatalogLowering`. `to_h`/`from_h`
+  round-trip the Rust `catalog` golden.
+  - `Catalog#lower(profile, source)` gives one `catalog_index` section labelled
+    with the catalog's name: an index of `- id: label` lines and a
+    `catalog_fetch` instruction for a run with tools (no bodies read), every
+    body inline for one without, cut to `inline_cap_bytes` (32 KiB by
+    default) with the omitted ids named and returned.
+  - `Catalog#fetch(id, source)` checks the id against the entries before
+    reading anything; an unknown id is a `CatalogError` listing the valid ids.
+  - `BodySources.coerce` reads bodies from a Hash (store keys), a virtual
+    filesystem or VFS store (vfs paths), a Proc, or an Array of these.
+- Rule packs (1104), mirroring Rust's `rule_pack.rs`: `RulePack`, `CheckRef`,
+  `RuleSet`, `RuleRequest`, `ResolvedRules` and `RuleError`. `to_h`/`from_h`
+  round-trip the Rust `rule_set`, `rule_request` and `resolved_rules` goldens.
+  - `RuleSet#resolve(request, mode:)` computes `(requires ∪ applies ∪
+    invariants) − exemptions`, normalising slugs (`^[a-z0-9][a-z0-9-]*$`
+    after trimming and lowercasing) and keeping first occurrences. Packs come
+    from memory, then `<root>/<slug>.md` in root order (optional `checks:`
+    frontmatter).
+  - `mode: :lenient` (the default) reports `missing`, `exempted` and
+    `invalid`; `mode: :strict` raises a `RuleError` listing every missing slug
+    not in `future` and every malformed one, for a repository lint.
+  - `ResolvedRules#to_section` gives one static `rule_pack` section labelled
+    `rule-packs`, `### slug` blocks joined by `---`, with a precedence
+    sentence (`Rules::DEFAULT_PRECEDENCE` unless `precedence:` is given).
+  - The request builders are `with_requires`, `with_applies`,
+    `with_invariants` and `exempt` (Rust's `requires`, `applies`,
+    `invariants`, `exempt`; the plain names are the Ruby readers).
 
 ### Changed
+- `SkillSet#lower` is built on `SkillSet#catalog` (a `Catalog` named
+  `skills`), as in Rust. The text is unchanged; the section's kind is now
+  `catalog_index` instead of `skill`, matching Rust's `SkillSet::lower`.
 - Depends on `cosmos-llm` (for `Message`) and requires Ruby 3.2 or later.
 - `Builder#filesystem` accepts section options as keywords.
 

@@ -1,0 +1,40 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- `Extract::Extractor`: proposes memory entries from a chat turn through the
+  `MemoryExtraction` predict signature, with the admission test as its
+  instructions. Plain code after the call applies the type filter, an
+  optional candidate filter, repeat removal, a cap of 6, and
+  de-duplication against the store. `mode: :write` writes active entries
+  only when the store's config allows it.
+- The turn key (SHA-256 of `[conversation_id, user_message, reply]`, the
+  same recipe as Rust) is recorded only after a successful attempt. Truncated
+  and refused replies, provider errors, replies that do not parse and store
+  failures stay retryable. A success never runs twice.
+- `ExtractionAttempt`, `ExtractionInput` and `MemoryEntryDraft` IRs. Every
+  attempt is passed to `on_attempt:`.
+- `Extract.devset` (the Rust crate's `data/extraction_devset.jsonl`, shipped
+  in the gem through `DataFiles` and `rake data:sync`) and
+  `Extract.admission_score`.
+- `MemoryEntry`: one fact, stored as `<id>.md` with front matter (`name`,
+  `description`, `type`, `source`, `updated_at`). Unknown keys are kept in
+  `extra`, and a Claude Code `metadata:` block is read and written back in
+  place.
+- `MemoryIndex`: `MEMORY.md` parsed into the active ids. Only linked entries
+  render. Deleting a line turns a fact off and keeps its file.
+- `MarkdownStore` over `DirFiles` (a directory, with writes renamed into
+  place) or `VfsFiles` (a `cosmos-llm-virtual-filesystem` store), in the
+  open-design / Claude Code layout. `put` writes the entry before it links
+  it, and `remove` unlinks the entry before it deletes it.
+- `MemoryStore#render`: active memory as a `Context::PromptSection` of kind
+  `memory`, with stability `conversation`. The profile comes first and rules
+  come last; the bucket order is set with `RenderOptions`.
+- `MemoryConfig`: `.config.json`, with read on and write off by default.
+- `merge_profile`: updates profile fields by label and keeps the others.
+- `mint_id` and `valid_id?`: the Rust crate's slug and FNV-1a fallback, so
+  the ids match byte for byte.
+- Tests round-trip the Rust crate's JSON golden files and read its Claude
+  Code fixture folder.
