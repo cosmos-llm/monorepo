@@ -6,6 +6,7 @@ require 'cosmos/llm/chat_state'
 require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
+require 'cosmos/llm/chat_input'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
 
@@ -31,7 +32,8 @@ module Cosmos
     # bare schema hash is only offered, and a reply that calls it is returned
     # for the caller to answer with {#add_tool_result}. A tool that also
     # responds to +call_outcome+ answers with its own content blocks (images,
-    # documents) and error flag.
+    # documents) and error flag. A call can wait for an approval, an answer
+    # or a task ({ChatInput}); the waiting state is part of the transcript.
     #
     # Mirrors the Rust +Thread+ (+cosmos-llm-tool/src/thread.rs+): an owned
     # history, running usage, {#truncate_to} for "edit and resend", and
@@ -47,6 +49,7 @@ module Cosmos
       extend Forwardable
       include ChatSettingsDsl
       include ChatPricing
+      include ChatInput
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -162,12 +165,17 @@ module Cosmos
       # carry this chat's +chat_id+ and the request's +turn+ (from 1) in
       # their context.
       #
+      # Stops without a request when a call waits on a person or a task
+      # ({#waiting?}), or when a call was aborted; it then returns the
+      # assistant message that made the calls.
+      #
       # @yield [StreamChunk] streams when given
       # @return [Message, nil] the last assistant message
       def complete(&block)
         Instrumentation.chat(self) do
           max_steps.times.reduce(nil) do |_, i|
-            Instrumentation.with_context(turn: i.positive? ? i : nil) { run_tools } if runnable_calls?
+            break last_reply if runnable_calls? && Instrumentation.with_context(turn: i.positive? ? i : nil) { pause? }
+
             reply = Instrumentation.with_context(turn: i + 1) { request(&block) }
             runnable_calls? ? reply : (break reply)
           end
@@ -240,25 +248,18 @@ module Cosmos
         reply
       end
 
-      # Whether the last message makes tool calls that all have handlers.
+      # Whether the last assistant turn has calls without a result, all of
+      # which have handlers.
       def runnable_calls?
-        last = messages.last
-        return false unless last&.role == :assistant && last.tool_call?
-
-        last.tool_calls.all? { |call| @handlers.key?(call.name.to_s) }
+        calls = open_calls
+        !calls.empty? && calls.all? { |call| @handlers.key?(call.name.to_s) }
       end
 
-      def run_tools
-        messages.last.tool_calls.each do |call|
-          content, error = Instrumentation.tool_call(call) { run_tool(call) }
-          add_message(Message.tool_result(call.id, content, is_error: !error.nil?, name: call.name.to_s))
-        end
-      end
+      # Runs what the open calls allow; true when the chat must stop
+      # (a call was aborted, or one waits).
+      def pause? = run_open_calls == :aborted || waiting?
 
-      # @return [Array(Object, Object)] the result content, and the failure:
-      #   +nil+, the exception the tool raised, or +:tool_error+ when the tool
-      #   reported an error itself
-      def run_tool(call) = ToolRun.call(@handlers.fetch(call.name.to_s), call)
+      def last_reply = messages.reverse_each.find { |m| m.role == :assistant }
 
       def protocol_class
         klass = @client.provider&.class
@@ -270,26 +271,54 @@ module Cosmos
     #
     # @api private
     module ToolRun
-      # A handler with +call_outcome+ (a +Tool::Definition+) gives its own
-      # content blocks and error flag; any other gets its value as text, and
-      # an exception it raises as an error.
+      # Runs +call+. A handler with +call_outcome+ (a +Tool::Definition+)
+      # gives its own content blocks and error flag; any other gets its value
+      # as text, and an exception it raises as an error. A {ToolTask} the
+      # tool returns, or the questions it asked ({InputRequiredError}), pause
+      # the call.
       #
       # @param handler [#call]
       # @param call [Block::ToolUse]
-      # @return [Array(Object, Object)] the content (text, or blocks), and
-      #   +nil+ on success, the exception raised, or +:tool_error+ when the
-      #   outcome says it failed
+      # @return [Array] +[:result, content, failure]+ (failure: +nil+ on
+      #   success, the exception raised, or +:tool_error+ when the outcome
+      #   says it failed), +[:task, ToolTask]+ or
+      #   +[:input, Array<HumanInputRequest>]+
       def self.call(handler, call)
         input = call.input || {}
-        if handler.respond_to?(:call_outcome)
-          outcome = handler.call_outcome(input, call)
-          return [outcome.content, outcome.is_error ? :tool_error : nil]
+        settle(handler.respond_to?(:call_outcome) ? handler.call_outcome(input, call) : handler.call(input))
+      rescue InputRequiredError => e
+        [:input, e.requests]
+      rescue StandardError => e
+        [:result, "#{e.class}: #{e.message}", e]
+      end
+
+      # Carries on a call paused on +task+ through the handler's
+      # +resume_outcome(task, input, call)+.
+      #
+      # @param handler [Object]
+      # @param task [ToolTask]
+      # @param call [Block::ToolUse]
+      # @return [Array] as for {.call}
+      def self.resume(handler, task, call)
+        unless handler.respond_to?(:resume_outcome)
+          return [:result, "#{call.name} returned a task but cannot resume it", :tool_error]
         end
 
-        result = handler.call(input)
-        [result.is_a?(String) ? result : JSON.generate(result), nil]
+        settle(handler.resume_outcome(task, call.input || {}, call))
+      rescue InputRequiredError => e
+        [:input, e.requests]
       rescue StandardError => e
-        ["#{e.class}: #{e.message}", e]
+        [:result, "#{e.class}: #{e.message}", e]
+      end
+
+      # @api private
+      def self.settle(value)
+        return [:task, value] if value.is_a?(ToolTask)
+        if value.respond_to?(:content) && value.respond_to?(:is_error)
+          return [:result, value.content, value.is_error ? :tool_error : nil]
+        end
+
+        [:result, value.is_a?(String) ? value : JSON.generate(value), nil]
       end
     end
   end

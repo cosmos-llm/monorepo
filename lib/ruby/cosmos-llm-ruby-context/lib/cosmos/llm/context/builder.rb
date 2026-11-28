@@ -2,6 +2,7 @@
 
 require_relative 'block'
 require_relative 'renderers'
+require_relative 'plan_lowering'
 
 module Cosmos
   module Llm
@@ -22,10 +23,11 @@ module Cosmos
       class Builder
         # Load and include all builder mixins dynamically
         mixins_path = File.join(File.dirname(__FILE__), 'builder_mixins', '*.rb')
-        Dir.glob(mixins_path).sort.each do |file|
+        Dir.glob(mixins_path).each do |file|
           require file
         end
         include BuilderMixins::ContentMethods
+        include PlanLowering
 
         # @return [Array<Block>] The context blocks in this builder
         attr_reader :blocks
@@ -37,10 +39,10 @@ module Cosmos
         #
         # @yield Evaluates the block in the context of the builder
         # @return [Builder] A new builder instance
-        def initialize(&block)
+        def initialize(&)
           @blocks = []
           @root_filesystem = nil
-          instance_eval(&block) if block_given?
+          instance_eval(&) if block_given?
         end
 
         # Adds a context block to the builder.
@@ -74,6 +76,9 @@ module Cosmos
         # The filesystem provides a virtual file structure that can be used to
         # represent project files, configuration, or other hierarchical data.
         #
+        # @param options [Hash] section options for {#to_plan}'s filesystem
+        #   section (+cache:+, +stability:+, +label:+, ...); merged over
+        #   earlier calls
         # @yield Block to configure the filesystem
         # @return [Filesystem] The root filesystem instance
         # @example Define a filesystem
@@ -82,9 +87,10 @@ module Cosmos
         #       file 'main.rb', content: 'puts "Hello"'
         #     end
         #   end
-        def filesystem(&block)
+        def filesystem(**options, &)
+          @filesystem_options = (@filesystem_options || {}).merge(options) unless options.empty?
           @root_filesystem ||= Filesystem.new('/')
-          @root_filesystem.instance_eval(&block) if block_given?
+          @root_filesystem.instance_eval(&) if block_given?
           @root_filesystem
         end
 

@@ -1,5 +1,28 @@
 ## [Unreleased]
 
+- Added approvals, questions and long-running calls to `Chat` (`Cosmos::Llm::ChatInput`). A
+  call whose handler answers `approval_required?(input, call)` true, or that the chat's
+  `with_approval_policy { |request| ... }` says to ask about, is not run: `complete` stops,
+  `waiting?` is true, `status` is `:waiting`, and `pending_questions` / `pending_approvals`
+  list what it waits on. `approve(id, remember:)`, `decline(id, reason:)`, `answer(id, value)`
+  and `decide(id, decision)` record the answer and the next `complete` carries on. Calls that
+  need nothing still run first. A declined call gets an `is_error` result the model reads; an
+  aborted one ends the turn, every open call getting a result.
+- The waiting state lives in the transcript: decisions, questions, answers and tasks are
+  kept on the assistant message's `meta[:call_state]`, which `ChatState` saves, so a chat
+  saved while waiting and restored elsewhere waits on the same things and runs an approved
+  tool once. `remember: true` grants are read back from the same place.
+- Added `Cosmos::Llm::HumanInput.ask(prompt, choices:/schema:/confirm:)`: a tool asks, the
+  call pauses, and once answered it runs again from the top with the answer. Outside a chat
+  it raises `Cosmos::Llm::InputRequiredError`. A tool can also return a `Cosmos::Llm::ToolTask`;
+  each `complete` hands it to the handler's `resume_outcome` until that returns a result
+  (`pending_tasks`).
+- Added the IRs, in the Rust serde shapes: `ApprovalRequest`, `ApprovalScope`, `Decision`,
+  `ToolHints` (matching the Rust golden files), and `HumanInputRequest` / `UserAnswer` in
+  the shape proposed for the Rust human-input requests (plus a Ruby-only `call_id`).
+- `tool_call` instrumentation events: a denied or aborted call reports `status: :error`
+  (failure `:denied` / `:aborted`); a call that pauses reports nothing until it finishes.
+
 - Fixed the packaged gem: it now ships `data/models.json` and
   `data/provider_error_patterns.json`, copied from the Rust crate by `rake data:sync`, which
   `rake build` and `rake release` run first. Installed outside the repository the gem

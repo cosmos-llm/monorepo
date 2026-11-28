@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+- Added: `requires_approval` / `approval :always | :never | { |input, call| ... }`, `preview`
+  and `hints` on `Definition` and as `Base` class macros. A `Cosmos::Llm::Chat` asks before
+  running such a call and can be saved and resumed while it waits.
+- Added: `Tool.ask` / `Tool.confirm` (and `Base#ask` / `#confirm`): the call pauses in a chat
+  and runs again from the top with the answer. `rescue_from` does not catch the question.
+- Added: a tool can return a `Tool::Task` and finish it in `resume(task, **input)` (or a
+  `resume { |task, input| }` block); `Definition#resume_outcome`.
+- Added: `Tool::ApprovalPolicy.new(mode: :read_only | :ask | :full_auto, allow:, deny:)`, a
+  small policy by mode after the Rust `PolicyEngine`, for `Chat#with_approval_policy` or
+  `Loop.run(approver:)`.
+- Added: `Loop.run(approver:)` asks the approver about calls that need approval
+  (`LoopApprovals`); `allow_always` grants last for the run and `Decision.abort` ends it with
+  reason `:aborted`. A run cannot wait, so without an approver such calls are denied, and a
+  tool that asks or returns a task gets an error result.
+
 - Added: array `items` (`parameter :tags, type: :array, items: :string`,
   `array :ids, of: :integer`, or a block for arrays of objects), nested objects
   (`object :address do ... end`), type helpers (`string`, `number`, `integer`, `boolean`,

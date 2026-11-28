@@ -28,6 +28,13 @@ module Cosmos
       #     parameter :b, type: :number, required: true
       #     execute { |params| params[:a] + params[:b] }
       #   end
+      # @example Ask before running
+      #   Definition.new(:remove) do
+      #     string :path, required: true
+      #     requires_approval
+      #     preview { |input| { 'command' => "rm -r #{input['path']}" } }
+      #     execute { |path:| FileUtils.rm_r(path) && "removed #{path}" }
+      #   end
       # @example Shape a failure for the model
       #   Definition.new(:fetch) do
       #     string :url, required: true
@@ -38,6 +45,7 @@ module Cosmos
       # @see Tool
       class Definition
         include ParameterDSL
+        include Approvals
 
         # @return [Symbol] The name of the tool
         attr_reader :name
@@ -86,6 +94,7 @@ module Cosmos
           @timeout = nil
           @idempotent = false
           @billable = false
+          @approval = nil
           instance_eval(&) if block_given?
         end
 

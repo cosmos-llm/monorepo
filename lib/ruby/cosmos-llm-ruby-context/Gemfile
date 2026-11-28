@@ -11,4 +11,5 @@ gem 'minitest', '~> 5.0'
 
 gem 'rubocop', '~> 1.21'
 
+gem 'cosmos-llm', path: '../cosmos-llm-ruby-client'
 gem 'cosmos-llm-virtual-filesystem', path: '../cosmos-llm-ruby-virtual-filesystem'
