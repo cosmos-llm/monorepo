@@ -27,8 +27,8 @@ module Cosmos
       # Lines are +cosmos-llm <name> key=value ...+ with the payload's
       # metadata (never content: the payloads hold none). +request+ and
       # +chat+ log at +info+, or +warn+ when they failed; +retry_decided+ and
-      # +tool_calls_capped+ at +warn+; +usage+, +tool_call+ and
-      # +prompt_digest+ at +debug+.
+      # +tool_calls_capped+ at +warn+; +usage+, +tool_call+,
+      # +context_trimmed+ and +prompt_digest+ at +debug+.
       #
       # @api private
       module Log

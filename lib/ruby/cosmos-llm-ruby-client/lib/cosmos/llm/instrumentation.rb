@@ -22,6 +22,7 @@ module Cosmos
     # | +retry_decided+ | {HttpClient}, per failed attempt | {RetryEvent}       |
     # | +tool_call+     | {Chat}, per tool it ran          | {ToolCallEvent}    |
     # | +tool_calls_capped+ | {Chat}, +Tool::Loop+, per capped reply | {ToolCallsCappedEvent} |
+    # | +context_trimmed+ | {Chat}, per request its budget cut | {ContextTrimmedEvent} |
     # | +chat+          | {Chat#complete}                  | {ChatEvent}        |
     # | +prompt_digest+ | (reserved for the context gem)   | {PromptDigestEvent}|
     #

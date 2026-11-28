@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+- Added: `Loop.run(context_budget: { per_result:, per_request:, ... })` and the same on
+  `Loop.start` (1065): each turn's request carries the tool results fitted to a
+  `Cosmos::Llm::ContextBudget` (big results cut to head and tail, the oldest left out in
+  steps), while `result[:messages]` keeps them whole.
+
 - Added: `Loop.run(tool_options: { choice:, calls:, concurrency:, workers: })` and the same on
   `Loop.start` (1068). `concurrency: :threads` runs a turn's calls on a
   `Cosmos::Llm::ToolPool` (`workers:`, default 4) with results in call order; the approver is

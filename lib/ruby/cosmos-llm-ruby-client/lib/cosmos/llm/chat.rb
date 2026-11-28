@@ -9,6 +9,7 @@ require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
 require 'cosmos/llm/chat_tool_options'
+require 'cosmos/llm/chat_context_budget'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -57,6 +58,7 @@ module Cosmos
       include ChatInput
       include ChatLoop
       include ChatToolOptions
+      include ChatContextBudget
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -193,15 +195,13 @@ module Cosmos
       # instructions first, then the history, the settings and the tools
       # (lowered for the current provider's protocol). The tool choice
       # ({ChatSettings#tool_choice_for}) goes only with tools, unless it
-      # forces a call, which raises.
+      # forces a call, which raises. With a context budget
+      # ({ChatContextBudget#with_context_budget}) the history is the fitted
+      # one; {#messages} stays whole.
       #
       # @return [CompletionRequest]
       # @raise [InvalidToolChoiceError] for a choice the tools cannot satisfy
-      def completion_request
-        fields = tool_fields(settings.request_fields(after_tools: messages.last&.tool_result? || false))
-        request = CompletionRequest.from_options(model: model, messages: settings.history_for(messages), **fields)
-        settings.with_cache(request, protocol_class)
-      end
+      def completion_request = request_and_fit.first
 
       private
 
@@ -211,9 +211,21 @@ module Cosmos
         state.with(provider: @client.provider_slug || state.provider, model: model || state.model || @client.model)
       end
 
+      # The next request, and the {ContextBudget::Fit} its history went
+      # through (nil without a budget).
+      def request_and_fit
+        fields = tool_fields(settings.request_fields(after_tools: messages.last&.tool_result? || false))
+        fit = fit_for(fields)
+        history = settings.history_for(fit ? fit.messages : messages)
+        request = CompletionRequest.from_options(model: model, messages: history, **fields)
+        [settings.with_cache(request, protocol_class), fit]
+      end
+
       # Sends one request, records the reply and its usage.
       def request(&block)
-        params = completion_request.to_params.merge(settings.reply_options)
+        request, fit = request_and_fit
+        report_fit(fit)
+        params = request.to_params.merge(settings.reply_options)
         reply = @client.reply(params, before_send: @before_request, &block)
         spent = reply.meta[:usage]
         @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)

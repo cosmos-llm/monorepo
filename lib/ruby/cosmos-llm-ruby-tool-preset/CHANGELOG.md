@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+- Tests: an integration test checks that a spilled `grep` result passes a chat's context
+  budget (`Chat#with_context_budget`, client 1065) unchanged, and that an unspilled one is
+  cut. No library change.
+
 - Added: `Preset::Workspace`, what the file tools share: a `VirtualFilesystem::Store`,
   a `FileTracker` and the spill limits. Every preset takes a workspace, a store or a
   `Filesystem`; tools built from the same object share one workspace

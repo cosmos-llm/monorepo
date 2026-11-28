@@ -52,6 +52,7 @@ module Cosmos
             @log = EventLog.new(options[:events])
             @approvals = LoopApprovals.new(options[:approver], @registry)
             apply_tool_options(options[:tool_options] || {})
+            @chat.with_context_budget(options[:context_budget]) if options[:context_budget]
             @lock = Mutex.new
             @steps_taken = 0
             @last_text = ''

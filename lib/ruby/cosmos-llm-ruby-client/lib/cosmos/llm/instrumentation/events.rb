@@ -163,6 +163,19 @@ module Cosmos
         end
       end
 
+      # A {Chat} request whose history its {ContextBudget} cut: results
+      # truncated, and earlier results left out. Counts only.
+      #
+      # @!attribute [r] tokens_before
+      #   @return [Integer] the estimated request size before
+      # @!attribute [r] tokens_after
+      #   @return [Integer] the estimated request size sent
+      # @!attribute [r] truncated
+      #   @return [Integer] tool results cut to their head and tail
+      # @!attribute [r] left_out
+      #   @return [Integer] earlier tool results replaced by a note
+      ContextTrimmedEvent = payload(:tokens_before, :tokens_after, :truncated, :left_out)
+
       # One {Chat#complete} (and so one {Chat#ask}): every request and tool
       # round it made.
       #
@@ -189,6 +202,7 @@ module Cosmos
         'retry_decided' => RetryEvent,
         'tool_call' => ToolCallEvent,
         'tool_calls_capped' => ToolCallsCappedEvent,
+        'context_trimmed' => ContextTrimmedEvent,
         'chat' => ChatEvent,
         'prompt_digest' => PromptDigestEvent
       }.freeze

@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+- Added `Chat#with_context_budget(per_result:, per_request:, window:, step:,
+  chars_per_token:)` and the `Cosmos::Llm::ContextBudget` IR (1065), saved with the chat
+  (`ChatSettings#context_budget`). Just before each request the history goes through
+  `ContextBudget#fit`, an IR to IR pass; `chat.messages` is never changed. A tool result over
+  `per_result` is cut to its head and tail on line boundaries, with a marker line saying how
+  much was left out (`ContextBudget.truncate`). Over `per_request`, the oldest results the
+  model has already seen are replaced by a one-line note, `step` results at a time (default
+  4) so the cut point, and the prompt-cache prefix, move only every few rounds; if that is not
+  enough the latest round's results are cut to share the room left. Limits are a share of the
+  window (from the model registry, or `window:`) or a token count; sizes are estimated at four
+  characters a token. A result a tool already spilled to a file (`"spilled": true`) is never
+  cut again. `Chat#context_fit` shows what the next request would cut, and a request that cut
+  something sends a `context_trimmed` event (`ContextTrimmedEvent`: token estimates before
+  and after, results truncated and left out).
+
 - Added `Chat#with_tool_options(choice:, calls:, concurrency:, workers:, rounds:, around:)`
   (1068). `choice:` (`:auto`, `:none`, `:required`, a tool name or a tool) is a portable
   `Cosmos::Llm::ToolChoice` that every protocol lowers: chat completions `tool_choice`,

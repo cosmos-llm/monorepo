@@ -115,6 +115,20 @@ alone; `rounds:` raises `ToolRoundLimitError` after that many tool rounds.
 chat.with_tool_options(choice: :required, calls: 4, concurrency: :threads, workers: 4)
 ```
 
+`with_context_budget` keeps big tool results from filling the window. It
+works on each request, never on `chat.messages`: a result over
+`per_result:` is sent as its head and tail with a marker line, and a request
+over `per_request:` leaves out the oldest results the model has already
+seen, a few at a time (`step:`), so the prompt-cache prefix holds between
+requests. Limits are a share of the window (from the model registry, or
+`window:`) or a token count. A result a preset tool already spilled to a
+file is sent as it is.
+
+```ruby
+chat.with_context_budget(per_result: 0.1, per_request: 0.6)
+chat.context_fit # => what the next request would cut (Cosmos::Llm::ContextBudget::Fit)
+```
+
 `client.reply(messages: [...])` is the one-shot call that returns a `Message`.
 
 ### Messages and Content Blocks

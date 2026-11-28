@@ -9,6 +9,7 @@ require 'cosmos/llm/response_schema'
 require 'cosmos/llm/reasoning'
 require 'cosmos/llm/cache_policy'
 require 'cosmos/llm/tool_choice'
+require 'cosmos/llm/context_budget'
 
 module Cosmos
   module Llm
@@ -33,20 +34,24 @@ module Cosmos
     # - +tool_calls+: the most tool calls one reply may have run (1 also
     #   asks the provider for one call per reply); see
     #   {Chat#with_tool_options}.
+    # - +context_budget+: a {ContextBudget} each request's history is
+    #   fitted to ({Chat#with_context_budget}); the transcript keeps
+    #   every result whole.
     #
     # @example
     #   Cosmos::Llm::ChatSettings.new(temperature: 0.2).to_h # => { 'temperature' => 0.2 }
     ChatSettings = Data.define(:instructions, :temperature, :max_tokens, :top_p, :stop, :tool_choice, :params,
-                               :schema, :thinking, :split_think_tags, :caching, :tool_calls) do
+                               :schema, :thinking, :split_think_tags, :caching, :tool_calls, :context_budget) do
       def initialize(instructions: nil, temperature: nil, max_tokens: nil, top_p: nil, stop: nil, # rubocop:disable Metrics/ParameterLists
                      tool_choice: nil, params: {}, schema: nil, thinking: nil, split_think_tags: nil, caching: nil,
-                     tool_calls: nil)
+                     tool_calls: nil, context_budget: nil)
         super(instructions: instructions, temperature: temperature, max_tokens: max_tokens, top_p: top_p,
               stop: stop, tool_choice: ChatSettings.stored_choice(tool_choice),
               params: JSON.parse(JSON.generate(params || {})).freeze,
               schema: schema && (schema.is_a?(ResponseSchema) ? schema : ResponseSchema.from_h(schema)),
               thinking: Reasoning.coerce(thinking), split_think_tags: split_think_tags ? true : nil,
-              caching: CachePolicy.coerce(caching), tool_calls: tool_calls&.to_i)
+              caching: CachePolicy.coerce(caching), tool_calls: tool_calls&.to_i,
+              context_budget: ContextBudget.coerce(context_budget))
       end
 
       # A {ToolChoice} saved by {#to_h} comes back as one; anything else
