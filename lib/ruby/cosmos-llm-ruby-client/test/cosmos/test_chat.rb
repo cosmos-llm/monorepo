@@ -83,6 +83,25 @@ class TestChat < Minitest::Test
     assert_equal %w[user assistant user assistant], chat.messages.map(&:role).map(&:to_s)
   end
 
+  def test_extra_instructions_are_sent_but_never_saved
+    serve(OPENAI, openai_text('4'), openai_text('6'))
+    calls = 0
+    chat = openai_chat.with_instructions('Be terse.').with_extra_instructions(:index) { "Index #{calls += 1}." }
+    chat.ask('2+2?')
+    chat.ask('3+3?')
+
+    assert_equal "Be terse.\n\nIndex 2.", @bodies.last['messages'].first['content']
+    refute_includes chat.to_json, 'Index', 'neither in the messages nor in the saved state'
+  end
+
+  def test_extra_instructions_are_replaced_by_key_and_removed_with_nil
+    chat = openai_chat.with_instructions('Be terse.').with_extra_instructions(:index, 'A.')
+    assert_equal "Be terse.\n\nB.", chat.with_extra_instructions(:index, 'B.').system_prompt
+    assert_equal 'Be terse.', chat.with_extra_instructions(:index, nil).system_prompt
+    assert_equal 'Only.', openai_chat.with_extra_instructions(:a, 'Only.').system_prompt
+    assert_nil openai_chat.system_prompt
+  end
+
   def test_settings_stick
     serve(OPENAI, openai_text('a'), openai_text('b'))
     chat = openai_chat.with_temperature(0.1).with_top_p(0.5).with_stop(['END'])

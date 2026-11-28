@@ -36,6 +36,7 @@ Gem::Specification.new do |spec|
   spec.executables = spec.files.grep(%r{\Aexe/}) { |f| File.basename(f) }
   spec.require_paths = ['lib']
 
+  spec.add_dependency 'cosmos-llm-context', '~> 0.1'
   spec.add_dependency 'cosmos-llm-tool', '~> 0.1'
   spec.add_dependency 'cosmos-llm-virtual-filesystem', '~> 0.1'
   spec.add_dependency 'zeitwerk', '~> 2.6', '>= 2.6.0'

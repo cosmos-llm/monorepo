@@ -27,6 +27,11 @@ module Cosmos
       # ### External Tools (no filesystem required)
       # - **webfetch**: Fetch content from URLs with format conversion
       #
+      # ### Skills (take a +Context::SkillSet+)
+      # - **load_skill**: Read a skill's instructions or one of its listed side
+      #   files; {Preset.with_skills} also puts the skill index in a chat's
+      #   system prompt
+      #
       # ## Basic Usage
       #
       # ```ruby
@@ -107,6 +112,7 @@ module Cosmos
         autoload :Edit,         'cosmos/llm/tool/preset/edit'
         autoload :Workspace,    'cosmos/llm/tool/preset/workspace'
         autoload :FileTracker,  'cosmos/llm/tool/preset/file_tracker'
+        autoload :LoadSkill,    'cosmos/llm/tool/preset/load_skill'
 
         # A {Workspace} over +source+, for sharing between tools.
         #
@@ -126,6 +132,22 @@ module Cosmos
           workspace = Workspace.for(source)
           %i[read write edit list glob grep].map { |name| public_send(name, workspace) }
         end
+
+        # The +load_skill+ tool over +skills+ (see {LoadSkill}).
+        #
+        # @param skills [Cosmos::Llm::Context::SkillSet]
+        # @return [LoadSkill]
+        def self.load_skill(skills)
+          LoadSkill.new(skills)
+        end
+
+        # Offers +skills+ to a chat: the index in its system prompt and the
+        # +load_skill+ tool (see {LoadSkill.offer}).
+        #
+        # @return [Cosmos::Llm::Chat]
+        def self.with_skills(chat, skills, only: nil)
+          LoadSkill.offer(chat, skills, only: only)
+        end
       end
     end
   end
@@ -144,5 +166,7 @@ require_relative 'preset/webfetch'
 require_relative 'preset/diff'
 require_relative 'preset/patch'
 require_relative 'preset/exec'
+# preset/load_skill is autoloaded: it needs cosmos-llm-context and the real
+# Tool::Base, so it loads only when skills are used.
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

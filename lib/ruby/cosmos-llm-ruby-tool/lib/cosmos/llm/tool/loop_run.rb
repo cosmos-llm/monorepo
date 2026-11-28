@@ -247,8 +247,8 @@ module Cosmos
           # The history as the model saw it: the system message, when there
           # is one, then the chat's messages.
           def history
-            instructions = @chat.settings.instructions
-            instructions ? [Cosmos::Llm::Message.system(instructions), *@chat.messages] : @chat.messages
+            prompt = @chat.system_prompt
+            prompt ? [Cosmos::Llm::Message.system(prompt), *@chat.messages] : @chat.messages
           end
 
           def registry_dispatch(call)

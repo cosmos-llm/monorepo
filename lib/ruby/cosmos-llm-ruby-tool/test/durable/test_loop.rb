@@ -40,6 +40,16 @@ module Cosmos
           assert_equal 1, script.requests.length
         end
 
+        def test_reported_messages_start_with_the_system_prompt_sent
+          script = stub_replies 'ok'
+          run = Loop.start(client: client, tools: [@echo_tool], user: 'hi', system: 'Be terse.')
+          run.chat.with_extra_instructions(:index, 'Skills: none.')
+          result = run.complete
+
+          assert_equal "Be terse.\n\nSkills: none.", script.requests[0].messages.first.text
+          assert_equal "Be terse.\n\nSkills: none.", result[:messages].first.text
+        end
+
         def test_dispatches_tool_calls_through_registry_by_name
           script = stub_replies echo('hello'), 'done'
 
