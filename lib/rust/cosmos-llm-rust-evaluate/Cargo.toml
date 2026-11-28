@@ -24,6 +24,8 @@ cli = ["dep:clap"]
 [dependencies]
 cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
 cosmos-llm-example = { path = "../cosmos-llm-rust-example", default-features = false }
+# Eval records (`dataset`). Without its `agent` feature it pulls in no client.
+cosmos-llm-observe = { path = "../cosmos-llm-observe", default-features = false }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

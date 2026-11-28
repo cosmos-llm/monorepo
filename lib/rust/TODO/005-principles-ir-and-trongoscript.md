@@ -70,6 +70,8 @@ truncation) are functions IR → IR.
 | `HealthMark` | `cosmos-llm` | `ModelHealth::mark` (conformance, failure classes, manual) | fallback routing (`first_healthy`), persistence (`marks`/`load`) | ../TODO/-1112 |
 | `RunTimeline`, `Mark`, `Phase` | `cosmos-llm-tool` | loop (from its own events) | `RunOutcome`, `AgentEvent::Timeline`, diagnostics | ../TODO/-1124 |
 | `TraceEvent`, `Delivery`, `DeliveryState`, `Feedback`, `TranscriptLine` | `cosmos-llm-observe` | `TraceBuilder`, `Feedback`, `Transcript` (all redacting) | exporters, eval records | ../TODO/-1125 |
+| `EvalRecord`, `RecordValue`, `Reason`, `ObjectRef`, `Sensitivity` | `cosmos-llm-observe` | `RecordBuilder`, `EvalRecorder` (from `AgentEvent`s), `ObjectStore::put` (all masking) | evaluate's `Dataset::from_records` | ../TODO/-1114 |
+| `Exclusion`, `ExclusionReason` | `cosmos-llm-evaluate` | `Dataset::build` | callers auditing a devset built from records | ../TODO/-1114 |
 | `MemoryEntry`, `MemoryIndex`, `MemoryConfig`, `MemorySnapshot`, `RenderOptions` | `cosmos-llm-memory` | `<id>.md` / `MEMORY.md` / `.config.json` | `render` → `PromptSection` (kind `memory`), extractors | ../TODO/-1106 |
 | `MemoryEntryDraft`, `ExtractionInput`, `ExtractionAttempt` | `cosmos-llm-memory` | `Extractor` (from a predict reply and a chat turn) | the store, `extraction.attempt` observers | ../TODO/-1107 |
 | `CompactionPlan` | `cosmos-llm-agent-core` | budget check | compactor | 160, 170 |

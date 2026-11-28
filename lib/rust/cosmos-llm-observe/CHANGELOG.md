@@ -4,6 +4,24 @@
 
 ### Added
 
+- `objects` module: `ObjectStore`, a content-addressed body store over any
+  `cosmos-llm-cache` store, keyed by sha256. Bodies are frozen when stored
+  (`freeze_file` reads the file once), text bodies are masked before they
+  are hashed, and binary bodies are marked unredacted and raised to
+  `private`. `ObjectRef { sha256, size, media_type, storage, sensitivity,
+  redacted }` and the ordered `Sensitivity` (`public` < `internal` <
+  `private` < `secret`).
+- `record` module: the versioned `EvalRecord` (inputs as inline values,
+  object refs or missing snapshots; outputs; prompt digest; model; usage;
+  outcome; feedback labels with masked reasons; completeness `Reason`s),
+  built only through `RecordBuilder`, which masks everything it is given.
+  `rescrub` re-masks a record from elsewhere.
+- `recorder::EvalRecorder` (feature `agent`): builds an `EvalRecord` from a
+  run's events (final answer merged and masked whole, usage, outcome from
+  `RunVerdict` or `Error`). Tool payloads are never recorded.
+- JSON and trongo golden files for `EvalRecord` and `ObjectRef`.
+- Depends on `cosmos-llm-cache`.
+
 - `EventRedactor` passes `AgentEvent::DeadlineReached` through: it carries
   only which limit passed and its length.
 

@@ -16,6 +16,11 @@
 //!   a user rating into a score. With `agent`, `trace::TraceBuilder` builds
 //!   batches from a run's events and `transcript` writes a readable JSONL
 //!   transcript.
+//! - [`record`] turns a finished run into an [`EvalRecord`](record::EvalRecord)
+//!   for a devset: masked inputs and outputs, bodies as content-addressed
+//!   [`ObjectRef`](objects::ObjectRef)s frozen in an
+//!   [`ObjectStore`](objects::ObjectStore), and a list of what is missing.
+//!   With `agent`, `recorder::EvalRecorder` builds one from a run's events.
 //!
 //! ## Redacting text
 //!
@@ -60,7 +65,9 @@
 
 pub mod export;
 pub mod feedback;
+pub mod objects;
 pub mod payload;
+pub mod record;
 pub mod redactor;
 pub mod rules;
 #[cfg(feature = "trongo")]
@@ -68,6 +75,8 @@ pub mod trongo;
 
 #[cfg(feature = "agent")]
 pub mod events;
+#[cfg(feature = "agent")]
+pub mod recorder;
 #[cfg(feature = "agent")]
 pub mod trace;
 #[cfg(feature = "agent")]

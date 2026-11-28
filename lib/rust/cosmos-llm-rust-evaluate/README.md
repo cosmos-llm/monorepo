@@ -230,6 +230,29 @@ match evaluate(&stats, &RatchetPolicy::default(), "2026-11-27") {
   gap in the data cannot hide a breakage.
 - Days are run-weighted: rows on the same date add their runs.
 
+## Devsets from production runs
+
+`dataset::Dataset::from_records` turns `cosmos-llm-observe` eval records
+(already redacted) into a devset: inputs become input fields, outputs become
+labels. Rules, in order: the caller's `filter`; under `require_complete`
+(the default) any completeness reason excludes the record, and records that
+disagree about the same run all collide (`cross_ledger_collision`); records
+at `private` or above need `promote(&record)`. `build()` returns the
+examples, the run ids behind them, and every exclusion with its reason.
+
+```rust
+use cosmos_llm_evaluate::dataset::Dataset;
+
+let built = Dataset::from_records(&records)
+    .filter(|r| r.outcome().is_success())
+    .promote(&reviewed)
+    .build();
+for e in &built.excluded {
+    eprintln!("{}: {:?}", e.run_id, e.reason);
+}
+let report = evaluator.run(&program, &built.examples).await?;
+```
+
 ## Adding or replacing a metric
 
 Metrics are registered by name through

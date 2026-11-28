@@ -79,6 +79,13 @@
 //! pure; the runner that calls a model is `Conformance` in
 //! `cosmos-llm-predict`.
 //!
+//! ## Devsets from production runs
+//!
+//! [`dataset::Dataset::from_records`] turns redacted `cosmos-llm-observe`
+//! eval records into a devset. Incomplete records are left out by default,
+//! private ones need an explicit `promote`, and every record left out is
+//! reported with why.
+//!
 //! ## Command line
 //!
 //! With the `cli` feature this crate builds `cosmos-llm-evaluate`, which
@@ -89,6 +96,7 @@
 #![warn(missing_docs)]
 
 pub mod conformance;
+pub mod dataset;
 mod error;
 mod evaluator;
 pub mod evidence;

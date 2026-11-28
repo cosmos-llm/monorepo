@@ -168,12 +168,53 @@ reasoning deltas become one block each, tool calls and results are kept
 whole (subject to the payload policy), and telemetry is dropped. It is the
 readable sibling of the session log, not a replacement.
 
+## Eval records
+
+`record::EvalRecord` is one finished run as a devset candidate: inputs by
+field, outputs by field, the prompt digest, the model, usage, the outcome,
+feedback labels, and `completeness`, a list of what is missing
+(`prompt_identity_missing`, `snapshot_incomplete`, `trace_not_materialized`,
+`outcome_missing`, `model_missing`; dataset builders add
+`cross_ledger_collision`).
+
+Records are redacted. They are built only through `RecordBuilder` (or
+`recorder::EvalRecorder`, feature `agent`, which subscribes to a run's
+events like `TraceBuilder`), which masks every string; fields are read
+through accessors. `rescrub` re-masks a record read from elsewhere.
+
+Attachments are not inlined. `objects::ObjectStore` (over any
+`cosmos-llm-cache` store, usually a `DiskStore`) freezes a body when it is
+stored and returns an `ObjectRef { sha256, size, media_type, storage,
+sensitivity, redacted }`, so a file overwritten later does not change what
+the record refers to. Text bodies are masked before they are hashed; binary
+bodies are kept as given, marked `redacted: false`, and raised to
+`private`, so they never reach a dataset without a promotion.
+
+```rust
+use cosmos_llm_observe::objects::{ObjectStore, Sensitivity};
+use cosmos_llm_observe::record::{EvalRecord, RecordOutcome};
+
+let store = ObjectStore::disk("eval-objects")?;
+let record = EvalRecord::builder(run_id, Redactor::builtin())
+    .input("question", json!(question))
+    .freeze_file("brief", &store, "brief.md", "text/markdown", Sensitivity::Internal)
+    .output("answer", json!(answer))
+    .prompt_digest(plan_digest.whole)
+    .model(model)
+    .outcome(RecordOutcome::Success)
+    .traced()
+    .build();
+```
+
+`cosmos-llm-evaluate`'s `dataset::Dataset::from_records` turns records into
+a devset.
+
 ## Features
 
 | Feature | Default | Adds |
 |---|---|---|
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo` for the IRs |
-| `agent` | no | `events::EventRedactor`, `trace::TraceBuilder`, `transcript` (pulls in `cosmos-llm-tool`) |
+| `agent` | no | `events::EventRedactor`, `trace::TraceBuilder`, `transcript`, `recorder::EvalRecorder` (pulls in `cosmos-llm-tool`) |
 
 ## License
 
