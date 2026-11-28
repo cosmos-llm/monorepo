@@ -134,6 +134,12 @@ module Cosmos
             new(option_id: hash.fetch('option_id'), name: hash['name'] || '', kind: hash.fetch('kind'))
           end
 
+          # ACP's +{optionId, name, kind}+, for an agent that offers options
+          # ({Server}).
+          #
+          # @return [Hash]
+          def to_wire = { 'optionId' => option_id, 'name' => name, 'kind' => kind.to_s }
+
           # @return [Hash]
           def to_h
             hash = { 'option_id' => option_id }
@@ -158,6 +164,16 @@ module Cosmos
 
           # @return [PermissionOutcome]
           def self.cancelled = new(type: :cancelled)
+
+          # Reads ACP's +RequestPermissionResponse+ (+{"outcome": {...}}+), as
+          # an agent gets it back ({Server}). Anything else is +:cancelled+.
+          #
+          # @return [PermissionOutcome]
+          def self.from_wire(v)
+            o = v.is_a?(Hash) ? v['outcome'] : nil
+            id = Normalize.str(o, 'optionId')
+            Normalize.str(o, 'outcome') == 'selected' && id ? selected(id) : cancelled
+          end
 
           # @return [PermissionOutcome]
           def self.from_h(hash)

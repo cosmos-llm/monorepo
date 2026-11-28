@@ -325,6 +325,59 @@ approver as an `ApprovalRequest` with origin `{"type": "served", "id":
 events. The token is in the agent's config, so add it to the trace redactor
 with `handle.redactor` (`Observe::Redactor#with_secret`).
 
+## Being driven: ACP and the JSONL host profile
+
+The reverse of everything above: an editor (over the Agent Client Protocol)
+or open-design (over its versioned JSONL agent-host profile) drives a Ruby
+agent as one of its backends. There is no Ruby agent-core, so the servers
+drive an *agent*: anything with `call(HostRequest)` returning a session that
+answers `id`, `model`, `history` and
+`prompt(blocks, events:, approver:, ask:, cancel:)` (see `Host`).
+`Host::LoopAgent` is one over `Cosmos::Llm::Tool::Loop`:
+
+```ruby
+require 'cosmos/llm/backend/host/loop_agent'
+
+agent = B::Host::LoopAgent.new(client: Cosmos::Llm.new(:anthropic, model: 'claude-sonnet-4-5'),
+                               tools: [read_file, write_file, Cosmos::Llm::Tool.ask_user_tool],
+                               system: 'You are a careful coding agent.')
+B::Host.serve(:acp, agent)          # or :dsh_profile; stdin and stdout by default
+```
+
+or from the command line, with a Ruby file whose last expression is the
+agent:
+
+```sh
+cosmos-llm-host --protocol acp --agent agent.rb
+cosmos-llm-host --protocol dsh-profile --agent agent.rb
+cosmos-llm-host --probe
+```
+
+`Host::AcpHost` answers `initialize`, `session/new`, `session/load` (the
+session's history is replayed as message chunks; an unknown id is an error,
+so the editor falls back to `session/new`), `session/prompt` (the response
+carries the `stopReason` and usage), `session/cancel`, and
+`session/set_model` / `session/set_config_option` for a session with
+`model=`. Our events go out as `session/update`s through
+`Acp::Server::UpdateEncoder`, one tool row per call. The loop's approvals
+become `session/request_permission`s (`allow_once`, `allow_always`,
+`reject_once`), and so do questions a tool asks with
+`Cosmos::Llm::HumanInput.ask` when they are choices or confirmations (one
+option per answer, plus `decline`). The tool is then run again with the
+answer. A form question has no ACP shape and gets its default.
+
+`Host::ProfileHost` sends `ready`, answers `probe`, runs one `execute`
+(`session`, `text`, `thinking`, `tool_call`, `tool_result`, `usage`, then
+one `result` that is `completed`, `cancelled` or `failed`), honors a
+`cancel` that arrives before its `execute`, and refuses a second `execute`
+(`DSH_PROFILE_BUSY`) or an invalid line (`protocol_error`). The profile has
+no way to ask, so approvals are denied and questions get their defaults.
+
+What is not covered: approval modes (`session/set_mode`), a core's own
+session store (a `LoopAgent` keeps sessions in memory, and seeds each later
+prompt with the transcript), and conformance runs against open-design's own
+fixtures.
+
 ## Development
 
 ```sh

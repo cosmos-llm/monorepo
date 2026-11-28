@@ -28,6 +28,7 @@ require_relative 'backend/normalize/codex_app'
 require_relative 'backend/normalize/pi'
 require_relative 'backend/acp'
 require_relative 'backend/acp/session'
+require_relative 'backend/acp/server'
 require_relative 'backend/driver'
 require_relative 'backend/codex_app'
 require_relative 'backend/pi_rpc'
@@ -35,13 +36,16 @@ require_relative 'backend/steer'
 require_relative 'backend/run'
 require_relative 'backend/resume'
 require_relative 'backend/resume_run'
+require_relative 'backend/host'
+require_relative 'backend/host/acp_host'
+require_relative 'backend/host/profile_host'
 
 module Cosmos
   module Llm
     # Drive the coding-agent CLI a user already has (Claude Code, Codex,
     # OpenCode, Gemini CLI, any ACP agent) instead of running our own loop.
     # The Ruby half of the Rust crate +cosmos-llm-backend+ (lib/TODO/-1126,
-    # -1127, -1128, -1129, -1130, -1131, -1132).
+    # -1127, -1128, -1129, -1130, -1131, -1132, -1133).
     #
     # Each CLI is a {BackendSpec}: plain data with no +run+ method. One
     # engine reads every spec the same way:
@@ -76,6 +80,9 @@ module Cosmos
     # - A {SteerHandle} passed as +steer:+ pushes more user messages into a
     #   running turn, for a backend that keeps an input channel open
     #   ({BackendSpec#steering}).
+    #
+    # - {Host} is the reverse: it serves a Ruby agent to an editor (ACP) or
+    #   to open-design (its JSONL profile).
     #
     # == Posture
     #

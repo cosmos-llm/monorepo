@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### Host protocols: ACP and the JSONL profile (1133)
+
+- `Acp::Server` holds the pure agent side of ACP, as the Rust
+  `acp::server`: `UpdateEncoder` (AgentEvents to `session/update`s, with the
+  prompt's usage), `tool_kind`, `stop_reason`, `usage_wire`,
+  `approval_params` / `approval_decision`, and `input_question` for
+  confirmations and choices. `PermissionOption#to_wire` and
+  `PermissionOutcome.from_wire` are added for it.
+- `Host::AcpHost` serves ACP on a pair of IOs, driving a `Host` agent (a
+  factory taking a `HostRequest`): sessions, `session/load` with history
+  replay, prompts on their own thread answered with `stopReason` and usage,
+  cancel, and model changes. Approvals and questions become
+  `session/request_permission`s answered by the editor.
+- `Host::ProfileHost` serves open-design's JSONL profile (`ready`,
+  `probe`, `execute`, `cancel`, and the `session` … `result` frames), with
+  early cancels, `DSH_PROFILE_BUSY`, resume rejection and
+  non-interactive approvals.
+- `Host::LoopAgent` (`cosmos/llm/backend/host/loop_agent`) is an agent over
+  `Tool::Loop`: the host's approver and cancel token go to the loop, a
+  tool's `HumanInput.ask` goes to the host and the tool runs again with the
+  answer, and sessions are kept in memory for `session/load`.
+- `Host.serve` and `exe/cosmos-llm-host --protocol acp|dsh-profile --agent
+  FILE` (`--probe` prints the probe frame) wire either server to stdio.
+- `HostRequest`, `ProfileCommand` and `ProfileFrame` round-trip
+  agent-core's `host_requests`, `profile_commands` and `profile_frames`
+  goldens. Tests port agent-core's host tests with a scripted model and
+  scripted editor and host peers.
+
 ### Tool bundles and MCP injection (1132)
 
 - `Mcp::ToolBundle` (MCP servers as `McpServerSpec`s with a stdio or http
