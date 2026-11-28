@@ -37,8 +37,20 @@ impl PermissionOption {
         }
     }
 
+    /// ACP's `{optionId, name, kind}`.
+    pub fn to_wire(&self) -> Value {
+        let kind = match self.kind {
+            PermissionOptionKind::AllowOnce => "allow_once",
+            PermissionOptionKind::AllowAlways => "allow_always",
+            PermissionOptionKind::RejectOnce => "reject_once",
+            PermissionOptionKind::RejectAlways => "reject_always",
+            PermissionOptionKind::Other => "other",
+        };
+        json!({"optionId": self.option_id, "name": self.name, "kind": kind})
+    }
+
     /// Reads ACP's `{optionId, name, kind}`.
-    pub(crate) fn from_wire(v: &Value) -> Option<Self> {
+    pub fn from_wire(v: &Value) -> Option<Self> {
         let id = v.get("optionId")?.as_str()?;
         let name = v.get("name").and_then(Value::as_str).unwrap_or("");
         let kind = match v.get("kind").and_then(Value::as_str) {
@@ -85,8 +97,23 @@ pub enum PermissionOutcome {
 }
 
 impl PermissionOutcome {
+    /// Reads ACP's `RequestPermissionResponse` (`{"outcome": {...}}`).
+    /// Anything unreadable counts as cancelled.
+    pub fn from_wire(v: &Value) -> Self {
+        let o = v.get("outcome").unwrap_or(v);
+        match (
+            o.get("outcome").and_then(Value::as_str),
+            o.get("optionId").and_then(Value::as_str),
+        ) {
+            (Some("selected"), Some(id)) => Self::Selected {
+                option_id: id.to_owned(),
+            },
+            _ => Self::Cancelled,
+        }
+    }
+
     /// ACP's `RequestPermissionResponse`.
-    pub(crate) fn to_wire(&self) -> Value {
+    pub fn to_wire(&self) -> Value {
         match self {
             Self::Selected { option_id } => {
                 json!({"outcome": {"outcome": "selected", "optionId": option_id}})

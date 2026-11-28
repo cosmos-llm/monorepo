@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Serving ACP
+
+- `acp::server` (feature `acp`): the agent side of ACP, pure.
+  `UpdateEncoder` lowers `AgentEvent`s to `session/update` payloads (text
+  and thought chunks, tool rows from `pending` to `completed`/`failed`) and
+  sums `usage`; `stop_reason`, `tool_kind`, `approval_params`/
+  `approval_decision` and `input_question` (an `ask_user` choice or
+  confirmation as a permission request). A round-trip test reads the
+  updates back through the ACP normalizer.
+- `PermissionOption::to_wire`/`from_wire` and `PermissionOutcome::from_wire`
+  /`to_wire` are public.
+
 ### Codex app-server and pi RPC drivers
 
 - `StreamFormat::CodexAppServer` and `StreamFormat::PiRpc`, with

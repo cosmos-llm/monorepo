@@ -14,7 +14,7 @@ categories = ["development-tools"]
 [features]
 # The `exec` command line (`cli::exec_main`) and the example that wraps it.
 # Install or run with `--features cli`.
-cli = ["dep:clap", "tokio/rt-multi-thread", "tokio/signal"]
+cli = ["dep:clap", "tokio/rt-multi-thread", "tokio/signal", "tokio/io-std"]
 
 [dependencies]
 cosmos-llm = { path = "../cosmos-llm-rust" }
@@ -23,7 +23,8 @@ cosmos-llm-coding-tools = { path = "../cosmos-llm-coding-tools" }
 cosmos-llm-context = { path = "../cosmos-llm-rust-context" }
 cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
 # `ResumeRecord`, stored in the session log for each foreign backend (-1130).
-cosmos-llm-backend = { path = "../cosmos-llm-backend", default-features = false }
+# Its ACP pieces (`jsonrpc`, `acp::server`) serve `exec --protocol acp` (-1133).
+cosmos-llm-backend = { path = "../cosmos-llm-backend", default-features = false, features = ["acp"] }
 # `EventRedactor`, which `ag_ui::AgUiEncoder::with_redactor` runs before encoding.
 cosmos-llm-observe = { path = "../cosmos-llm-observe", default-features = false, features = ["agent"] }
 # The core owns config evaluation, the sandbox and the host builtins (005), so

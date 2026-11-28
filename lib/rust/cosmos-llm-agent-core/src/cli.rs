@@ -15,6 +15,12 @@
 //! `--max-cost`, `3` finished but cut off for length or failing its output
 //! contract, `130` interrupted. Use [`exec_main_from`] to pass the
 //! arguments after the subcommand yourself.
+//!
+//! With `--protocol acp` or `--protocol dsh-profile` there is no prompt:
+//! stdin and stdout carry that protocol ([`crate::host`]), each session
+//! starting a core in the cwd the host names, and the exit code is `0` when
+//! the host closes the stream (`1` if the output fails).
+//! `--protocol dsh-profile --probe` prints the probe frame and exits.
 
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read};
@@ -27,8 +33,10 @@ use cosmos_llm::{Client, Config};
 use cosmos_llm_coding_tools::{CodingTools, DiskFs};
 use tokio_util::sync::CancellationToken;
 
+use crate::host::{acp, profile, HostProtocol, HostRequest};
 use crate::{
-    run_exec, ApprovalMode, Core, CoreConfig, ExecOptions, LoadOptions, OutputFormat, ResumeFrom,
+    run_exec, ApprovalMode, Core, CoreConfig, CoreError, ExecOptions, LoadOptions, OutputFormat,
+    ResumeFrom,
 };
 
 /// Run one prompt through the agent without a terminal UI.
@@ -42,9 +50,14 @@ Exit codes: 0 finished, 1 error, 2 stopped by --max-turns or --max-cost, 3 finis
 cut off for length or failing its output contract (see --allow-incomplete), 73 the model
 asked a question (--ask-user) with no default, 130 interrupted.
 
+With --protocol, stdin and stdout carry a host protocol instead: acp (editors;
+approvals and ask_user questions go to the editor) or dsh-profile (open-design's
+JSONL agent-host profile). No prompt is read.
+
 Examples:
   exec 'fix the failing test' --mode auto-edit
-  git diff | exec 'review this' --mode read-only --output jsonl")]
+  git diff | exec 'review this' --mode read-only --output jsonl
+  exec --protocol acp")]
 pub struct ExecArgs {
     /// The prompt; read from stdin when omitted or `-`.
     pub prompt: Option<String>,
@@ -88,6 +101,13 @@ pub struct ExecArgs {
     /// JSON (on stderr, or in the result for json/jsonl/trongo).
     #[arg(long)]
     pub ask_user: bool,
+    /// Serve a host protocol on stdin/stdout instead of running one prompt:
+    /// acp or dsh-profile.
+    #[arg(long)]
+    pub protocol: Option<HostProtocol>,
+    /// With `--protocol dsh-profile`: print the probe frame and exit.
+    #[arg(long, requires = "protocol")]
+    pub probe: bool,
 }
 
 fn parse_mode(s: &str) -> Result<ApprovalMode, String> {
@@ -153,7 +173,99 @@ fn guess_provider(model: &str) -> String {
     }
 }
 
+/// Builds a core for one host session, from the command line's settings and
+/// what the host asked for.
+fn host_core(
+    args: &ExecArgs,
+    req: &HostRequest,
+) -> crate::Result<(crate::CoreHandle, tokio::sync::mpsc::Receiver<crate::Event>)> {
+    let setup = |m: String| CoreError::Setup(m);
+    let loaded = CoreConfig::load(&LoadOptions::new(&req.cwd))?;
+    let mut config = loaded.config;
+    config.cwd = Some(req.cwd.clone());
+    if let Some(m) = req.model.clone().or_else(|| args.model.clone()) {
+        config.model = Some(m);
+    }
+    if let Some(mode) = args.mode {
+        config.permissions.mode = mode;
+    }
+    if let Some(n) = args.max_turns {
+        config.max_steps = n;
+    }
+    if args.ephemeral {
+        config.sessions.enabled = false;
+    }
+    if let Some(effort) = &req.reasoning_effort {
+        if let Ok(e) = serde_json::from_value(serde_json::Value::String(effort.clone())) {
+            config.reasoning = Some(cosmos_llm::Reasoning::effort(e));
+        }
+    }
+    let model = config
+        .model
+        .clone()
+        .ok_or_else(|| setup("no model: pass --model or set `model` in config".into()))?;
+    let provider = req
+        .provider
+        .clone()
+        .or_else(|| args.provider.clone())
+        .unwrap_or_else(|| guess_provider(&model));
+    let client = Client::from_config(Config::new(), &provider)?;
+    let fs = Arc::new(DiskFs::new(&req.cwd).map_err(|e| setup(e.to_string()))?);
+    let tools = CodingTools::new(fs);
+    let mut builder = Core::builder(config)
+        .completer(Arc::new(client))
+        .coding_tools(&tools)
+        .ask_user(args.ask_user)
+        .warnings(loaded.warnings);
+    if let Some(id) = &req.resume {
+        builder = builder.resume(ResumeFrom::Id(id.clone()));
+    }
+    builder.start()
+}
+
+async fn serve(args: ExecArgs, protocol: HostProtocol) -> Result<u8, String> {
+    let factory = |req: &HostRequest| host_core(&args, req);
+    let stdin = tokio::io::stdin();
+    let stdout = tokio::io::stdout();
+    match protocol {
+        HostProtocol::DshProfile => {
+            let mut opts = profile::ProfileOptions::default();
+            if let Some(p) = &args.provider {
+                opts.default_provider.clone_from(p);
+            }
+            if args.probe {
+                let line = profile::frame_line(&opts.probe_frame()).map_err(|e| e.to_string())?;
+                println!("{line}");
+                return Ok(0);
+            }
+            profile::serve_profile(&factory, stdin, stdout, &opts)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        _ => {
+            if args.probe {
+                return Err("--probe is only for --protocol dsh-profile".into());
+            }
+            let cwd = match &args.cwd {
+                Some(c) => c.clone(),
+                None => std::env::current_dir().map_err(|e| e.to_string())?,
+            };
+            let opts = acp::AcpHostOptions {
+                default_cwd: Some(cwd),
+                ..acp::AcpHostOptions::default()
+            };
+            acp::serve_acp(&factory, stdin, stdout, &opts)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(0)
+}
+
 async fn run(args: ExecArgs) -> Result<u8, String> {
+    if let Some(protocol) = args.protocol {
+        return serve(args, protocol).await;
+    }
     let prompt = match args.prompt.as_deref() {
         Some(p) if p != "-" => p.to_owned(),
         _ => {
@@ -269,6 +381,18 @@ mod tests {
         assert_eq!(a.output, OutputFormat::Jsonl);
         assert_eq!(a.max_turns, Some(3));
         assert!(a.continue_session);
+    }
+
+    #[test]
+    fn a_protocol_replaces_the_prompt() {
+        let a = ExecArgs::try_parse_from(["exec", "--protocol", "acp"]).unwrap();
+        assert_eq!(a.protocol, Some(HostProtocol::Acp));
+        assert!(a.prompt.is_none());
+        let a = ExecArgs::try_parse_from(["exec", "--protocol", "dsh-profile", "--probe"]).unwrap();
+        assert_eq!(a.protocol, Some(HostProtocol::DshProfile));
+        assert!(a.probe);
+        assert!(ExecArgs::try_parse_from(["exec", "--probe"]).is_err());
+        assert!(ExecArgs::try_parse_from(["exec", "--protocol", "smtp"]).is_err());
     }
 
     #[test]
