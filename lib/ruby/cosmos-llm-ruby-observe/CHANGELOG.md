@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Run crystallization (1115)
+
+- `SourcePacket`, `PacketMessage`, `Compression` and `CrystallizeCaps`: a run compressed for a
+  proposal pipeline, masked, with the last 8 messages at 2000 characters each by default and what
+  compression dropped recorded. The id matches Rust's; round-trips the `source_packet.json` golden.
+- `Crystallize.from_run` builds a packet from a successful run's events through a `Transcript`,
+  so tool payloads follow the payload policy; any other run gives nil.
+
 ### Eval records (1114)
 
 - `ObjectStore`, `ObjectRef` and `Sensitivity`: content-addressed bodies for eval records. Text

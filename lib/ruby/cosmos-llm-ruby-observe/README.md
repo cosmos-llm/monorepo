@@ -242,6 +242,23 @@ later changes nothing. Text bodies are masked before they are hashed; binary
 bodies are kept as given and raised to `:private`, so cosmos-llm-evaluate's
 `Dataset.from_records` leaves them out unless promoted.
 
+## Run crystallization
+
+A `SourcePacket` is a finished run compressed for a proposal pipeline: the
+prompt, a summary, and the last 8 messages at 2000 characters each
+(`CrystallizeCaps`), every string masked. `compression` records the token
+estimate before and after, how many messages were dropped, and the run that
+still holds the originals.
+
+```ruby
+packet = Observe::Crystallize.from_run('run-1', prompt, events)  # nil unless the run succeeded
+packet = Observe::SourcePacket.from_messages('run-1', [[:user, 'Rename the flag'], [:assistant, 'Done.']])
+packet.id  # stable over the run and the kept content
+```
+
+`from_run` reads the run's `Transcript`, so tool payloads follow the payload
+policy. cosmos-llm-evaluate's `Proposals` cite a packet as a `SourceRef`.
+
 ## Development
 
 ```

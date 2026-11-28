@@ -20,6 +20,7 @@ require_relative 'observe/transcript'
 require_relative 'observe/objects'
 require_relative 'observe/record'
 require_relative 'observe/recorder'
+require_relative 'observe/crystallize'
 
 module Cosmos
   module Llm
@@ -50,7 +51,9 @@ module Cosmos
     #
     # Eval records (lib/TODO/-1114): {EvalRecord}, built only by
     # {RecordBuilder} and {EvalRecorder}, which mask everything; bodies are
-    # {ObjectRef}s into a content-addressed {ObjectStore}.
+    # {ObjectRef}s into a content-addressed {ObjectStore}. Run
+    # crystallization (lib/TODO/-1115): {SourcePacket} and
+    # {Crystallize.from_run}, a masked, capped packet for proposals.
     #
     # The rules and the shared fixtures belong to the Rust crate
     # +cosmos-llm-observe+ ({RUST_CRATE_DIR}); this gem reads the same rules

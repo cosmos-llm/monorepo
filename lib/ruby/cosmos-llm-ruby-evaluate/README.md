@@ -275,6 +275,34 @@ off), and records that share a run id but differ are all
 `cross_ledger_collision`. A record at `:private` sensitivity or above needs
 `promote(record)`; it is never included automatically.
 
+## Proposals
+
+A `Proposal` is a suggested change, as data: a target (a memory entry, a
+skill, or a signature's instructions or demos), a patch (`replace`, `append`
+or `demos`), a rationale, provenance (`SourceRef`s such as a crystallized
+run's packet id), a confidence, and a state. Its id is a hash of the target
+and patch, the same one Rust computes, so one suggestion made twice is one
+proposal.
+
+```ruby
+P = Cosmos::Llm::Evaluate::Proposals
+proposal = P::Proposal.new(P::Target.memory('deploys'), P::Patch.append('Deploys need a green CI run.'),
+                           'the run waited on CI twice')
+                      .with_source(P::SourceRef.new(kind: :packet, id: packet.id))
+
+policy = P::ReviewPolicy.auto_if_eval_delta(0.02)
+review = P.gate(policy, devset, baseline: program, candidate: patched_program, metric: metric)
+proposal.decide(review)            # :apply, or :reject with both scores recorded
+body = proposal.apply_text(entry.body)
+proposal.apply_text(body) == body  # => true: provenance is written once
+```
+
+`ReviewPolicy.manual` always needs a person (`approve` / `reject`), and
+`auto_if_trusted(ids)` applies when a source is trusted. A rejected or
+unreviewed proposal raises on apply. `ProposalBook` keeps proposals by id, and
+a resubmission never resets a decided one; its `to_h` is what a store
+persists.
+
 ## Trials and cost
 
 ```ruby

@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Added: `Proposals`, the Ruby half of the Rust `proposal` module. `Proposal` (aliased
+  `Evaluate::Proposal`) holds a `Target`, a `Patch`, a rationale, `SourceRef` provenance, a
+  confidence and a state; its id is the Rust content id. `ReviewPolicy` is `manual`,
+  `auto_if_trusted` or `auto_if_eval_delta`, and `Proposals.gate` runs the devset without and with
+  the patch and records both scores on the `Review`. `apply_text` writes provenance lines once and
+  is idempotent by id; `apply_demos` adds each demo once. `ProposalBook` keeps decisions and merges
+  sources into pending resubmissions. Round-trips the Rust `proposal_book.json` and
+  `review_policies.json` goldens.
 - Added: `Dataset.from_records`, the Ruby half of the Rust `Dataset::from_records`. It turns
   cosmos-llm-observe `EvalRecord`s (or their hashes) into a devset with a `filter`, `require_complete`
   (the default) and `promote`, and lists every record left out as an `Exclusion` (`filtered`,
