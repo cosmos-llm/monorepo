@@ -21,6 +21,11 @@
 //!
 //! An empty list allows nothing: allowlist mode fails closed.
 //!
+//! Tools that reach the network check the same policy with their own routes:
+//! [`EgressRoute::Search`] for a web search provider and
+//! [`EgressRoute::Fetch`] for a fetched page, checked against the page's
+//! origin. The client itself never sends those routes.
+//!
 //! # Examples
 //!
 //! ```
@@ -68,6 +73,12 @@ pub enum EgressRoute {
     Stream,
     /// Listing or describing the provider's models.
     Models,
+    /// A web search through a search provider, made by a tool. The base URL
+    /// checked is the search provider's API root.
+    Search,
+    /// A page fetched by a tool. The base URL checked is the page's origin
+    /// (`scheme://host[:port]`), so allowlist an origin to allow its pages.
+    Fetch,
 }
 
 impl fmt::Display for EgressRoute {
@@ -76,6 +87,8 @@ impl fmt::Display for EgressRoute {
             Self::Completion => "completion",
             Self::Stream => "stream",
             Self::Models => "models",
+            Self::Search => "search",
+            Self::Fetch => "fetch",
         })
     }
 }
@@ -377,6 +390,27 @@ mod tests {
         );
         assert_eq!(normalize_base_url("  https://a.b  "), "https://a.b");
         assert_eq!(normalize_base_url("https://a.b///"), "https://a.b");
+    }
+
+    #[test]
+    fn tool_routes_are_checked_like_any_other() {
+        let p = EgressPolicy::allowlist()
+            .allow_base_url("https://api.tavily.com")
+            .deny_route(EgressRoute::Fetch);
+        assert!(p
+            .check(EgressRoute::Search, Some("https://api.tavily.com/"), None)
+            .is_ok());
+        assert_eq!(
+            p.check(EgressRoute::Fetch, Some("https://api.tavily.com"), None),
+            Err(EgressDenial::RouteDenied {
+                route: EgressRoute::Fetch
+            })
+        );
+        assert_eq!(EgressRoute::Search.to_string(), "search");
+        assert_eq!(
+            serde_json::to_value(EgressRoute::Fetch).unwrap(),
+            serde_json::json!("fetch")
+        );
     }
 
     #[test]

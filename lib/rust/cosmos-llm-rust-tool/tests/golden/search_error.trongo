@@ -1,0 +1,11 @@
+[
+  {:env "TAVILY_API_KEY" :provider "tavily" :type "missing_key"}
+  {:query "q" :type "no_sources"}
+  {:message "rate limited" :provider "tavily" :status 429 :type "provider_failed"}
+  {
+    :denial {:type "disabled"}
+    :provider "tavily"
+    :type "egress_denied"
+  }
+  {:message "query must be a non-empty string" :type "invalid_request"}
+]

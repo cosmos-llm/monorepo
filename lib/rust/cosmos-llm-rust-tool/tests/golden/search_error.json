@@ -1,0 +1,28 @@
+[
+  {
+    "type": "missing_key",
+    "provider": "tavily",
+    "env": "TAVILY_API_KEY"
+  },
+  {
+    "type": "no_sources",
+    "query": "q"
+  },
+  {
+    "type": "provider_failed",
+    "provider": "tavily",
+    "status": 429,
+    "message": "rate limited"
+  },
+  {
+    "type": "egress_denied",
+    "provider": "tavily",
+    "denial": {
+      "type": "disabled"
+    }
+  },
+  {
+    "type": "invalid_request",
+    "message": "query must be a non-empty string"
+  }
+]

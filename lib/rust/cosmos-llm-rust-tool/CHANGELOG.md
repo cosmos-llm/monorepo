@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Untrusted external content and web search
+
+- `untrusted`: `UntrustedContent { source, body }` (serde-tagged
+  `untrusted_content`) and `Citation { url, title, quote? }`, with JSON and
+  trongo goldens. `Executor::limit_result` renders any result holding
+  envelopes through `render_tool_value`: a one-line warning, the result's
+  JSON with each envelope replaced by a reference, then one block per
+  envelope delimited by `<untrusted-content key="…">` /
+  `</untrusted-content key="…">`. The key is minted per result, so page text
+  cannot close a block; a leaked key in a body is removed, the `source`
+  attribute is made one safe line, and body lines that would trip
+  `cosmos_llm::integrity::RoleSpoofGuard` are escaped with a backslash. A
+  truncated result closes a cut block before the truncation note and
+  reopens it after. `Citation::quote_found_in` checks a quote against
+  fetched bodies.
+- Feature `web-search` (off by default; adds `cosmos-llm` for its egress
+  policy): `preset::web_search_tool(provider, WebSearchConfig)`, read-only,
+  arguments `query` and `max_sources`. The `SearchProvider` trait and the
+  `SearchRequest`, `SearchResults`, `SearchSource`, `Summary`,
+  `SearchError` and `WebSearchConfig` IRs, with goldens. Each search is
+  checked against the egress policy with `EgressRoute::Search` and the
+  provider's base URL before the provider is called. A missing summary is
+  built from the top snippets. Failures come back typed in the result
+  (`missing_key`, `no_sources`, `provider_failed`, `egress_denied`,
+  `invalid_request`). `FakeSearchProvider` answers from canned results and
+  never touches the network.
+- Feature `tavily`: `TavilyProvider`. A missing `TAVILY_API_KEY` is a
+  `MissingKey` error before any request; redirects are not followed, and
+  error messages never copy the response body.
+- `webfetch` is read-only, returns the body in an `UntrustedContent`
+  envelope (and the final URL after redirects), and now depends on
+  `cosmos-llm`. `webfetch_tool_with_egress(policy)` checks every request and
+  every redirect against the policy with `EgressRoute::Fetch` and the URL's
+  origin; `webfetch_tool()` uses a policy that allows everything.
+  Breaking: `content` in a successful result is an envelope object rather
+  than a string.
+
 ### Human input requests
 
 - `human_input`: typed questions for a person. `HumanInputRequest` (`id`,

@@ -1,0 +1,10 @@
+{
+  :fetched_at "2026-11-27T11:38:00Z"
+  :provider "tavily"
+  :query "rust async traits"
+  :sources [
+    {:provider "tavily" :snippet "Rust 1.75 stabilized async fn in traits." :title "Async fn in traits" :url "https://blog.rust-lang.org/a"}
+    {:provider "tavily" :snippet "No title." :title "" :url "https://example.com/b"}
+  ]
+  :summary {:from "provider" :text "Stable since 1.75."}
+}

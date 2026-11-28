@@ -1,0 +1,9 @@
+{
+  :default_sources 3
+  :egress {
+    :base_urls ["https://api.tavily.com"]
+    :mode "allowlist"
+  }
+  :max_sources 8
+  :summary_snippets 3
+}

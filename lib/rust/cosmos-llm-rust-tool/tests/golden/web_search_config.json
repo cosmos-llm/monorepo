@@ -1,0 +1,11 @@
+{
+  "egress": {
+    "mode": "allowlist",
+    "base_urls": [
+      "https://api.tavily.com"
+    ]
+  },
+  "default_sources": 3,
+  "max_sources": 8,
+  "summary_snippets": 3
+}
