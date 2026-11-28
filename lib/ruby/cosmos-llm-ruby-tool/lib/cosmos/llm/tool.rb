@@ -196,6 +196,7 @@ require 'cosmos/llm/tool/loop'
 require 'cosmos/llm/tool/loop_run'
 require 'cosmos/llm/tool/run_retry'
 require 'cosmos/llm/tool/ledger'
+require 'cosmos/llm/tool/replay'
 require 'cosmos/llm/agent'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

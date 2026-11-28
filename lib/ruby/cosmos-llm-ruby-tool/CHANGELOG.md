@@ -1,5 +1,18 @@
 ## [Unreleased]
 
+- Added: replayable tool calls (`lib/TODO/-1136`, the Ruby half of the Rust `replay` module).
+  `Replay::ReplayableCall` stores a read-only call (tool, args, effect, `OutputMapping`) as
+  inert data; `ReplayableCall.record` builds one from a real result and refuses a call that
+  was not read-only or failed. `Replay.refresh(calls, tools, per_call_ms:, total_ms:,
+  max_concurrent:, allow_billable:)` runs them again with no model (30 s per call, 120 s in
+  all, four at once by default) and returns one `Replay::Result` per call: `refreshed` (the
+  mapped data and the paths the result lacked), `refused` (unknown tool, no longer read-only,
+  billable without `allow_billable`, a mapping that does not fit), `timed_out` (`per_call` or
+  `total`) or `failed`. One call timing out leaves the others refreshed. Mappings copy JSON
+  Pointers and apply one of the fixed transforms (`identity`, `compact_table`,
+  `metric_summary`, as the Rust functions). Round-trips the Rust `replayable_call` and
+  `replay_result` goldens.
+
 - Added: `Tool.ask_user_tool` (`ASK_USER_TOOL`, `lib/TODO/-1134`), the Rust `ask_user` tool:
   the model asks one question (`prompt`, `kind`, `options`, `schema`, `key`, `scope`), the call
   pauses in a `Chat` until it is answered or settled from the answer cache, and the result is
