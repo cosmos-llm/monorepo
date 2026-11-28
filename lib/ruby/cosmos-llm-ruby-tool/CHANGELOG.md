@@ -1,5 +1,20 @@
 ## [Unreleased]
 
+- Added: `Tool.halt(result)` (and `Base#halt`) returns a `Tool::Halt`; a tool that returns
+  it ends the turn. In a `Chat` the chat stops without another request (`halted?`); in
+  `Loop.run` the run ends with reason `:finished` (the Rust `StopReason` a
+  `Session::finish` gives), and the result has a new `halted:` key with the halt's text.
+  `Executor.outcome` / `Definition#call_outcome` pass a `Halt` through, with its result as an
+  `Outcome`.
+- Added: `Loop.start(...)` returns a `Loop::Run` with `generate` (one model turn),
+  `run_tools` (the turn's calls, then the session, loop guard, budget and step-cap checks),
+  `step`, `complete` (the `Loop.run` result hash), `done?`, `reason` and `result`.
+  `Loop.run` is `start(...).complete`, with the same events and results as before.
+- Changed: each `Loop.run` turn is a `Chat#generate`, not a one-step `Chat#complete`, so a
+  run no longer sends a `chat` instrumentation event per turn (its `request` and `usage`
+  events still carry the chat id and the turn). Results of a halting call, and of an
+  aborted turn, carry `meta[:turn_end]`, so `result[:chat].phase` is `:halted` /
+  `:aborted`.
 - Added: `requires_approval` / `approval :always | :never | { |input, call| ... }`, `preview`
   and `hints` on `Definition` and as `Base` class macros. A `Cosmos::Llm::Chat` asks before
   running such a call and can be saved and resumed while it waits.

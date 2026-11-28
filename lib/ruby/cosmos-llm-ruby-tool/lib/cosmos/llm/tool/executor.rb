@@ -51,12 +51,14 @@ module Cosmos
         # @param params [Hash]
         # @param call [Object, nil]
         # A {Cosmos::Llm::ToolTask} the tool returns is passed back as it
-        # is, for a +Chat+ to wait on.
+        # is, for a +Chat+ to wait on; a {Halt} comes back holding its
+        # result as an {Outcome}.
         #
-        # @return [Outcome, Cosmos::Llm::ToolTask]
+        # @return [Outcome, Cosmos::Llm::ToolTask, Halt]
         def self.outcome(tool, params = {}, call: nil, &run)
           value, rescued = invoke(tool, params, call, &run)
           return value if value.is_a?(Cosmos::Llm::ToolTask)
+          return Halt.new(content: Outcome.from(value.content)) if value.is_a?(Halt)
 
           rescued && !value.is_a?(Outcome) ? Outcome.from(value, is_error: true) : Outcome.from(value)
         rescue ValidationError => e

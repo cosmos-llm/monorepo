@@ -26,7 +26,8 @@ module Cosmos
     # Calls that need nothing run; the chat then stops, {#waiting?} is true
     # and {#pending_questions} lists what it waits on. {#approve},
     # {#decline}, {#answer} and {#decide} record the person's word, and the
-    # next {Chat#complete} carries on.
+    # next {Chat#complete} (or {ChatLoop#run_tools}, {ChatLoop#step})
+    # carries on. Adding a user message while calls are open raises.
     #
     # **Nothing is kept in memory.** The waiting state is derived from the
     # transcript: the open calls are those of the last assistant message that
@@ -51,6 +52,19 @@ module Cosmos
     #   chat.complete                        # runs the call, then asks the model
     module ChatInput
       include Running
+
+      # A tool result answering +call+, with +turn_end+ in its +meta+ when
+      # given.
+      #
+      # @param call [Block::ToolUse]
+      # @param content [String, Array<Block>]
+      # @param is_error [Boolean]
+      # @param turn_end [String, nil] {HALTED} or {TURN_ABORTED}
+      # @return [Message]
+      def self.tool_result(call, content, is_error: false, turn_end: nil)
+        message = Message.tool_result(call.id, content, is_error: is_error, name: call.name.to_s)
+        turn_end ? message.with(meta: message.meta.merge(TURN_END => turn_end)) : message
+      end
 
       # Sets the chat's approval policy, consulted for every call the chat
       # would run, before the tool's own setting. It gets the
@@ -85,15 +99,21 @@ module Cosmos
       #   for; answer them with {Chat#add_tool_result};
       # - +:ready+: {Chat#complete} has work to do (calls to run, or a
       #   message to answer);
-      # - +:idle+: the model has answered.
+      # - +:idle+: the model has answered, a tool halted, or the turn was
+      #   aborted.
+      #
+      # {ChatLoop#phase} says the same in more detail.
       #
       # @return [Symbol]
       def status
-        calls = open_calls
-        return messages.last && messages.last.role != :assistant ? :ready : :idle if calls.empty?
-        return :waiting if waiting?
+        case phase
+        when :needs_generate then :ready
+        when :complete, :halted, :aborted then :idle
+        else
+          return :waiting if waiting?
 
-        calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
+          open_calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
+        end
       end
 
       # The questions the chat waits on, in call order: an approval

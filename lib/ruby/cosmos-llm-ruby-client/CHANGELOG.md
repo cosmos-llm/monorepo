@@ -42,6 +42,28 @@
   `EmbeddingResponse#embedding` is the first vector for a batch (it was the whole body;
   `to_a` still is).
 
+
+- Added the loop verbs to `Chat` (`Cosmos::Llm::ChatLoop`): `ask_later` (stage a user
+  message), `generate` (one request, no tools run), `run_tools` (run what the open calls
+  allow), `step` (whichever is next) and `complete` (step until complete, waiting, halted or
+  `max_steps`); `ask` is `ask_later` + `complete`. `phase` reports `:needs_generate`,
+  `:needs_tools`, `:waiting`, `:tool_calls`, `:complete`, `:halted` or `:aborted`, read from
+  the transcript alone, so a chat saved between any two verbs continues elsewhere. Also
+  `complete?`, `halted?` and `pending_tool_calls`. See `WORKFLOWS.md` for plain-Ruby
+  routing, handoff, fan-out and evaluator patterns.
+- Added `Cosmos::Llm::ToolHalt`: a tool that returns one answers its call with the halt's
+  content and ends the turn without another request once the turn's other calls have their
+  results. The result message carries `meta[:turn_end] = "halted"`, so a restored chat is
+  halted too; `complete` returns that message.
+- Changed: `ask`, `ask_later` and `generate` raise `HistoryError` (kind
+  `:dangling_tool_use`) while tool calls of the last turn have no result, instead of
+  appending a message that made the history invalid.
+- Changed: an aborted turn stays ended. Its results carry `meta[:turn_end] = "aborted"`, and
+  a later `complete` makes no request until a new message is added (`status` is `:idle`,
+  not `:ready`).
+- Changed: `complete` runs the calls it has handlers for even when the same turn also has
+  calls without one, then stops (`phase` `:tool_calls`). Before, it sent a request with
+  those calls unanswered.
 - Added approvals, questions and long-running calls to `Chat` (`Cosmos::Llm::ChatInput`). A
   call whose handler answers `approval_required?(input, call)` true, or that the chat's
   `with_approval_policy { |request| ... }` says to ask about, is not run: `complete` stops,

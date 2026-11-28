@@ -40,13 +40,24 @@ module Cosmos
       # different things when reading a run afterwards, and a bare step count
       # cannot tell them apart:
       #
-      #   +:finished+  the model stopped calling tools, or a tool called
-      #                +Session#finish!+
+      #   +:finished+  the model stopped calling tools, a tool called
+      #                +Session#finish!+, or a tool returned {Tool.halt}
       #   +:steps+     +max_steps+ was reached with the model still working
       #   +:budget+    the +budget+ callback stopped the run mid-flight
       #   +:loop_detected+  the loop guard, in +:halt+ mode, saw the model
       #                repeating failing calls without progress
       #   +:aborted+   the approver answered a call with +Decision.abort+
+      #
+      # These are the Rust +StopReason+ names (+cosmos-llm-rust-tool+). A
+      # halt is +:finished+, as in Rust a +Session::finish+ is: the run ended
+      # because a tool said the work is done.
+      #
+      # ## Verbs
+      #
+      # {.run} is {.start} followed by {Run#complete}. {.start} returns the
+      # {Run}, which can be driven one move at a time: {Run#generate} (one
+      # model turn), {Run#run_tools} (the turn's calls, then the guards),
+      # {Run#step} (whichever is next).
       #
       # ## Approvals and questions
       #
@@ -156,12 +167,13 @@ module Cosmos
         #   result, read by {Outcome.from}: text, a Hash sent as JSON (an
         #   error when it has +error+), content blocks, or an Outcome
         # @return [Hash] +{ text:, steps_taken:, reason:, usage:, messages:,
-        #   loop_detections:, chat: }+ — the model's final text, turns taken,
-        #   why the run ended (+:finished+, +:steps+, +:budget+ or
-        #   +:loop_detected+), the summed +Cosmos::Llm::Usage+ of every turn,
+        #   loop_detections:, chat:, halted: }+ — the model's final text, turns taken,
+        #   why the run ended (+:finished+, +:steps+, +:budget+,
+        #   +:loop_detected+ or +:aborted+), the summed +Cosmos::Llm::Usage+ of every turn,
         #   the history as +Cosmos::Llm::Message+ values (led by the system
-        #   message when there is one), every {LoopDetection} in order, and
-        #   the +Cosmos::Llm::Chat+ the run used, which can be continued.
+        #   message when there is one), every {LoopDetection} in order,
+        #   the +Cosmos::Llm::Chat+ the run used, which can be continued, and
+        #   the text of the first {Tool.halt} result (nil when no tool halted).
         # @raise [ToolNotFoundError] if a call names a tool not present in +tools+
         #   and no block is given
         # @raise [ArgumentError] if +client+ has no +reply+
@@ -180,71 +192,28 @@ module Cosmos
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
                      stream: false, approver: nil, &dispatch)
           deprecated_options(schema: schema, format: format)
-          registry = as_registry(tools)
-          dispatch ||= ->(call) { registry_dispatch(registry, call) }
-          chat = new_chat(client, registry, system)
-          chat.add_message(Cosmos::Llm::Message.user(user))
-          on_chunk = stream ? ->(chunk) { on_event&.call(:delta, chunk) } : nil
+          start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
+                budget: budget, on_event: on_event, loop_guard: loop_guard, events: events, stream: stream,
+                approver: approver, &dispatch).complete
+        end
 
-          last_text = ''
-          steps_taken = 0
-          reason = :finished
-          guard = LoopGuard.new(loop_guard)
-          detections = []
-          log = EventLog.new(events)
-          approvals = LoopApprovals.new(approver, registry)
-
-          max_steps.times do |i|
-            steps_taken = i + 1
-            log.turn_started(steps_taken)
-            reply = log.model_call { chat.complete(&on_chunk) }
-            text = reply.text.to_s
-            last_text = text unless text.empty?
-            log.text(text)
-
-            calls = tool_calls(reply)
-            if calls.empty?
-              on_event&.call(:text, text)
-              log.turn_finished(steps_taken, :end_turn)
-              reason = :finished
-              break
-            end
-
-            log.calls_ready(calls)
-            outcomes, aborted = run_calls(calls, on_event, log, approvals, &dispatch)
-            log.tool_results(calls, outcomes)
-            add_results(chat, calls, outcomes)
-            warnings, halt = watch_loop(guard, registry, calls, outcomes.map(&:failed?))
-            detections.concat(warnings)
-            detections << halt if halt
-
-            # A tool that called `finish!` ends the run here rather than at the
-            # next model turn, so a `done` call does not cost an extra request.
-            stop = if aborted then :aborted
-                   elsif session&.finished? then :finished
-                   elsif halt then :loop_detected
-                   elsif budget && !within_budget?(budget, chat.usage, steps_taken) then :budget
-                   end
-            warnings.each do |d|
-              on_event&.call(:loop_warned, d.to_h)
-              log.loop_event('loop_warned', d)
-            end
-            if stop == :loop_detected
-              on_event&.call(:loop_halted, halt.to_h)
-              log.loop_event('loop_halted', halt)
-            end
-            log.turn_finished(steps_taken, stop || (steps_taken >= max_steps ? :steps : :tool_use))
-            if stop
-              reason = stop
-              break
-            end
-
-            chat.add_message(reminder(warnings)) unless warnings.empty?
-            reason = :steps if steps_taken >= max_steps
-          end
-
-          { text: last_text, steps_taken: steps_taken, reason: reason, usage: chat.usage,
-            messages: history(chat), loop_detections: detections, chat: chat }
+        # Starts a run without running it, for a caller that drives it one
+        # verb at a time: {Run#generate}, {Run#run_tools}, {Run#step},
+        # {Run#complete}. Takes the options of {.run} (except the
+        # deprecated +schema:+ and +format:+).
+        #
+        # @return [Run]
+        # @raise [ArgumentError] if +client+ has no +reply+
+        # @example
+        #   run = Loop.start(client: client, tools: registry, user: msg)
+        #   run.step until run.done?
+        #   run.result[:reason]
+        def self.start(client:, tools:, user:, system: nil, max_steps: 10, session: nil, budget: nil,
+                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, &dispatch)
+          options = { session: session, budget: budget, on_event: on_event, loop_guard: loop_guard, events: events,
+                      stream: stream, approver: approver }
+          Run.new(client: client, tools: tools, user: user, system: system, max_steps: max_steps, options: options,
+                  &dispatch)
         end
 
         # Writes a run's AgentEvents, in the Rust serde shape, to a sink.
@@ -305,39 +274,6 @@ module Cosmos
         end
         private_constant :EventLog
 
-        # Feeds one turn's calls to the guard. Returns the warnings and the
-        # first halt, if any.
-        # @api private
-        def self.watch_loop(guard, registry, calls, failed)
-          warnings = []
-          halt = nil
-          calls.zip(failed).each do |call, call_failed|
-            effect = registry.get(call.name)&.call_effect(call.input) || :unknown
-            detection = guard.observe(CallObservation.of(call.name, call.input, effect: effect, failed: call_failed))
-            next unless detection
-
-            detection.halt? ? (halt ||= detection) : warnings << detection
-          end
-          [warnings, halt]
-        end
-        private_class_method :watch_loop
-
-        # The chat a run talks through. Tools go in as schemas only, so the
-        # chat offers them and leaves every call to the loop, and each
-        # +complete+ is one request.
-        #
-        # @api private
-        def self.new_chat(client, registry, system)
-          unless client.respond_to?(:reply)
-            raise ArgumentError, "Loop.run needs a Cosmos::Llm::Client, got #{client.class}"
-          end
-
-          chat = Cosmos::Llm::Chat.new(client: client, max_steps: 1)
-          chat.with_tools(*registry.all.map { |tool| Cosmos::Llm::ToolSchema.normalize(tool) })
-          system ? chat.with_instructions(system) : chat
-        end
-        private_class_method :new_chat
-
         # @api private
         def self.deprecated_options(**given)
           given.each do |name, value|
@@ -349,125 +285,8 @@ module Cosmos
         end
         private_class_method :deprecated_options
 
-        # The calls a reply requested, in order.
-        #
-        # @api private
-        def self.tool_calls(reply)
-          reply.tool_calls.map do |block|
-            ToolCall.new(id: block.id, name: block.name.to_s.to_sym, input: block.input || {},
-                         provider_id: block.provider_id)
-          end
-        end
-        private_class_method :tool_calls
-
-        # One +:tool+ message per result, answering its call by id, with the
-        # outcome's blocks (text, images, documents) and its +is_error+.
-        #
-        # @api private
-        def self.add_results(chat, calls, outcomes)
-          calls.zip(outcomes) do |call, outcome|
-            chat.add_message(Cosmos::Llm::Message.tool_result(call.id, outcome.content,
-                                                              is_error: outcome.is_error, name: call.name.to_s))
-          end
-        end
-        private_class_method :add_results
-
-        # Tells the model it is looping: a user message after the turn's
-        # tool results. Each protocol lowers it so the history stays valid
-        # (see "Loop guard" above).
-        #
-        # @api private
-        def self.reminder(warnings)
-          Cosmos::Llm::Message.user("<system-reminder>\n#{warnings.map(&:reminder).join("\n")}\n</system-reminder>")
-        end
-        private_class_method :reminder
-
-        # The history as the model saw it: the system message, when there is
-        # one, then the chat's messages.
-        #
-        # @api private
-        def self.history(chat)
-          instructions = chat.settings.instructions
-          instructions ? [Cosmos::Llm::Message.system(instructions), *chat.messages] : chat.messages
-        end
-        private_class_method :history
-
-        # @api private
-        def self.as_registry(tools)
-          return tools if tools.is_a?(Registry)
-
-          registry = Registry.new
-          Array(tools).each { |tool| registry.register(tool) }
-          registry
-        end
-        private_class_method :as_registry
-
-        # @api private
-        def self.registry_dispatch(registry, call)
-          tool = registry.get(call.name)
-          raise ToolNotFoundError, "No tool registered for '#{call.name}'" unless tool
-
-          tool.call_outcome(call.input, call)
-        end
-        private_class_method :registry_dispatch
-
-        # @api private
-        def self.within_budget?(budget, usage, steps)
-          budget.lambda? && budget.arity == 1 ? budget.call(usage) : budget.call(usage, steps)
-        end
-        private_class_method :within_budget?
-
-        # Runs each call the approvals allow under {Tool.with_call}, so the
-        # tool can report progress, and returns an {Outcome} per call, in
-        # order, and whether a call was aborted. Whatever the dispatch
-        # returns goes through {Outcome.from}; an exception it raises
-        # becomes a structured error outcome the model can read.
-        # @api private
-        def self.run_calls(calls, on_event, log, approvals, &dispatch)
-          aborted = false
-          outcomes = calls.map do |call|
-            decision = aborted ? Decision.abort : approvals.decide(call)
-            aborted ||= decision.type == :abort
-            outcome = decision.allowed? ? run_call(call, on_event, log, &dispatch) : refusal(decision)
-            on_event&.call(:tool, { name: call.name, input: call.input, result: outcome.text,
-                                    is_error: outcome.is_error, content: outcome.content })
-            outcome
-          end
-          [outcomes, aborted]
-        end
-        private_class_method :run_calls
-
-        # @api private
-        def self.run_call(call, on_event, log, &dispatch)
-          on_progress = lambda do |progress|
-            on_event&.call(:tool_progress, progress.to_h.transform_keys(&:to_sym))
-            log.tool_progress(progress)
-          end
-          value = Tool.with_call(call, on_progress: on_progress) { dispatch.call(call) }
-          return Outcome.error('error' => "#{call.name} returned a task; #{CANNOT_WAIT}") if value.is_a?(Task)
-
-          Outcome.from(value)
-        rescue ToolNotFoundError
-          raise
-        rescue InputRequiredError => e
-          Outcome.error('error' => "#{call.name} asked \"#{e.request.prompt}\"; #{CANNOT_WAIT}")
-        rescue StandardError => e
-          Outcome.raised(e.is_a?(ExecutionError) && e.cause ? e.cause : e)
-        end
-        private_class_method :run_call
-
         # Why a run cannot wait for a person or a task.
         CANNOT_WAIT = 'this run cannot wait for it (use a Cosmos::Llm::Chat)'
-
-        # @api private
-        def self.refusal(decision)
-          text = case decision.type
-                 when :abort then Cosmos::Llm::ChatInput::ABORTED
-                 else decision.reason ? "Denied: #{decision.reason}" : 'Denied by the approver.'
-                 end
-          Outcome.error('error' => text)
-        end
-        private_class_method :refusal
       end
     end
   end
