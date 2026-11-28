@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
+$LOAD_PATH.unshift File.expand_path('../../cosmos-llm-ruby-observe/lib', __dir__)
 $LOAD_PATH.unshift File.expand_path('../../cosmos-llm-ruby-predict/lib', __dir__)
 $LOAD_PATH.unshift File.expand_path('../../cosmos-llm-ruby-signature/lib', __dir__)
 

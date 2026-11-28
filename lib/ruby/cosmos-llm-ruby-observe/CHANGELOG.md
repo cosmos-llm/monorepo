@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Eval records (1114)
+
+- `ObjectStore`, `ObjectRef` and `Sensitivity`: content-addressed bodies for eval records. Text
+  bodies are masked before they are hashed; binary bodies are kept and raised to `private`.
+  `freeze_file` reads a file once, so a later write does not change the reference. Memory and disk
+  backends. `ObjectRef` round-trips the Rust `object_ref.json` golden, sha256 included.
+- `EvalRecord`, built only by `RecordBuilder` and `EvalRecorder` (`new` is private), both of which
+  mask every string. `completeness` names what is missing (`prompt_identity_missing`,
+  `snapshot_incomplete`, `trace_not_materialized`, `outcome_missing`, `model_missing`);
+  `add_feedback` adds a masked `FeedbackLabel`; `rescrub` masks a record from elsewhere. Round-trips
+  the Rust `eval_record.json` golden.
+- `EvalRecorder` builds a record from `AgentEvent`-shaped events: the last turn's text (masked
+  whole), the running usage, and the outcome from `run_verdict` (`Observe.outcome_of`) or `error`.
+
 ### Trace export (1125)
 
 - `AgentEventRedactor`: the Rust `EventRedactor` for events in the `AgentEvent`

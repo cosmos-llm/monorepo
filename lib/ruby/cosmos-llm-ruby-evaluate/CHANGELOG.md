@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+- Added: `Dataset.from_records`, the Ruby half of the Rust `Dataset::from_records`. It turns
+  cosmos-llm-observe `EvalRecord`s (or their hashes) into a devset with a `filter`, `require_complete`
+  (the default) and `promote`, and lists every record left out as an `Exclusion` (`filtered`,
+  `incomplete` with its reasons, or `needs_promotion`). Records that share a run id but differ are
+  all `cross_ledger_collision`; a record at `private` or above is never included without `promote`.
+  `Exclusion` round-trips the Rust `dataset_exclusions.json` golden.
+- Changed: cosmos-llm-evaluate now depends on cosmos-llm-observe, as the Rust crate does.
 - Added: `Conformance`, the Ruby half of the Rust `conformance` module. `Observation`,
   `ResultState`, `Outcome`, `Row` and `Report` share the Rust serde shapes and round-trip its
   `conformance_observation.json` and `conformance_report.json` goldens. `Conformance.classify`

@@ -260,6 +260,21 @@ that are not a hash (a list of turns, say) arrive as `input:`, and a scalar
 expected output as the label `expected_output`. Flat rows, as the Rust devset
 reads them, take `inputs: [:question]`. A `Dataset` can be passed as a devset.
 
+`Dataset.from_records` builds a devset from cosmos-llm-observe `EvalRecord`s,
+which are already redacted: inputs become inputs and outputs become labels.
+
+```ruby
+built = Cosmos::Llm::Evaluate::Dataset.from_records(records).filter(&:success?).build
+Cosmos::Llm::Evaluate.run(program, built, metric: metric)
+built.excluded.map(&:to_h)  # => [{ "run_id" => "b", "reason" => { "type" => "incomplete", ... } }]
+```
+
+A record the filter rejects is `filtered`. By default a record with any
+completeness reason is `incomplete` (`require_complete(false)` turns this
+off), and records that share a run id but differ are all
+`cross_ledger_collision`. A record at `:private` sensitivity or above needs
+`promote(record)`; it is never included automatically.
+
 ## Trials and cost
 
 ```ruby

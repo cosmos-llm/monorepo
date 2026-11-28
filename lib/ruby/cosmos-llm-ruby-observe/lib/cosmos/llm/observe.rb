@@ -17,6 +17,9 @@ require_relative 'observe/export/langfuse'
 require_relative 'observe/feedback'
 require_relative 'observe/trace'
 require_relative 'observe/transcript'
+require_relative 'observe/objects'
+require_relative 'observe/record'
+require_relative 'observe/recorder'
 
 module Cosmos
   module Llm
@@ -44,6 +47,10 @@ module Cosmos
     #   subscribe to the instrumentation bus ({BusTrace}).
     # - {Feedback} is a score event and a {FeedbackLabel}; {Transcript} a
     #   readable JSONL transcript.
+    #
+    # Eval records (lib/TODO/-1114): {EvalRecord}, built only by
+    # {RecordBuilder} and {EvalRecorder}, which mask everything; bodies are
+    # {ObjectRef}s into a content-addressed {ObjectStore}.
     #
     # The rules and the shared fixtures belong to the Rust crate
     # +cosmos-llm-observe+ ({RUST_CRATE_DIR}); this gem reads the same rules
