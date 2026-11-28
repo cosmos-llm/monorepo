@@ -70,7 +70,7 @@ class TestProviderSmoke < Minitest::Test
     provider = P::Google.new(api_key: 'k')
 
     error = assert_raises(Cosmos::Llm::UnsupportedParameterError) do
-      provider.completion(model: 'm', messages: [{ role: 'user', content: 'hi' }], tool_choice: 'auto')
+      provider.completion(model: 'm', messages: [{ role: 'user', content: 'hi' }], tool_choice: 'x')
     end
     assert_equal 'tool_choice', error.parameter
     assert_not_requested :any, /.*/

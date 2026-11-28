@@ -159,6 +159,15 @@ module Cosmos
         # @param approver [#call, nil] asked with an {ApprovalRequest} about
         #   each call whose tool requires approval; returns a {Decision}, or
         #   true / false (see {LoopApprovals})
+        # @param tool_options [Hash] as for +Cosmos::Llm::Chat#with_tool_options+:
+        #   +choice:+ (a portable +Cosmos::Llm::ToolChoice+; a forced
+        #   choice holds for the first turn only), +calls:+ (+:one+ or an
+        #   Integer cap per turn; calls past it get an error result and a
+        #   +tool_calls_capped+ event), +concurrency:+ (+:threads+ runs a
+        #   turn's calls on a pool, results in call order; an +exclusive+
+        #   tool runs alone) and +workers:+. Approvals are still asked one
+        #   call at a time, before any call of the turn runs. +rounds:+ and
+        #   +around:+ are not taken (+max_steps+ is the cap here).
         # @yield [call] optional block to handle a tool call instead of dispatching
         #   through +tools+. Receives a ToolCall and must return the result content.
         #   Takes priority over registry dispatch when given.
@@ -188,13 +197,16 @@ module Cosmos
         #            budget: ->(usage) { usage.total_tokens.to_i < 100_000 })
         # @example Stop after two turns
         #   Loop.run(client: client, tools: registry, user: msg, budget: ->(_usage, steps) { steps < 2 })
+        # @example Run a turn's calls on threads, at most three per turn
+        #   Loop.run(client: client, tools: registry, user: msg,
+        #            tool_options: { concurrency: :threads, calls: 3 })
         def self.run(client:, tools:, user:, system: nil, max_steps: 10, schema: nil, format: nil,
                      session: nil, budget: nil, on_event: nil, loop_guard: nil, events: nil,
-                     stream: false, approver: nil, &dispatch)
+                     stream: false, approver: nil, tool_options: {}, &dispatch)
           deprecated_options(schema: schema, format: format)
           start(client: client, tools: tools, user: user, system: system, max_steps: max_steps, session: session,
                 budget: budget, on_event: on_event, loop_guard: loop_guard, events: events, stream: stream,
-                approver: approver, &dispatch).complete
+                approver: approver, tool_options: tool_options, &dispatch).complete
         end
 
         # Starts a run without running it, for a caller that drives it one
@@ -209,9 +221,10 @@ module Cosmos
         #   run.step until run.done?
         #   run.result[:reason]
         def self.start(client:, tools:, user:, system: nil, max_steps: 10, session: nil, budget: nil,
-                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, &dispatch)
+                       on_event: nil, loop_guard: nil, events: nil, stream: false, approver: nil, tool_options: {},
+                       &dispatch)
           options = { session: session, budget: budget, on_event: on_event, loop_guard: loop_guard, events: events,
-                      stream: stream, approver: approver }
+                      stream: stream, approver: approver, tool_options: tool_options }
           Run.new(client: client, tools: tools, user: user, system: system, max_steps: max_steps, options: options,
                   &dispatch)
         end

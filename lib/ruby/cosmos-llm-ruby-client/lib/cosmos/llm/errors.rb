@@ -225,9 +225,9 @@ module Cosmos
     #
     # @example
     #   begin
-    #     Cosmos::Llm.new(:google).with_tool_choice('auto').completion(model: 'gemini-2.5-flash', messages: msgs)
+    #     Cosmos::Llm.new(:google).completion(model: 'gemini-2.5-flash', messages: msgs, seed: 1)
     #   rescue Cosmos::Llm::UnsupportedParameterError => e
-    #     e.parameter # => "tool_choice"
+    #     e.parameter # => "seed"
     #   end
     class UnsupportedParameterError < InvalidRequestError
       # @return [String] the option that cannot be sent
@@ -241,6 +241,23 @@ module Cosmos
         where = [provider, operation].compact.join(' ')
         super("#{where.empty? ? 'this provider' : where} does not accept #{@parameter}", provider: provider,
                                                                                          param: @parameter)
+      end
+    end
+
+    # Raised before any request is sent when a {ToolChoice} cannot be
+    # honoured: it forces a call (+:required+, or a named tool) and the
+    # request offers no tools, or it names a tool the request does not
+    # offer. An {InvalidRequestError}, like {UnsupportedParameterError}:
+    # the provider would reject the request, or drop the constraint.
+    #
+    # @example
+    #   chat.with_tool_options(choice: :search).ask('hi') # no tool named search
+    #   # => raises Cosmos::Llm::InvalidToolChoiceError
+    class InvalidToolChoiceError < InvalidRequestError
+      # @param message [String]
+      # @param provider [String, nil]
+      def initialize(message, provider: nil)
+        super(message, provider: provider, param: 'tool_choice')
       end
     end
 
@@ -340,6 +357,23 @@ module Cosmos
     # A configuration value is missing or invalid. Rust: +Configuration+.
     # A {LocalError}: +rescue Cosmos::Llm::Error+ no longer catches it.
     class ConfigurationError < LocalError; end
+
+    # A {Chat#complete} ran out of tool rounds: the model still asked for
+    # tools after the +rounds:+ set with {Chat#with_tool_options}. The
+    # transcript stays valid (the last round's results are recorded), so
+    # {Chat#complete} carries on from there. A {LocalError}. Rust: the
+    # +MaxSteps+ stop, category +:limit_reached+.
+    class ToolRoundLimitError < LocalError
+      # @return [Integer] the rounds allowed
+      attr_reader :rounds
+
+      # @param rounds [Integer]
+      def initialize(rounds)
+        @rounds = rounds
+        super("the model asked for tools after #{rounds} tool rounds (the limit); call complete to carry on, " \
+              'or raise the limit with with_tool_options(rounds:)')
+      end
+    end
 
     # The provider name is not recognised. Rust: +UnsupportedProvider+.
     # A {LocalError}.

@@ -57,6 +57,19 @@
   },
   {
     "v": 1,
+    "name": "tool_calls_capped",
+    "timestamp_ms": 1764000000005,
+    "context": { "chat_id": "chat-1", "turn": 1 },
+    "payload": {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "requested": 3,
+      "allowed": 2,
+      "capped": 1
+    }
+  },
+  {
+    "v": 1,
     "name": "chat",
     "timestamp_ms": 1764000000004,
     "context": { "chat_id": "chat-1" },

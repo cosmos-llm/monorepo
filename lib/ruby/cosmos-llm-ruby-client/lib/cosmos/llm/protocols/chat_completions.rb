@@ -84,7 +84,7 @@ module Cosmos
 
         # @return [Hash]
         def render_chat(request, provider:, stream: false)
-          body = apply_reasoning(request.to_options, request.reasoning)
+          body = lower_tool_choice(apply_reasoning(request.to_options, request.reasoning), request)
           body['messages'] = render_messages(request, provider) if request.ir_messages?
           return body unless stream
 
@@ -95,6 +95,25 @@ module Cosmos
         end
 
         def chat_path(_model, **) = 'chat/completions'
+
+        def lowers_tool_choice? = true
+
+        # Writes a {ToolChoice} as +tool_choice+ (+"auto"+, +"none"+,
+        # +"required"+, or a function), and +parallel: false+ as
+        # +parallel_tool_calls: false+.
+        #
+        # @param body [Hash]
+        # @param request [CompletionRequest]
+        # @return [Hash] +body+
+        def lower_tool_choice(body, request)
+          choice = take_tool_choice(body, request)
+          return body unless choice
+
+          body['tool_choice'] =
+            choice.mode == :tool ? { 'type' => 'function', 'function' => { 'name' => choice.name } } : choice.mode.to_s
+          body['parallel_tool_calls'] = choice.parallel unless choice.parallel.nil? || choice.mode == :none
+          body
+        end
 
         # @api private
         def render_messages(request, provider)

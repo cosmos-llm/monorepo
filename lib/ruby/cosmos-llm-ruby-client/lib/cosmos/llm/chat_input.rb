@@ -112,7 +112,7 @@ module Cosmos
         else
           return :waiting if waiting?
 
-          open_calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
+          uncapped_open_calls.all? { |call| @handlers.key?(call.name.to_s) } ? :ready : :tool_calls
         end
       end
 
@@ -202,14 +202,29 @@ module Cosmos
 
       def open_calls = OpenTurn.of(messages)&.calls || []
 
+      # Open calls past the call cap ({ChatToolOptions#with_tool_options}
+      # +calls:+): they are answered with an error, never run or asked about.
+      def capped_open_calls
+        turn = OpenTurn.of(messages)
+        return [] unless turn
+
+        capped = capped_call_ids(turn.message)
+        turn.calls.select { |call| capped.include?(call.id) }
+      end
+
+      def uncapped_open_calls = open_calls - capped_open_calls
+
       def input_gate = Gate.new(@handlers, @approval_policy, OpenTurn.grants(messages))
 
       # Open calls the chat has handlers for, with their recorded state.
+      # Calls past the call cap are left out.
       def each_open_call
         turn = OpenTurn.of(messages)
         return [] unless turn
 
-        turn.calls.select { |call| @handlers.key?(call.name.to_s) }.map { |call| [call, turn.state(call.id)] }
+        capped = capped_call_ids(turn.message)
+        turn.calls.select { |call| @handlers.key?(call.name.to_s) && !capped.include?(call.id) }
+            .map { |call| [call, turn.state(call.id)] }
       end
 
       def open_call?(id) = open_calls.any? { |call| call.id == id }

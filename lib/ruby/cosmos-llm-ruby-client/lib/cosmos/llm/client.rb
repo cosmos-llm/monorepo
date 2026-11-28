@@ -146,9 +146,10 @@ module Cosmos
       # @option params [Array<Hash>] :tools Tool schemas to offer the model (e.g.
       #   from Cosmos::Llm::Tool::Definition#to_anthropic_schema or #to_openai_schema).
       #   Forwarded to the provider as-is, with no validation or transformation.
-      # @option params [String, Hash] :tool_choice Provider-specific tool choice
-      #   setting (e.g. 'auto', 'none', or a specific tool selector). Forwarded
-      #   to the provider as-is.
+      # @option params [ToolChoice, String, Hash] :tool_choice A {ToolChoice}, or
+      #   a provider-shaped setting ('auto', 'none', 'required', or a specific
+      #   tool selector). A shape {ToolChoice.recognize} reads is lowered for
+      #   the provider; any other is forwarded as it is.
       # @return [Object] The completion response object
       # @raise [ArgumentError] If params is not a Hash
       # @raise [Cosmos::Llm::APIError] If the API request fails
@@ -454,7 +455,8 @@ module Cosmos
 
       # Sets tool choice for the next request (fluent interface)
       #
-      # @param choice [String, Hash] Tool choice setting ('auto', 'none', or specific tool)
+      # @param choice [ToolChoice, String, Hash] Tool choice setting ('auto', 'none', or specific
+      #   tool); see the +:tool_choice+ option of {#completion}
       # @return [Client] Returns self for method chaining
       # @example Fluent tool choice setting
       #   client.with_tool_choice('auto').with_tools(tools).complete('Help me')

@@ -21,6 +21,7 @@ module Cosmos
     # | +usage+         | {Client}, after +request+        | {UsageEvent}       |
     # | +retry_decided+ | {HttpClient}, per failed attempt | {RetryEvent}       |
     # | +tool_call+     | {Chat}, per tool it ran          | {ToolCallEvent}    |
+    # | +tool_calls_capped+ | {Chat}, +Tool::Loop+, per capped reply | {ToolCallsCappedEvent} |
     # | +chat+          | {Chat#complete}                  | {ChatEvent}        |
     # | +prompt_digest+ | (reserved for the context gem)   | {PromptDigestEvent}|
     #
@@ -103,6 +104,20 @@ module Cosmos
 
         # @return [Hash{String => Object}] the current context
         def context = Thread.current[CONTEXT_KEY] || {}
+
+        # Runs the block with +context+ (another thread's {.context}) as
+        # this fiber's context: how a tool call run on a worker thread
+        # keeps the +chat_id+ and +turn+ of the chat that started it.
+        #
+        # @param context [Hash{String => Object}]
+        # @return [Object] the block's value
+        def carrying(context)
+          previous = Thread.current[CONTEXT_KEY]
+          Thread.current[CONTEXT_KEY] = context.empty? ? nil : context
+          yield
+        ensure
+          Thread.current[CONTEXT_KEY] = previous
+        end
 
         # Times the block.
         #

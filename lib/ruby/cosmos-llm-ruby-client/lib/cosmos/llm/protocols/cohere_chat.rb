@@ -21,12 +21,30 @@ module Cosmos
         RENAMED_OPTIONS = { 'top_p' => 'p', 'top_k' => 'k', 'stop' => 'stop_sequences' }.freeze
 
         def render_chat(request, stream: false, **)
-          body = request.to_options
+          body = lower_tool_choice(request.to_options, request)
           RENAMED_OPTIONS.each do |from, to|
             value = body.delete(from)
             body[to] ||= to == 'stop_sequences' ? Array(value) : value unless value.nil?
           end
           body['stream'] = true if stream
+          body
+        end
+
+        def lowers_tool_choice? = true
+
+        # v2 chat has no way to force one named tool.
+        def rejects_tool_choice?(choice) = choice.mode == :tool
+
+        # Writes a {ToolChoice} as v2's +tool_choice+: +"NONE"+ or
+        # +"REQUIRED"+, and nothing for +:auto+ (the default). v2 has no
+        # parallel-calls switch; the chat's call cap stands in for it.
+        #
+        # @param body [Hash]
+        # @param request [CompletionRequest]
+        # @return [Hash] +body+
+        def lower_tool_choice(body, request)
+          choice = take_tool_choice(body, request)
+          body['tool_choice'] = choice.mode.to_s.upcase if choice && %i[none required].include?(choice.mode)
           body
         end
 

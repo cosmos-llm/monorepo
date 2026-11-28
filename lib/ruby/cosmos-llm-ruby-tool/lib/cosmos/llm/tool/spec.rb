@@ -13,7 +13,8 @@ module Cosmos
       # +to_h+ writes the Rust serde shape (+name+, +description+,
       # +parameters+ as +ParameterDef+ hashes, +timeout_ms+, +effect+,
       # +idempotent+, +billable+; the optional ones only when set), plus
-      # +input_schema+ when the tool was given a raw JSON Schema. The Ruby
+      # +input_schema+ when the tool was given a raw JSON Schema, and the
+      # Ruby-only +exclusive+ (the Rust reader ignores it) when set. The Ruby
       # gem has no +hints+ or +output_limit+ yet, so it writes neither and
       # ignores both on read.
       #
@@ -22,13 +23,14 @@ module Cosmos
       #   Spec.from_h(JSON.parse(JSON.generate(spec.to_h))) == spec # => true
       #   spec.to_anthropic_schema[:input_schema][:required]      # => ["q"]
       Spec = Data.define(:name, :description, :parameters, :input_schema, :effect, :timeout_ms,
-                         :idempotent, :billable) do
+                         :idempotent, :billable, :exclusive) do
         def initialize(name:, description: '', parameters: [], input_schema: nil, effect: nil, timeout_ms: nil,
-                       idempotent: false, billable: false)
+                       idempotent: false, billable: false, exclusive: false)
           super(name: name.to_s.to_sym, description: description.to_s, parameters: Array(parameters).freeze,
                 input_schema: input_schema && JSON.parse(JSON.generate(input_schema)).freeze,
                 effect: effect.nil? ? nil : Tool.effect(effect), timeout_ms: timeout_ms&.to_i,
-                idempotent: idempotent ? true : false, billable: billable ? true : false)
+                idempotent: idempotent ? true : false, billable: billable ? true : false,
+                exclusive: exclusive ? true : false)
         end
 
         # Reads the Rust serde shape (or {#to_h}).
@@ -40,7 +42,7 @@ module Cosmos
           new(name: get[:name], description: get[:description].to_s,
               parameters: Array(get[:parameters]).map { |p| Parameter.from_spec_h(p) },
               input_schema: get[:input_schema], effect: get[:effect], timeout_ms: get[:timeout_ms],
-              idempotent: get[:idempotent], billable: get[:billable])
+              idempotent: get[:idempotent], billable: get[:billable], exclusive: get[:exclusive])
         end
 
         # The effect of a call before its input is known: {#effect}, else
@@ -69,6 +71,7 @@ module Cosmos
           hash['effect'] = effect.to_s if effect
           hash['idempotent'] = true if idempotent
           hash['billable'] = true if billable
+          hash['exclusive'] = true if exclusive
           hash
         end
 

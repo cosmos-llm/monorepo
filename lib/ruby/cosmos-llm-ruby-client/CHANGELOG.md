@@ -1,5 +1,35 @@
 ## [Unreleased]
 
+- Added `Chat#with_tool_options(choice:, calls:, concurrency:, workers:, rounds:, around:)`
+  (1068). `choice:` (`:auto`, `:none`, `:required`, a tool name or a tool) is a portable
+  `Cosmos::Llm::ToolChoice` that every protocol lowers: chat completions `tool_choice`,
+  Anthropic `{type: auto|any|none|tool}`, Gemini `toolConfig.functionCallingConfig`, Cohere
+  `NONE` / `REQUIRED` (a named tool raises `UnsupportedParameterError` there). A forced
+  choice holds for the first request of a turn; requests after tool results go out with
+  `:auto`. `calls:` (`:one` or an Integer) caps the calls of one reply: calls past it get an
+  error result without running or asking, and a `tool_calls_capped` event is sent; `:one`
+  also sends `parallel_tool_calls: false` / `disable_parallel_tool_use: true`.
+  `concurrency: :threads` runs a reply's calls on a thread pool (`workers:`, default 4) with
+  results recorded in call order; approvals, questions and tasks are still decided per call
+  first, a handler with `exclusive?` true runs alone, and each worker gets the chat's
+  instrumentation context (`around:` sets up anything else, such as `Thread.current` state).
+  `rounds:` makes `complete` raise the new `ToolRoundLimitError` (a `LocalError`, category
+  `:limit_reached`) after that many tool rounds; `max_steps` still caps requests quietly.
+  `choice:` and `calls:` are saved with the chat (`ChatSettings#tool_calls` is new).
+- Added `InvalidToolChoiceError < InvalidRequestError`, raised before sending when a choice
+  forces a call and no tool is offered, or names a tool that is not offered.
+- Added `Cosmos::Llm::ToolPool`, the ordered thread pool `Chat` and `Tool::Loop` share, and
+  `Instrumentation.carrying(context)`.
+- **Behaviour changes.** A provider-shaped `tool_choice` the client can read (`'auto'`,
+  `'none'`, `'required'`, `'any'`, OpenAI's `{type: 'function', ...}`, Anthropic's
+  `{type: 'tool', ...}`) is now lowered for the provider it goes to, so `'auto'` reaches
+  Anthropic as `{type: 'auto'}` and Cohere without the field, where both APIs used to reject
+  it, and Gemini accepts it instead of raising `UnsupportedParameterError`. Without tools a
+  readable `auto` / `none` choice is left out, and a forced one raises
+  `InvalidToolChoiceError`. A forced `Chat` tool choice set with `with_tool_choice` no longer
+  applies to the requests that answer tool results. A shape it cannot read is sent as
+  before.
+
 - Reworked the error hierarchy so the classes are the ones actually raised (1053).
   `Cosmos::Llm::Error` now means a provider failure and carries `status`, `provider`,
   `code`, `param`, `provider_message` and `retry_after` (seconds, from `Retry-After`), plus

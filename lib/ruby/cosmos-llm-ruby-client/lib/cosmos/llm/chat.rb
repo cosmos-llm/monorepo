@@ -8,6 +8,7 @@ require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_input'
 require 'cosmos/llm/chat_loop'
+require 'cosmos/llm/chat_tool_options'
 require 'cosmos/llm/tool_halt'
 require 'cosmos/llm/tool_schema'
 require 'cosmos/llm/instrumentation'
@@ -55,6 +56,7 @@ module Cosmos
       include ChatPricing
       include ChatInput
       include ChatLoop
+      include ChatToolOptions
 
       # Requests one {#complete} may make before it stops running tools.
       DEFAULT_MAX_STEPS = 10
@@ -81,6 +83,7 @@ module Cosmos
         @state = initial_state(state || ChatState.new(provider: provider), model)
         @handlers = {}
         @before_request = nil
+        @tool_concurrency = @tool_workers = @tool_rounds = @around_tool_call = nil
       end
 
       # Restores a chat saved with {#to_h}.
@@ -188,12 +191,14 @@ module Cosmos
 
       # The request this chat would send next, as a {CompletionRequest}:
       # instructions first, then the history, the settings and the tools
-      # (lowered for the current provider's protocol).
+      # (lowered for the current provider's protocol). The tool choice
+      # ({ChatSettings#tool_choice_for}) goes only with tools, unless it
+      # forces a call, which raises.
       #
       # @return [CompletionRequest]
+      # @raise [InvalidToolChoiceError] for a choice the tools cannot satisfy
       def completion_request
-        fields = settings.request_fields
-        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
+        fields = tool_fields(settings.request_fields(after_tools: messages.last&.tool_result? || false))
         request = CompletionRequest.from_options(model: model, messages: settings.history_for(messages), **fields)
         settings.with_cache(request, protocol_class)
       end
@@ -213,6 +218,17 @@ module Cosmos
         spent = reply.meta[:usage]
         @state = @state.with(messages: [*messages, reply], usage: spent ? usage + spent : usage)
         reply
+      end
+
+      # +fields+ with the lowered tools, and the {ToolChoice} checked
+      # against them (and left out with no tools).
+      def tool_fields(fields)
+        fields[:tools] = ToolSchema.lower(tools, protocol_class) unless tools.empty?
+        choice = fields[:tool_choice]
+        return fields unless choice.is_a?(ToolChoice)
+
+        choice.check!(ToolChoice.tool_names(tools), provider: provider&.to_s)
+        tools.empty? ? fields.except(:tool_choice) : fields
       end
 
       def protocol_class

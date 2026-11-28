@@ -31,9 +31,10 @@ module Cosmos
       # Anthropic +tool_use+ / +tool_result+ blocks.
       # Tools become +functionDeclarations+ with the schema trimmed to the
       # keys Gemini accepts; sampling options (+stop+ as +stopSequences+) go
-      # in +generationConfig+. Any option not lowered ({CHAT_OPTIONS}), such
-      # as +tool_choice+, raises {UnsupportedParameterError} rather than
-      # being dropped.
+      # in +generationConfig+. A {ToolChoice} (or a +tool_choice+ it
+      # reads) becomes +toolConfig.functionCallingConfig+. Any option not
+      # lowered ({CHAT_OPTIONS}), such as a provider-shaped +tool_choice+,
+      # raises {UnsupportedParameterError} rather than being dropped.
       #
       # A +response_format+ becomes +generationConfig.responseMimeType+
       # (+application/json+) plus, for +json_schema+, +responseSchema+, with
@@ -46,8 +47,9 @@ module Cosmos
         def self.label = 'Gemini'
 
         # The options a chat request lowers. Gemini's body is built field by
-        # field, so any other option (+tool_choice+, +system+,
-        # +frequency_penalty+, ...) would be dropped: it raises instead.
+        # field, so any other option (+system+, +frequency_penalty+, a
+        # +tool_choice+ {ToolChoice.recognize} cannot read, ...) would be
+        # dropped: it raises instead.
         CHAT_OPTIONS = %w[model messages temperature max_tokens top_p top_k stop tools response_format].freeze
 
         def accepted_options(operation) = %i[chat stream].include?(operation) ? CHAT_OPTIONS : nil
@@ -80,10 +82,31 @@ module Cosmos
 
           tools = transform_tools(request.tools)
           body[:tools] = tools if tools
+          tool_config = tool_config(portable_tool_choice(request))
+          body[:toolConfig] = tool_config if tool_config
 
           config = generation_config(request)
           body[:generationConfig] = config unless config.empty?
           body
+        end
+
+        def lowers_tool_choice? = true
+
+        # Gemini's +functionCallingConfig.mode+ for each {ToolChoice#mode}.
+        FUNCTION_CALLING_MODES = { auto: 'AUTO', none: 'NONE', required: 'ANY', tool: 'ANY' }.freeze
+
+        # +toolConfig+ for a {ToolChoice}: the mode, and for a named tool
+        # +allowedFunctionNames+. Gemini has no parallel-calls switch; the
+        # chat's call cap stands in for it.
+        #
+        # @param choice [ToolChoice, nil]
+        # @return [Hash, nil]
+        def tool_config(choice)
+          return nil unless choice
+
+          config = { mode: FUNCTION_CALLING_MODES.fetch(choice.mode) }
+          config[:allowedFunctionNames] = [choice.name] if choice.mode == :tool
+          { functionCallingConfig: config }
         end
 
         # The request's +generationConfig+: sampling, output format and
