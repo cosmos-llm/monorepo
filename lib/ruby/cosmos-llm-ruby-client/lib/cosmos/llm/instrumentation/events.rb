@@ -224,9 +224,15 @@ module Cosmos
 
       # A prompt digest and how it drifted from the previous one, the Rust
       # +Record::PromptDigest { digest, drift }+ (+cosmos-llm-agent-core+).
-      # Reserved for the context gem (+lib/TODO/-1101+ item 5); the client
-      # never sends it. Both fields are the Rust serde hashes: section
-      # kinds, labels and hashes, never section text.
+      # Sent by {Chat#report_prompt_digest} and {Chat#with_prompt_plan}
+      # (+lib/TODO/-1101+ item 5). Both fields are the Rust serde hashes of
+      # the context gem's +PlanDigest+ and +CacheDrift+: section kinds,
+      # labels, hashes and byte counts, never section text.
+      #
+      # @!attribute [r] digest
+      #   @return [Hash] +{"whole", "sections" => [{"kind", "label"?, "hash", "bytes"}]}+
+      # @!attribute [r] drift
+      #   @return [Hash] +{"status" => "hit"}+, or +{"status" => "miss", "reason", "changed"?}+
       PromptDigestEvent = payload(:digest, :drift)
 
       # An MCP server connection changing state (+cosmos-llm-mcp+): never

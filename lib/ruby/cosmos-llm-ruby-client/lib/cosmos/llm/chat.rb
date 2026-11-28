@@ -7,6 +7,7 @@ require 'cosmos/llm/chat_settings_dsl'
 require 'cosmos/llm/history'
 require 'cosmos/llm/chat_pricing'
 require 'cosmos/llm/chat_instructions'
+require 'cosmos/llm/chat_prompt_digest'
 require 'cosmos/llm/chat_history_edits'
 require 'cosmos/llm/chat_inherited_usage'
 require 'cosmos/llm/chat_input'
@@ -74,6 +75,7 @@ module Cosmos
       include ChatFallbacks
       include ChatCancel
       include ChatInstructions
+      include ChatPromptDigest
       include ChatHistoryEdits
       include ChatTimeline
 

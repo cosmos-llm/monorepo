@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added: the `prompt_digest` event is sent (1101 item 5). `Chat#report_prompt_digest(digest,
+  previous: nil)` sends a `PromptDigestEvent` with the digest and its drift from the last
+  digest the chat reported (or `previous:`, a digest or its `to_h`): `new_session` for the
+  first on a chat with no messages, `no_previous` on one with history, else
+  `digest.diff(previous)`. It returns the drift hash and keeps the digest
+  (`Chat#prompt_digest`, not saved in the state). `Chat#with_prompt_plan(plan)` sets the
+  instructions to a context-gem `PromptPlan`'s `render` and reports its `digest`. The
+  client does not depend on the context gem (any `render`/`digest`, `to_h`/`diff` will
+  do); the payload holds the Rust serde hashes only, section kinds, labels, hashes and
+  sizes, never prompt text.
+
 - Fixed: `ContextBudget.truncate` (1065) no longer cuts through an untrusted-content block
   (1138) and leaves it open. When a result holds keyed `<untrusted-content key="…">` blocks
   (the key is read from the first opener that starts a line, and only counts when its closer
