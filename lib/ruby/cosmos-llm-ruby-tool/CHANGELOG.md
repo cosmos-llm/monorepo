@@ -59,6 +59,14 @@
   binding. `Agent.from_spec(spec, tools:)`, `Agent.load(path, tools:)`,
   `Agent.load_all(path, tools:)` and `Agent.to_spec` convert between the two forms.
 
+- Added: `single_use_approval` (with a block, per call) on `Definition` and as a `Base`
+  macro, and `approval_single_use?(input)`, which a `Chat` reads (1072). Such an approval
+  is bound to the call's request, checked again before the run and never remembered.
+  In `Loop.run` no `allow_always` grant covers such a call, the approver is asked every
+  time, and an `allow_always` answer for it raises `ArgumentError`. As in a `Chat`, an
+  `ApprovalPolicy` used as the approver can deny such a call but not allow it; only a
+  callable approver can.
+
 - Changed: the `messages:` of a `Loop.run` result start with the chat's
   `system_prompt` (instructions plus any `Chat#with_extra_instructions`), the system
   message the model was actually sent, instead of the instructions alone.

@@ -7,6 +7,9 @@ module Cosmos
       ABORTED = 'Aborted by the user.'
       # What the other open calls of an aborted turn answer.
       NOT_RUN = 'Not run: the user aborted this turn.'
+      # What a single-use call answers when it changed after its approval.
+      CHANGED_AFTER_APPROVAL = 'Not run: this call changed after it was approved, so the approval does not ' \
+                               'apply to it. Make the call again to ask for a new approval.'
       # Where a tool result records that it ended the turn.
       TURN_END = :turn_end
       # {TURN_END} of a result whose tool returned a {ToolHalt}.
@@ -64,19 +67,21 @@ module Cosmos
             return :aborted
           end
 
-          run_decided(calls)
+          run_decided(calls, gate)
           answer_capped_calls
           nil
         end
 
         # Runs the calls whose decision lets them run, then records every
-        # call in order. The run's {CancelToken} is checked before each call
-        # starts, on whichever thread runs it; after a cancel, the calls that
-        # finished keep their results and the cancel is raised, and
-        # {ChatCancel} closes the rest. Usage a subagent reports from a call
-        # ({InheritedUsage}) is charged on the caller's thread afterwards.
-        def run_decided(calls)
-          runs = calls.filter_map { |call, state, decision| [call, state] if runs_now?(state, decision) }
+        # call in order. A single-use approval is checked against its call
+        # once more first; a call that changed since is not run. The run's
+        # {CancelToken} is checked before each call starts, on whichever
+        # thread runs it; after a cancel, the calls that finished keep their
+        # results and the cancel is raised, and {ChatCancel} closes the
+        # rest. Usage a subagent reports from a call ({InheritedUsage}) is
+        # charged on the caller's thread afterwards.
+        def run_decided(calls, gate)
+          runs = calls.filter_map { |call, state, decision| [call, state] if runs_now?(call, state, decision, gate) }
           usage = UsageBuffer.new
           done = run_concurrently(runs) { |call, state| guarded_call(call, state, usage) }
           usage.charge(self)
@@ -84,7 +89,9 @@ module Cosmos
           raise_cancel(done.values)
         end
 
-        def runs_now?(state, decision) = decision&.allowed? && !CallState.unanswered(state)
+        def runs_now?(call, state, decision, gate)
+          decision&.allowed? && !CallState.unanswered(state) && !gate.changed_since_approval?(call, state)
+        end
 
         # Runs one call unless the run was cancelled first. Returns its
         # outcome ({#execute_call}), or +[:cancelled, started, error]+.
@@ -98,13 +105,15 @@ module Cosmos
         end
 
         # Records what became of one call, by its decision: its outcome when
-        # it ran, a denial, or nothing while it waits. A call the cancel
-        # stopped is left for {ChatCancel}, which knows from
-        # +@running_call+ whether it had started.
+        # it ran, a denial, a refusal when it changed after a single-use
+        # approval (no outcome), or nothing while it waits. A call the cancel
+        # stopped is left for {ChatCancel}, which knows from +@running_call+
+        # whether it had started.
         def settle_call(call, state, decision, outcome)
           return if decision.nil? || CallState.unanswered(state)
           return add_result(call, denial(decision), :denied) unless decision.allowed?
-          return record_outcome(call, outcome) unless outcome&.first == :cancelled
+          return add_result(call, CHANGED_AFTER_APPROVAL, :denied) if outcome.nil?
+          return record_outcome(call, outcome) unless outcome.first == :cancelled
 
           (@running_call = Array(@running_call)) << call.id if outcome[1]
         end

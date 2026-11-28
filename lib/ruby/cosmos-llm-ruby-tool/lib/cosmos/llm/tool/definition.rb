@@ -97,6 +97,7 @@ module Cosmos
           @billable = false
           @exclusive = false
           @approval = nil
+          @single_use = nil
           instance_eval(&) if block_given?
         end
 

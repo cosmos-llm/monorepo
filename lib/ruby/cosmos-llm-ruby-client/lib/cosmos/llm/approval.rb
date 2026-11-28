@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'digest'
 require 'json'
 
 module Cosmos
@@ -196,6 +197,16 @@ module Cosmos
       #
       # @return [ApprovalScope]
       def tool_scope = ApprovalScope.tool(tool)
+
+      # SHA-256 of {#to_h} as JSON: the call id, the tool, the input, the
+      # preview and the hints. A single-use approval is bound to it (see
+      # +ChatInput+), so a call whose input or preview changed after it was
+      # approved is a different request. Keys keep the order they are
+      # stored in (JSON round trips keep it), so a reordered input counts as
+      # changed too, which errs on the side of asking again.
+      #
+      # @return [String] +"sha256:<hex>"+
+      def digest = "sha256:#{Digest::SHA256.hexdigest(JSON.generate(to_h))}"
     end
   end
 end

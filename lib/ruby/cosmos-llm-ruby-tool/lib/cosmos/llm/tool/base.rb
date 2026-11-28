@@ -171,6 +171,14 @@ module Cosmos
             approval(block_given? ? nil : yes, &)
           end
 
+          # @see Approvals#single_use_approval
+          def single_use_approval(yes = true, &block) # rubocop:disable Style/OptionalBooleanParameter
+            changed!(tool_config[:single_use] = block || (yes ? true : false))
+          end
+
+          # @see Approvals#approval_single_use?
+          def approval_single_use?(input = {}) = tool.approval_single_use?(input)
+
           # @see Approvals#preview
           def preview(&block) = changed!(tool_config[:preview_fn] = block)
 
@@ -263,6 +271,7 @@ module Cosmos
           @billable = config[:billable]
           @exclusive = config[:exclusive] ? true : false
           @approval = config[:approval]
+          @single_use = config[:single_use]
           @preview_fn = config[:preview_fn]
           @hints_fn = config[:hints_fn]
           @handler = method(:execute) if self.class.instance_method(:execute).owner != Definition

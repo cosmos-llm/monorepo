@@ -188,14 +188,28 @@ module Cosmos
       # Records a {Decision} for an open call. The first decision stands: a
       # second one for the same call is ignored.
       #
+      # When the tool says the call's approval is single-use (a sandbox
+      # escalation), an approval is recorded with the digest of the request
+      # it approves ({ApprovalRequest#digest}, in +state["approved"]+). Just
+      # before the call runs the request is built again; if the input or
+      # the preview changed, the call is refused instead of run. Such an
+      # approval cannot be remembered.
+      #
       # @param call_id [String]
       # @param decision [Decision, Hash]
       # @return [self]
-      # @raise [ArgumentError] when no open call has that id
+      # @raise [ArgumentError] when no open call has that id, or for
+      #   +allow_always+ on a single-use call
       def decide(call_id, decision)
         decision = Decision.from_h(decision) if decision.is_a?(Hash)
         call = find_open_call(call_id_of(call_id))
-        update_call_state(call.id) { |state| state['decision'] ||= decision.to_h }
+        bound = input_gate.binding(call, decision)
+        update_call_state(call.id) do |state|
+          next if state['decision']
+
+          state['decision'] = decision.to_h
+          state['approved'] = bound if bound
+        end
       end
 
       private

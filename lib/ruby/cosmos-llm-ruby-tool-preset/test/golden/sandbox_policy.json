@@ -1,0 +1,35 @@
+[
+  {
+    "name": "isolated",
+    "readable": [],
+    "writable": ["."],
+    "network": { "type": "none" },
+    "timeout_ms": 30000,
+    "env": {}
+  },
+  {
+    "name": "read_only",
+    "description": "Look, don't touch",
+    "readable": ["."],
+    "writable": [],
+    "network": { "type": "none" },
+    "timeout_ms": 10000,
+    "env": {}
+  },
+  {
+    "name": "registry",
+    "readable": [".", "/opt/data"],
+    "writable": ["out"],
+    "network": { "type": "allow", "hosts": ["pypi.org", "rubygems.org"] },
+    "timeout_ms": 120000,
+    "env": { "LANG": "C.UTF-8", "MODE": "ci" }
+  },
+  {
+    "name": "online",
+    "readable": [],
+    "writable": ["."],
+    "network": { "type": "all" },
+    "timeout_ms": 60500,
+    "env": {}
+  }
+]
