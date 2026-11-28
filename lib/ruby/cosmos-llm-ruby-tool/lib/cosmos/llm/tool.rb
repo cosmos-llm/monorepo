@@ -190,5 +190,6 @@ require 'cosmos/llm/tool/approval_policy'
 require 'cosmos/llm/tool/loop_approvals'
 require 'cosmos/llm/tool/loop'
 require 'cosmos/llm/tool/loop_run'
+require 'cosmos/llm/agent'
 
 # Copyright (c) 2025 Durable Programming, LLC. All rights reserved.

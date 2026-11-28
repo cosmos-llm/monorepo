@@ -1,5 +1,22 @@
 ## [Unreleased]
 
+- Added: `Cosmos::Llm::Agent`, a named agent configuration over a `Chat`. Class macros
+  mirror the chat's setters (`model`/`provider`, `instructions`, `tools`, `schema`,
+  `thinking`, `caching`, `params`, `temperature`, `max_tokens`, `top_p`, `stop`,
+  `tool_choice`, `max_steps`, `approval_policy` (or `mode:`), `skills`, `before_request`),
+  plus `inputs`, `before_tool_call` / `after_tool_call` / `around_tool_call` (with `if:` /
+  `unless:`), `rescue_from` over the loop verbs, and `configure { |chat| }` for the rest.
+  A setting is a literal or a block run on each new agent with its inputs in scope;
+  subclasses get a copy of their parent's settings. An instance passes the chat API
+  through (a method returning the chat returns the agent) and continues a saved chat with
+  `new(state:)`.
+- Added: `Cosmos::Llm::AgentSpec`, an agent as data in the Rust `AgentSpec` shape (it
+  round-trips `cosmos-llm-agent-core`'s `agent_spec.json` golden), plus Ruby-only fields.
+  `AgentSpec.load(path)` reads `.json` (a map, a list or `{"agents": [...]}`) and markdown
+  with front matter (a port of the Rust reader); `.trongo` raises until there is a Ruby
+  binding. `Agent.from_spec(spec, tools:)`, `Agent.load(path, tools:)`,
+  `Agent.load_all(path, tools:)` and `Agent.to_spec` convert between the two forms.
+
 - Changed: the `messages:` of a `Loop.run` result start with the chat's
   `system_prompt` (instructions plus any `Chat#with_extra_instructions`), the system
   message the model was actually sent, instead of the instructions alone.
