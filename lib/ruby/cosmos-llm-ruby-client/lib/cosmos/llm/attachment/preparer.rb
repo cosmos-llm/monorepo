@@ -32,14 +32,14 @@ module Cosmos
         # @param model_info [ModelInfo, nil] what the registry says about the model
         # @param fetcher [#call, nil] see {Fetcher}; nil means URLs are not fetched
         # @param converters [Hash{String => Array<#call>}, nil] defaults to
-        #   +Cosmos::Llm.configuration.attachment_converters+
+        #   the current configuration's +attachment_converters+
         def initialize(protocol:, provider: nil, model: nil, model_info: nil, fetcher: nil, converters: nil) # rubocop:disable Metrics/ParameterLists
           @protocol = protocol.is_a?(Class) ? protocol : protocol.class
           @provider = provider&.to_s
           @model = model
           @info = model_info
           @fetcher = fetcher
-          @converters = converters || Cosmos::Llm.configuration.attachment_converters
+          @converters = converters || Cosmos::Llm.current_configuration.attachment_converters
         end
 
         # @param messages [Array<Message>]

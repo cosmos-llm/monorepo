@@ -91,7 +91,7 @@ module Cosmos
       # @param model [String, nil] defaults to the state's, then the client's
       # @param state [ChatState, nil] a conversation to continue
       # @param client_options [Hash] passed to {Client.new} (+api_key:+,
-      #   +egress_policy:+, +timeout:+, ...), and +max_steps:+
+      #   +egress_policy:+, +timeout:+, +context:+, ...), and +max_steps:+
       def initialize(client: nil, provider: nil, model: nil, state: nil, **client_options)
         @max_steps = client_options.delete(:max_steps) || DEFAULT_MAX_STEPS
         @client = client || Client.new(provider || state&.provider, client_options)
@@ -139,6 +139,27 @@ module Cosmos
       # @!method settings
       #   @return [ChatSettings]
       def_delegators :@state, :messages, :model, :provider, :id, :usage, :tools, :settings
+
+      # The {ConfigContext} the chat's requests are made in: its client's.
+      # While a verb runs ({#ask}, {#complete}, {#step}, ...), tools
+      # included, it is the current context, so a subagent or any client a
+      # tool builds is made in it too.
+      #
+      # @return [ConfigContext]
+      def context = ConfigContext.of(@client)
+
+      # Moves the chat to another context: its client is built again there
+      # ({Client#with_context}), and fallback clients are made afresh.
+      #
+      # @param context [ConfigContext]
+      # @return [self]
+      def with_context(context)
+        raise ArgumentError, "#{@client.class} cannot change context" unless @client.respond_to?(:with_context)
+
+        @client.with_context(context)
+        @fallback_clients = {} if @fallback_clients
+        self
+      end
 
       # Switches model, and provider when given. A new provider gets a new
       # {Client} from {Client#clone_with}, which keeps the egress policy and
@@ -227,6 +248,9 @@ module Cosmos
       def initial_state(state, model)
         state.with(provider: @client.provider_slug || state.provider, model: model || state.model || @client.model)
       end
+
+      # Runs the block with {#context} current.
+      def in_context(&) = context.use(&)
 
       # Sends one request, through the fallbacks when there are any.
       def request(&)

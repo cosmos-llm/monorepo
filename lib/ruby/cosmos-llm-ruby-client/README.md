@@ -451,6 +451,115 @@ client = Cosmos::Llm.new(
 )
 ```
 
+### Provider Sections
+
+Each provider has a section (`config.openai`, `config.anthropic`) holding the
+options its class declares, and nothing else. Every provider takes `api_key`,
+`base_url`, `model` (the default chat model, also `default_model`) and
+`embedding_model` (also `default_embedding_model`). OpenAI adds
+`organization`; Azure OpenAI adds `resource_name` and `api_version`. A typo
+raises `Cosmos::Llm::ConfigurationError` instead of passing silently:
+
+```ruby
+Cosmos::Llm.configure do |config|
+  config.openai.api_key = 'sk-...'
+  config.openai.model = 'gpt-4o'        # used when a client names no model
+  config.opneai.api_key = 'sk-...'      # ConfigurationError: unknown provider "opneai"
+  config.openai.api_kye = 'sk-...'      # ConfigurationError: unknown openai option "api_kye"
+end
+
+Cosmos::Llm.chat(provider: :openai).model # => "gpt-4o"
+```
+
+A provider class declares an option of its own with `config_option :name`
+(`secret: true` masks it in `inspect`). Environment variables are read more
+leniently: `CLLM__OPENAI__API_KYE` is skipped with a warning.
+
+### Config Files and Precedence
+
+Settings come from four places, each overriding the one before:
+
+1. the defaults;
+2. a config file: `CLLM_CONFIG_FILE`, else the first of
+   `~/.config/cosmos-llm/config.json`, `config.yml` or `config.yaml` (under
+   `$XDG_CONFIG_HOME` when set). Set `CLLM_CONFIG_FILE=` (empty) to read none;
+3. `CLLM__<PROVIDER>__<OPTION>` environment variables;
+4. code.
+
+The file is the `Cosmos::Llm::Config` IR, mirroring the Rust client's `Config`.
+Every key is optional, and an unknown one raises `ConfigurationError`:
+
+```json
+{
+  "v": 1,
+  "default_provider": "anthropic",
+  "providers": { "anthropic": { "api_key": "sk-ant-...", "model": "claude-sonnet-4-6" } },
+  "transport": { "timeout": 120, "max_retries": 2 },
+  "egress_policy": { "mode": "allowlist", "base_urls": ["https://api.anthropic.com"] },
+  "log_level": "info",
+  "redact_error_messages": true,
+  "assume_model_exists": false,
+  "models_file": "~/my-models.json"
+}
+```
+
+`Configuration#to_config` gives the same IR back (`to_h` / `Config.from_h` round
+trip, and `inspect` masks keys), and `config.load_file(path)` reads another
+file over the current settings. TrongoScript has no Ruby binding yet, so the
+Ruby side reads JSON and YAML only.
+
+### Contexts: Isolated Configuration per Tenant
+
+`Cosmos::Llm.context` copies the default configuration into an isolated
+`Cosmos::Llm::ConfigContext`. Its keys, base URLs, default models, transport,
+egress policy, logger, `redact_error_messages`, attachment limits and
+converters, `assume_model_exists` and model registry belong to it alone:
+
+```ruby
+acme = Cosmos::Llm.context(name: 'acme', openai: { api_key: acme_key }, redact_error_messages: true) do |c|
+  c.egress_policy = Cosmos::Llm::Egress::Policy.allowlist
+                                               .allow_base_url('https://api.openai.com/v1')
+  c.logger = Logger.new('log/acme-llm.log')
+end
+
+acme.chat(provider: :openai, model: 'gpt-4o').ask('Hello')
+acme.client(:openai, model: 'gpt-4o').complete('Hi')
+acme.embed('text', provider: :openai, model: 'text-embedding-3-small')
+acme.context(openai: { model: 'gpt-4o-mini' })   # a child context
+```
+
+A client or chat keeps the context it was built in (`client.context`,
+`chat.context`), and `chat.with_context(other)` moves it. A client built with
+`Cosmos::Llm.new` takes the *current* context: the one whose `use` block is
+running, else the default (`Cosmos::Llm.configuration`, which still works as
+before).
+
+```ruby
+acme.use do
+  Cosmos::Llm.new(:openai, model: 'gpt-4o')  # built in acme
+end
+```
+
+While a client sends a request, and while a chat runs a verb (tools included),
+its context is the current one. A subagent, a fallback model, or a client a
+tool builds is therefore made for the same tenant. The current context lives
+in fiber storage, so threads and fibers started inside inherit it, and
+`ToolPool` hands it to its worker threads. Threads started elsewhere keep
+their own, so one tenant's requests never pick up another's settings.
+
+Notes:
+
+- A context is a copy taken when it is made. Later changes to
+  `Cosmos::Llm.configuration` don't reach it, and changes to the context don't
+  reach the default.
+- The egress policy of the context and the client's own are both checked: a
+  client can narrow what its context allows, never widen it.
+- A context shares the default model registry unless it sets
+  `model_registry` or `models_file` (an override file read on top of the usual
+  ones). Registering a model in a shared registry changes it for everyone.
+- Options passed to a client (`api_key:`, `base_url:`) still win over the
+  context's.
+
 ### Egress Policy
 
 An `Egress::Policy` limits where a client may send requests. The client checks

@@ -107,9 +107,10 @@ module Cosmos
         ms && (ms / 1000.0)
       end
 
-      # @return [Boolean] +Cosmos::Llm.configuration.redact_error_messages+
+      # @return [Boolean] +redact_error_messages+ of this provider's
+      #   configuration (its context's), else the current one
       def redact_error_messages?
-        config = Cosmos::Llm.configuration
+        config = respond_to?(:configuration, true) ? configuration : Cosmos::Llm.current_configuration
         config.respond_to?(:redact_error_messages) && config.redact_error_messages ? true : false
       end
     end

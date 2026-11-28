@@ -53,7 +53,7 @@ class TestLlm < Minitest::Test
   def test_method_missing_getter_undefined_provider
     config = Cosmos::Llm::Configuration.new
     openai_config = config.openai
-    assert_instance_of OpenStruct, openai_config
+    assert_instance_of Cosmos::Llm::ProviderSettings, openai_config
     assert_nil openai_config.api_key
   end
 
@@ -68,7 +68,6 @@ class TestLlm < Minitest::Test
     config = Cosmos::Llm::Configuration.new
     custom_struct = OpenStruct.new(api_key: 'custom_key')
     config.openai = custom_struct
-    assert_equal custom_struct, config.openai
     assert_equal 'custom_key', config.openai.api_key
   end
 
@@ -76,8 +75,8 @@ class TestLlm < Minitest::Test
     config = Cosmos::Llm::Configuration.new
     assert config.respond_to?(:openai)
     assert config.respond_to?(:openai=)
-    assert config.respond_to?(:nonexistent)
-    assert config.respond_to?(:nonexistent=)
+    refute config.respond_to?(:nonexistent)
+    refute config.respond_to?(:nonexistent=)
   end
 
   def test_clear_method

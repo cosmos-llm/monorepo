@@ -29,7 +29,7 @@ module Cosmos
       # @param registry [ModelRegistry]
       # @return [Cost, nil] nil when no reply reported usage, or when any
       #   reply's model has no known price
-      def cost(registry: Cosmos::Llm.model_registry)
+      def cost(registry: context.model_registry)
         replies = messages.select { |m| m.role == :assistant && m.meta[:usage] }
         Cost.sum(replies.map { |reply| reply_cost(registry, reply.meta) })
       end

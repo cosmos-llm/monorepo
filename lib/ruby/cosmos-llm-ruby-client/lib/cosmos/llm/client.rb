@@ -16,6 +16,7 @@ require 'cosmos/llm/instrumentation'
 require 'cosmos/llm/embedding'
 require 'cosmos/llm/reasoning'
 require 'cosmos/llm/think_tags'
+require 'cosmos/llm/config_context'
 
 module Cosmos
   module Llm
@@ -33,9 +34,15 @@ module Cosmos
       # @return [String, nil] The default model to use for requests
       attr_accessor :model
 
-      # @return [Cosmos::Llm::Egress::Policy] checked before every request;
-      #   allows everything unless set
+      # @return [Cosmos::Llm::Egress::Policy] this client's own policy,
+      #   checked before every request after its context's
+      #   ({Configuration#egress_policy}); allows everything unless set
       attr_reader :egress_policy
+
+      # @return [ConfigContext] the context this client was built in (see
+      #   {ConfigContext}): its provider's key, base URL, default model,
+      #   transport, egress policy and model registry come from there
+      attr_reader :context
 
       # Initializes a new LLM client for the specified provider
       #
@@ -44,6 +51,8 @@ module Cosmos
       # @option options [String] :model The default model to use for requests
       # @option options [String] 'model' Alternative string key for model
       # @option options [String] :api_key API key for authentication (provider-specific)
+      # @option options [ConfigContext] :context the context to build the
+      #   client in; defaults to {Cosmos::Llm.current_context}
       # @option options [Cosmos::Llm::Egress::Policy, Hash] :egress_policy checked before
       #   every request (see {#with_egress_policy}); not passed to the provider
       # @option options [Boolean] :assume_model_exists skip the model
@@ -67,6 +76,7 @@ module Cosmos
                 "Example: Cosmos::Llm.new(:openai, model: 'gpt-4', api_key: 'sk-...')"
         end
 
+        @context = take_context(options)
         @model = take_option(options, :model)
         @egress_policy = take_egress_policy(options)
         @assume_model_exists = take_option(options, :assume_model_exists)
@@ -75,8 +85,7 @@ module Cosmos
 
         return unless provider_name && !provider_name.to_s.strip.empty?
 
-        @provider = Cosmos::Llm::Providers.provider_class_for(provider_name).new(**@provider_options)
-        apply_transport
+        build_provider(provider_name)
       end
 
       # Returns the default parameters to merge with request options
@@ -84,6 +93,31 @@ module Cosmos
       # @return [Hash] Default parameters including model if set
       def default_params
         @model ? { model: @model } : {}
+      end
+
+      # Moves this client to another context (fluent interface): the
+      # provider is built again there, so its configured key, base URL and
+      # default model come from +context+. Options given to the client
+      # (+api_key:+, a model, ...) are kept.
+      #
+      # @param context [ConfigContext]
+      # @return [Client] Returns self for method chaining
+      def with_context(context)
+        raise ArgumentError, "not a Cosmos::Llm::ConfigContext: #{context.inspect}" unless context.is_a?(ConfigContext)
+
+        @context = context
+        @attachment_fetcher = nil
+        build_provider(provider_slug) if @provider
+        self
+      end
+
+      # The configured +embedding_model+ of this client's provider, used
+      # by {#embedding} when no model is given and the client's model came
+      # from the configuration.
+      #
+      # @return [String, nil]
+      def default_embedding_model
+        @provider && configured_option(:embedding_model)
       end
 
       # Performs a text completion with minimal configuration
@@ -179,8 +213,10 @@ module Cosmos
         end
 
         params = process_params(params)
-        check_egress!(:completion, params)
-        instrumented(:completion, params) { @provider.completion(params) }
+        @context.use do
+          check_egress!(:completion, params)
+          instrumented(:completion, params) { @provider.completion(params) }
+        end
       end
 
       # Performs a chat completion request (alias for completion)
@@ -204,8 +240,10 @@ module Cosmos
         end
 
         params = process_params(params)
-        check_egress!(:completion, params)
-        instrumented(:completion, params) { @provider.completion(params) }
+        @context.use do
+          check_egress!(:completion, params)
+          instrumented(:completion, params) { @provider.completion(params) }
+        end
       end
 
       # Performs an embedding request
@@ -232,9 +270,14 @@ module Cosmos
                 "Example: client.embed(model: 'text-embedding-ada-002', input: 'Hello')"
         end
 
+        explicit = params.key?(:model) || params.key?('model')
         params = process_params(params)
-        check_egress!(:embedding, params)
-        instrumented(:embedding, params) { @provider.embedding(**params) }
+        embedding_model = !explicit && (@model.nil? || @model_configured) && default_embedding_model
+        params[:model] = embedding_model if embedding_model
+        @context.use do
+          check_egress!(:embedding, params)
+          instrumented(:embedding, params) { @provider.embedding(**params) }
+        end
       rescue UnsupportedOperationError
         raise
       rescue NotImplementedError
@@ -318,8 +361,10 @@ module Cosmos
         end
 
         params = process_params(params)
-        check_egress!(:stream, params)
-        instrumented(:stream, params) { @provider.stream(params, &block) }
+        @context.use do
+          check_egress!(:stream, params)
+          instrumented(:stream, params) { @provider.stream(params, &block) }
+        end
       rescue NotImplementedError
         provider_name = @provider.class.name.split('::').last
         raise NotImplementedError,
@@ -354,9 +399,7 @@ module Cosmos
                 "Example: client.with_provider(:openai)"
         end
 
-        provider_class = Cosmos::Llm::Providers.provider_class_for(provider_name)
-        @provider = provider_class.new(**(@provider_options || {}))
-        apply_transport
+        build_provider(provider_name)
         self
       end
 
@@ -366,8 +409,10 @@ module Cosmos
       # @raise [Cosmos::Llm::Egress::DeniedError] when the policy denies the +models+ route
       def models
         ensure_provider!
-        Egress.check!(@egress_policy, @provider, :models, nil)
-        @provider.models
+        @context.use do
+          check_policies!(:models, nil)
+          @provider.models
+        end
       end
 
       # Sets the egress policy checked before every request (fluent interface)
@@ -375,7 +420,10 @@ module Cosmos
       # The default allows everything. A denied request raises
       # {Cosmos::Llm::Egress::DeniedError} and nothing is sent. The policy
       # survives {#with_provider} and {#clone_with}, and is then checked
-      # against the new provider's base URL.
+      # against the new provider's base URL. The context's policy
+      # ({Configuration#egress_policy}) is checked too: a request goes out
+      # only when both allow it, so a client cannot widen what its
+      # context allows.
       #
       # @param policy [Cosmos::Llm::Egress::Policy, Hash, nil] nil restores the default
       # @return [Client] Returns self for method chaining
@@ -390,7 +438,7 @@ module Cosmos
       end
 
       # Overrides timeouts and retries for this client (fluent interface).
-      # Unset options keep +Cosmos::Llm.configuration.transport+. The
+      # Unset options keep the context's +transport+. The
       # overrides survive {#with_provider} and {#clone_with}.
       #
       # @param options [Hash] +timeout:+, +open_timeout:+ and
@@ -416,6 +464,7 @@ module Cosmos
       #   client.with_model('gpt-4').complete('Hello!')
       def with_model(model_name)
         @model = model_name
+        @model_configured = false
         self
       end
 
@@ -546,10 +595,12 @@ module Cosmos
 
       # Creates a copy of the client with different configuration
       #
-      # The copy keeps the egress policy and the transport overrides. On the
-      # same provider it also keeps the provider options (+api_key:+,
-      # +base_url:+, ...); +provider:+ switches to another provider, whose
-      # options start from its own defaults. Options given here win.
+      # The copy keeps the context, the egress policy and the transport
+      # overrides. On the same provider it also keeps the provider options
+      # (+api_key:+, +base_url:+, ...); +provider:+ switches to another
+      # provider, whose options start from its own defaults. A model this
+      # client took from the configuration is not passed on, so the copy
+      # takes its own. Options given here win.
       #
       # @param options [Hash] New configuration options
       # @option options [String] :model Override the model
@@ -563,7 +614,8 @@ module Cosmos
       def clone_with(**options)
         target = options.delete(:provider) || provider_slug
         same = @provider && target.to_s == provider_slug.to_s
-        base = { model: @model, egress_policy: @egress_policy, **@transport_options }
+        base = { model: (@model unless @model_configured), egress_policy: @egress_policy, context: @context,
+                 **@transport_options }.compact
         base[:assume_model_exists] = @assume_model_exists unless @assume_model_exists.nil?
         base = (same ? @provider_options : {}).merge(base)
         self.class.new(target, base.merge(options))
@@ -573,17 +625,20 @@ module Cosmos
       # (+assume_model_exists: true+): a model the registry lists as lacking
       # structured output, or as a chat model when embedding, is sent the
       # request anyway. It survives {#with_provider} and {#clone_with}.
+      # Unset, the context's +assume_model_exists+ decides.
       #
       # @return [Boolean]
-      def assume_model_exists? = @assume_model_exists == true
+      def assume_model_exists?
+        (@assume_model_exists.nil? ? @context.configuration.assume_model_exists : @assume_model_exists) == true
+      end
 
-      # What {Cosmos::Llm.model_registry} knows about a model on this
+      # What the context's model registry knows about a model on this
       # client's provider.
       #
       # @param model [String, nil] defaults to the client's model
       # @return [ModelInfo, nil] nil for an unknown model
       def model_info(model = @model)
-        model && Cosmos::Llm.model_info(model, provider: provider_slug)
+        model && @context.model_info(model, provider: provider_slug)
       end
 
       # @return [Symbol, nil] the slug of the current provider (+:openai+, ...)
@@ -594,17 +649,18 @@ module Cosmos
         (klass.respond_to?(:slug) ? klass.slug : klass.name.split('::').last.downcase).to_sym
       end
 
-      # Fetches attachment URLs for this client: checked against its egress
-      # policy (the one in force when the fetch happens, route
-      # +:attachment+), with its timeout. Its provider uses it for URLs
+      # Fetches attachment URLs for this client: checked against its
+      # context's egress policy and its own (the ones in force when the
+      # fetch happens, route +:attachment+), with its timeout. Its provider uses it for URLs
       # the protocol cannot pass on; {Chat#ask} uses it for a URL whose type
       # its name does not tell.
       #
       # @return [Attachment::Fetcher]
       def attachment_fetcher
         @attachment_fetcher ||= Attachment::Fetcher.new(
-          policy: -> { @egress_policy }, timeout: -> { @transport_options[:timeout] },
-          max_bytes: Cosmos::Llm.configuration.attachment_max_bytes
+          policy: -> { egress_policies },
+          timeout: -> { @transport_options[:timeout] || @context.configuration.transport.timeout },
+          max_bytes: @context.configuration.attachment_max_bytes
         )
       end
 
@@ -632,10 +688,12 @@ module Cosmos
         route = block ? :stream : :completion
         params, split = Client.take_split(params.merge(more))
         params = process_params(params)
-        check_egress!(route, params)
-        hook = before_send && egress_checked(route, before_send)
-        options = hook ? { before_send: hook } : {}
-        instrumented(route, params) { provider_reply(params, options, split, &block) }
+        @context.use do
+          check_egress!(route, params)
+          hook = before_send && egress_checked(route, before_send)
+          options = hook ? { before_send: hook } : {}
+          instrumented(route, params) { provider_reply(params, options, split, &block) }
+        end
       end
 
       # Removes the +split_think_tags+ option, which is ours, not the
@@ -758,6 +816,36 @@ module Cosmos
         Egress::Policy.coerce(options.delete(:egress_policy) || options.delete('egress_policy'))
       end
 
+      # Removes the +context+ option; defaults to the current context.
+      def take_context(options)
+        context = options.delete(:context) || options.delete('context') || Cosmos::Llm.current_context
+        return context if context.is_a?(ConfigContext)
+
+        raise ArgumentError, "context: must be a Cosmos::Llm::ConfigContext, not #{context.inspect}"
+      end
+
+      # Builds the provider in this client's context, so its configured key
+      # and base URL are the context's, and takes the configured default
+      # model when the client has none of its own.
+      def build_provider(provider_name)
+        klass = Cosmos::Llm::Providers.provider_class_for(provider_name)
+        @provider = @context.use { klass.new(**(@provider_options || {})) }
+        if @model.nil? || @model_configured
+          @model = configured_option(:model)
+          @model_configured = !@model.nil?
+        end
+        apply_transport
+      end
+
+      # An option of the provider's section in this client's context.
+      def configured_option(option)
+        key = @provider.class.respond_to?(:config_key) ? @provider.class.config_key : provider_slug
+        @context.configuration.provider_option(key, option)
+      end
+
+      # The context's policy, then this client's.
+      def egress_policies = [@context.configuration.egress_policy, @egress_policy]
+
       # Removes the transport options, so they are not passed to the provider.
       #
       # @param options [Hash]
@@ -785,7 +873,11 @@ module Cosmos
       # @param route [Symbol]
       # @param params [Hash] the processed request parameters
       def check_egress!(route, params)
-        Egress.check!(@egress_policy, @provider, route, params[:model] || params['model'])
+        check_policies!(route, params[:model] || params['model'])
+      end
+
+      def check_policies!(route, model)
+        egress_policies.each { |policy| Egress.check!(policy, @provider, route, model) }
       end
 
       # Wraps a +before_send+ hook so the body it returns is checked against

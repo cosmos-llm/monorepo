@@ -9,6 +9,7 @@ require 'cosmos/llm/stream_accumulator'
 require 'cosmos/llm/providers/base'
 require 'cosmos/llm/provider_errors'
 require 'cosmos/llm/attachment'
+require 'cosmos/llm/provider_settings'
 
 module Cosmos
   module Llm
@@ -120,6 +121,44 @@ module Cosmos
           @config_key || slug.to_sym
         end
 
+        # Declares an option of this provider's configuration section
+        # ({ProviderSettings}), on top of the ones every provider has
+        # (+api_key+, +base_url+, +model+, +embedding_model+). Only declared
+        # options can be set: a typo raises {ConfigurationError}.
+        #
+        # @param name [Symbol]
+        # @param secret [Boolean] masked by +inspect+
+        # @param aliases [Array<Symbol>] other names for it
+        # @return [void]
+        # @example
+        #   config_option :organization
+        def config_option(name, secret: false, aliases: [])
+          own_config_options[name.to_sym] = ProviderSettings::Option.new(name: name, secret: secret, aliases: aliases)
+        end
+
+        # @return [Hash{Symbol => ProviderSettings::Option}] the declared
+        #   options, inherited ones included
+        def config_options
+          inherited = if superclass.respond_to?(:config_options)
+                        superclass.config_options
+                      else
+                        ProviderSettings::BASE_OPTIONS.to_h { |o| [o.name, o] }
+                      end
+          inherited.merge(own_config_options)
+        end
+
+        # Every subclass, for {ProviderSettings.options_for}.
+        #
+        # @api private
+        # @return [Array<Class>]
+        def config_classes = CONFIG_CLASSES_LOCK.synchronize { CONFIG_CLASSES.dup }
+
+        # @api private
+        def inherited(subclass)
+          super
+          CONFIG_CLASSES_LOCK.synchronize { CONFIG_CLASSES << subclass }
+        end
+
         # Defines the response classes of the default protocol under this
         # provider's old names (+GroqResponse+, +GroqChoice+, ...), so code
         # that names them keeps working. Names already defined are kept.
@@ -142,7 +181,20 @@ module Cosmos
         def own_protocols
           @own_protocols ||= {}
         end
+
+        def own_config_options
+          @own_config_options ||= {}
+        end
       end
+
+      CONFIG_CLASSES = [] # rubocop:disable Style/MutableConstant -- grows as subclasses are defined, under the lock
+      CONFIG_CLASSES_LOCK = Mutex.new
+      private_constant :CONFIG_CLASSES, :CONFIG_CLASSES_LOCK
+
+      # @return [ConfigContext] the context this provider was built in: its
+      #   key, base URL, transport, attachment limits and model registry
+      #   come from there
+      attr_reader :config_context
 
       # @return [String] the base URL requests go to
       attr_reader :base_url
@@ -150,6 +202,7 @@ module Cosmos
       # @param api_key [String, nil] defaults to {#default_api_key}
       # @param base_url [String, nil] defaults to {#default_base_url}
       def initialize(api_key: nil, base_url: nil)
+        @config_context = Cosmos::Llm.current_context
         super(api_key: api_key)
         @base_url = base_url || default_base_url
         @connections = {}
@@ -157,12 +210,12 @@ module Cosmos
         @transport_options = {}
       end
 
-      # Timeouts and retries for this provider's requests:
-      # +Cosmos::Llm.configuration.transport+ with this provider's overrides.
+      # Timeouts and retries for this provider's requests: its
+      # configuration's transport with this provider's overrides.
       #
       # @return [Transport::Settings]
       def transport
-        base = Cosmos::Llm.configuration&.transport || Transport::Settings.new
+        base = configuration.transport
         @transport_options.empty? ? base : base.merge(@transport_options)
       end
 
@@ -184,7 +237,7 @@ module Cosmos
       end
 
       # The configured base URL (+base_url+ in this provider's
-      # {Cosmos::Llm.configuration} entry, which +CLLM__<PROVIDER>__BASE_URL+
+      # configuration section, which +CLLM__<PROVIDER>__BASE_URL+
       # sets), else +ENV[base_url_env]+, else +BASE_URL+.
       #
       # Request paths are joined to it, so a gateway or proxy with a path
@@ -204,9 +257,15 @@ module Cosmos
       # still priced from the registry where it has an entry.
       #
       # @return [Boolean]
-      def assume_model_exists? = @assume_model_exists == true
+      # Unset (nil) on the provider, the configuration's
+      # +assume_model_exists+ decides.
+      #
+      # @return [Boolean]
+      def assume_model_exists?
+        (@assume_model_exists.nil? ? configuration.assume_model_exists : @assume_model_exists) == true
+      end
 
-      # @param value [Boolean] see {#assume_model_exists?}
+      # @param value [Boolean, nil] see {#assume_model_exists?}
       attr_writer :assume_model_exists
 
       # Fetches attachment URLs the protocol cannot pass on
@@ -215,7 +274,7 @@ module Cosmos
       #
       # @return [#call]
       def attachment_fetcher
-        @attachment_fetcher ||= Attachment::Fetcher.new(max_bytes: Cosmos::Llm.configuration.attachment_max_bytes)
+        @attachment_fetcher ||= Attachment::Fetcher.new(max_bytes: configuration.attachment_max_bytes)
       end
 
       # @param fetcher [#call, nil]
@@ -364,13 +423,15 @@ module Cosmos
 
       def configured_base_url = configured(:base_url)
 
-      # A setting from this provider's {Cosmos::Llm.configuration} entry.
-      def configured(setting)
-        value = Cosmos::Llm.configuration.public_send(self.class.config_key)&.public_send(setting)
-        value.nil? || value.to_s.strip.empty? ? nil : value
-      rescue NoMethodError
-        nil
-      end
+      # The context this provider was built in (the current one for a
+      # subclass that skipped {#initialize}).
+      def context = @config_context || Cosmos::Llm.current_context
+
+      # The {Configuration} of {#context}.
+      def configuration = context.configuration
+
+      # An option from this provider's configuration section.
+      def configured(setting) = configuration.provider_option(self.class.config_key, setting)
 
       # What the model registry says about +model+ on this provider, for
       # capability checks; nil when it says nothing.
@@ -380,7 +441,7 @@ module Cosmos
       def registry_info(model)
         return nil if model.nil? || model.to_s.empty? || assume_model_exists?
 
-        Cosmos::Llm.model_info(model, provider: slug)
+        context.model_info(model, provider: slug)
       end
 
       # The protocol for an embedding request to +model+ with +options+.
@@ -423,7 +484,8 @@ module Cosmos
         return request unless request.ir_messages? && request.messages.any? { |m| attachments?(m) }
 
         preparer = Attachment::Preparer.new(protocol: protocol, provider: slug, model: request.model,
-                                            model_info: registry_info(request.model), fetcher: attachment_fetcher)
+                                            model_info: registry_info(request.model), fetcher: attachment_fetcher,
+                                            converters: configuration.attachment_converters)
         messages = preparer.call(request.messages)
         messages == request.messages ? request : request.with(messages: messages)
       end
@@ -443,7 +505,7 @@ module Cosmos
         reasoning = request.reasoning
         return request if reasoning.nil? || !reasoning.on?
 
-        info = request.model && Cosmos::Llm.model_info(request.model, provider: slug)
+        info = request.model && context.model_info(request.model, provider: slug)
         resolved = reasoning.resolve(info, model: request.model)
         resolved == reasoning ? request : request.with(reasoning: resolved)
       end

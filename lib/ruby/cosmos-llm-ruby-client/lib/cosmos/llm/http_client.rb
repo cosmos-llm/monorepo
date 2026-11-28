@@ -192,7 +192,7 @@ module Cosmos
       end
 
       def default_settings
-        config = Cosmos::Llm.configuration if Cosmos::Llm.respond_to?(:configuration)
+        config = Cosmos::Llm.current_configuration if Cosmos::Llm.respond_to?(:current_configuration)
         config.respond_to?(:transport) ? config.transport : Transport::Settings.new
       end
 

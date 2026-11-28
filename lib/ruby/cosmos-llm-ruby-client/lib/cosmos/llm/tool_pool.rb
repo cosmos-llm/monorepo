@@ -2,6 +2,7 @@
 
 require 'cosmos/llm/instrumentation'
 require 'cosmos/llm/cancel_token'
+require 'cosmos/llm/config_context'
 
 module Cosmos
   module Llm
@@ -15,7 +16,8 @@ module Cosmos
     #   once it is done (a fair read-write lock over the call list).
     # - **Context.** Each worker thread gets the caller's
     #   {Instrumentation.context} (+chat_id+, +turn+), so a call's
-    #   +tool_call+ event reads as it would on the caller's thread. Fiber
+    #   +tool_call+ event reads as it would on the caller's thread, and
+    #   the caller's {ConfigContext} (a tenant's keys and policy). Fiber
     #   storage (+Fiber[]+) is inherited by Ruby itself. Anything held in
     #   +Thread.current[]+ (a +Current+ attribute, a tenant) does not cross
     #   threads; pass +around:+ to set it up on the worker.
@@ -112,21 +114,23 @@ module Cosmos
 
       # What a worker thread takes from the caller's: the instrumentation
       # context, the run's {CancelToken} (so the token is checked before
-      # each call, and a tool's own {CancelToken.check!} sees the cancel)
-      # and the fiber-locals {.carry} registered.
+      # each call, and a tool's own {CancelToken.check!} sees the cancel),
+      # the {ConfigContext} and the fiber-locals {.carry} registered.
       #
       # @api private
-      Carried = Struct.new(:instrumentation, :cancel, :locals) do
+      Carried = Struct.new(:instrumentation, :cancel, :locals, :config_context) do
         # @return [Carried] the caller's
         def self.capture
           new(Instrumentation.context, CancelToken.current,
-              ToolPool.carried_keys.to_h { |key| [key, Thread.current[key]] })
+              ToolPool.carried_keys.to_h { |key| [key, Thread.current[key]] }, ConfigContext.active)
         end
 
         # Runs the block with this state on the current (worker) thread.
         def apply(&)
           locals.each { |key, value| Thread.current[key] = value }
-          Instrumentation.carrying(instrumentation) { CancelToken.with_current(cancel, &) }
+          ConfigContext.carrying(config_context) do
+            Instrumentation.carrying(instrumentation) { CancelToken.with_current(cancel, &) }
+          end
         end
       end
 

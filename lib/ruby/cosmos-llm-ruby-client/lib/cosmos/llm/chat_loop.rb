@@ -61,7 +61,7 @@ module Cosmos
       def ask_later(content, with: nil)
         refuse_open_calls!('add a user message')
         message = content.is_a?(Message) ? content : Message.user(content)
-        add_message(with.nil? ? message : with_attachments(message, with))
+        add_message(with.nil? ? message : in_context { with_attachments(message, with) })
       end
 
       # Requests one reply to the history as it stands and appends it. Its
@@ -72,7 +72,7 @@ module Cosmos
       # @raise [HistoryError] (+:dangling_tool_use+) while tool calls are open
       def generate(&)
         refuse_open_calls!('generate')
-        cancellable { Instrumentation.with_context(chat_id: id) { request(&) } }
+        in_context { cancellable { Instrumentation.with_context(chat_id: id) { request(&) } } }
       end
 
       # Runs what the open calls of the last turn allow, as {#complete}
@@ -84,7 +84,9 @@ module Cosmos
       #
       # @return [self]
       def run_tools
-        cancellable { Instrumentation.with_context(chat_id: id) { run_open_calls } } unless pending_tool_calls.empty?
+        return self if pending_tool_calls.empty?
+
+        in_context { cancellable { Instrumentation.with_context(chat_id: id) { run_open_calls } } }
         self
       end
 
@@ -96,11 +98,13 @@ module Cosmos
       # @return [Message, nil] the reply, the last tool result added, or nil
       #   when there was nothing to do or nothing changed
       def step(&)
-        cancellable do
-          case phase
-          when :needs_generate then generate(&)
-          when :needs_tools then tools_move
-          when :waiting then pending_tasks.empty? ? nil : tools_move
+        in_context do
+          cancellable do
+            case phase
+            when :needs_generate then generate(&)
+            when :needs_tools then tools_move
+            when :waiting then pending_tasks.empty? ? nil : tools_move
+            end
           end
         end
       end
@@ -127,7 +131,7 @@ module Cosmos
       #   halted, else the last assistant message (the one whose calls wait,
       #   when the chat waits)
       def complete(&)
-        Instrumentation.chat(self) { cancellable { fallback_run { complete_steps(messages.size, &) } } }
+        in_context { Instrumentation.chat(self) { cancellable { fallback_run { complete_steps(messages.size, &) } } } }
       end
 
       # What the chat would do next, read from the transcript:
