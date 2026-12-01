@@ -94,6 +94,10 @@ pub enum EgressRoute {
     /// URL's origin, as for [`EgressRoute::Fetch`]: assets are often served
     /// from a CDN, not the provider's API root.
     MediaDownload,
+    /// A typed-field extraction request
+    /// ([`Client::extract`](crate::Client::extract)). The base URL checked
+    /// is the provider's API root, and the model is the one requested.
+    Extraction,
 }
 
 impl fmt::Display for EgressRoute {
@@ -106,6 +110,7 @@ impl fmt::Display for EgressRoute {
             Self::Fetch => "fetch",
             Self::Media => "media",
             Self::MediaDownload => "media_download",
+            Self::Extraction => "extraction",
         })
     }
 }

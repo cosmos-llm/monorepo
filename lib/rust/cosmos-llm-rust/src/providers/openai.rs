@@ -458,7 +458,7 @@ impl OpenAiProvider {
     ///
     /// Returns [`CosmosError::InvalidRequest`] if a message cannot be
     /// represented — see [`OpenAiProvider::message_to_wire`].
-    fn build_body(req: &CompletionRequest, stream: bool) -> Result<Value, CosmosError> {
+    pub(crate) fn build_body(req: &CompletionRequest, stream: bool) -> Result<Value, CosmosError> {
         let messages = Self::messages_to_wire(&req.messages, WireOptions::default())?;
 
         let mut body = json!({

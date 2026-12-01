@@ -1,4 +1,5 @@
 pub mod anthropic;
+pub mod cloudflare;
 pub mod isoquant;
 #[cfg(feature = "mock")]
 pub mod mock;
@@ -6,6 +7,7 @@ pub mod openai;
 pub mod openrouter;
 
 use crate::error::CosmosError;
+use crate::extraction::{Extraction, ExtractionRequest};
 use crate::types::{CompletionRequest, CompletionResponse, StreamChunk};
 use futures_util::Stream;
 use serde_json::Value;
@@ -135,6 +137,37 @@ pub trait Provider: Send + Sync {
     /// upstream API offers. Providers that leave
     /// [`Provider::stream_completion`] at its default must leave this `false`.
     fn supports_streaming(&self) -> bool {
+        false
+    }
+
+    /// Runs an extraction model (Cloudflare's Clairic) and returns one typed
+    /// answer per field.
+    ///
+    /// The default returns [`CosmosError::InvalidRequest`]: most providers
+    /// have no extraction models. A provider that overrides this must also
+    /// override [`Provider::supports_extraction`] to return `true`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`CosmosError`] for an invalid request, authentication
+    /// failure, network error or an unreadable response.
+    fn extract<'a>(
+        &'a self,
+        req: &'a ExtractionRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<Extraction, CosmosError>> + Send + 'a>> {
+        let _ = req;
+        let provider = self.name().to_owned();
+        Box::pin(async move {
+            Err(CosmosError::InvalidRequest {
+                provider,
+                message: "this provider has no extraction models; use cloudflare".to_owned(),
+                param: None,
+            })
+        })
+    }
+
+    /// Returns `true` if this provider implements [`Provider::extract`].
+    fn supports_extraction(&self) -> bool {
         false
     }
 }
@@ -569,6 +602,16 @@ pub fn resolve_with_base_url(
         }
         "isoquant" => {
             let mut p = isoquant::IsoquantProvider::new(key);
+            if let Some(url) = base_url {
+                p = p.with_base_url(url);
+            }
+            Ok(Box::new(p))
+        }
+        // The account id comes from CLOUDFLARE_ACCOUNT_ID; without it a
+        // base URL must be given, and requests fail with a configuration
+        // error until one is.
+        "cloudflare" | "workers_ai" => {
+            let mut p = cloudflare::CloudflareProvider::new(key, None);
             if let Some(url) = base_url {
                 p = p.with_base_url(url);
             }

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- A Cloudflare Workers AI provider (`cloudflare`, alias `workers_ai`). Chat
+  and streaming use Workers AI's OpenAI-compatible root,
+  `accounts/<id>/ai/v1`. `Client::extract` and the new `Provider::extract`
+  run the Clairic extraction model on the native `ai/run/@cf/cloudflare/clairic`
+  route and return an `Extraction` (typed answers, usage, `truncated`), built
+  from an `ExtractionRequest` of `FieldSpec`s. Cloudflare's `result` envelope
+  is unwrapped and its `errors` list read for error messages. `Provider`
+  gains `extract` and `supports_extraction`, both with defaults, so other
+  implementations compile unchanged. `EgressRoute` gains `Extraction`.
+
 ### Breaking
 
 - `Message` holds typed content. `content: String` is now
