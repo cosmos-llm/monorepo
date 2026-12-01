@@ -5,7 +5,12 @@ itself is out of scope here, and so is MCP. Each file below is one piece of
 supporting work: what is missing today, a proposed design, how to test it, and
 where the reference agents in `../../../external/` solved the same problem.
 
-Files count by tens so work can be inserted without renumbering.
+Files count by tens so work can be inserted without renumbering. Finished
+files move to `done/`; the tables below still list them, linked there.
+
+Cross-language items surveyed from open-design (prompt assembly, memory,
+critique loops, run reliability, tracing, and driving external coding
+agents) live in `../../TODO/`. Many of them target these crates.
 
 ## Read first
 
@@ -28,55 +33,55 @@ independent.
 
 | | |
 |---|---|
-| [010](010-client-content-blocks.md) | `Message` holds a `String`. Replace it with typed content blocks (text, image, thinking, tool use, tool result). Most other client work depends on this. |
-| [020](020-client-reasoning.md) | Request reasoning, stream thinking deltas, replay signed thinking blocks. |
-| [030](030-client-prompt-caching.md) | Cache breakpoints, and cache read/write tokens on `Usage`. |
-| [040](040-client-cancellation.md) | Cancel an in-flight request or stream. |
-| [050](050-client-model-metadata.md) | Context window, output cap, and capability flags per model. |
+| [010](done/010-client-content-blocks.md) | `Message` holds a `String`. Replace it with typed content blocks (text, image, thinking, tool use, tool result). Most other client work depends on this. |
+| [020](done/020-client-reasoning.md) | Request reasoning, stream thinking deltas, replay signed thinking blocks. |
+| [030](done/030-client-prompt-caching.md) | Cache breakpoints, and cache read/write tokens on `Usage`. |
+| [040](done/040-client-cancellation.md) | Cancel an in-flight request or stream. |
+| [050](done/050-client-model-metadata.md) | Context window, output cap, and capability flags per model. |
 
 ### Agent loop (`cosmos-llm-tool`)
 
 | | |
 |---|---|
-| [060](060-loop-streaming-events.md) | Stream the model turn through the loop, and emit owned events over a channel. |
-| [070](070-loop-thread.md) | A conversation that outlives one `run()`, with queued user input. |
-| [080](080-loop-approvals.md) | Ask a policy, and through it the user, before a tool runs. |
-| [090](090-loop-interrupts.md) | Stop a turn cleanly and leave a history every provider will accept. |
+| [060](done/060-loop-streaming-events.md) | Stream the model turn through the loop, and emit owned events over a channel. |
+| [070](done/070-loop-thread.md) | A conversation that outlives one `run()`, with queued user input. |
+| [080](done/080-loop-approvals.md) | Ask a policy, and through it the user, before a tool runs. |
+| [090](done/090-loop-interrupts.md) | Stop a turn cleanly and leave a history every provider will accept. |
 
 ### Coding tools (new crate, `cosmos-llm-coding-tools`)
 
 | | |
 |---|---|
-| [100](100-tools-filesystem-backend.md) | A filesystem trait so presets run on disk as well as on the VFS. |
-| [110](110-tools-edit.md) | Exact-match edit, multi-edit, and write with a read-before-write guard. |
-| [120](120-tools-shell.md) | Shell tool: persistent cwd, timeout, background jobs, truncated output. |
-| [130](130-tools-file-tracking.md) | Track reads and writes for staleness checks, turn diffs, and undo. |
-| [140](140-tools-search.md) | Ignore-aware glob/grep on disk, and fuzzy path search for `@` mentions. |
+| [100](done/100-tools-filesystem-backend.md) | A filesystem trait so presets run on disk as well as on the VFS. |
+| [110](done/110-tools-edit.md) | Exact-match edit, multi-edit, and write with a read-before-write guard. |
+| [120](done/120-tools-shell.md) | Shell tool: persistent cwd, timeout, background jobs, truncated output. |
+| [130](done/130-tools-file-tracking.md) | Track reads and writes for staleness checks, turn diffs, and undo. |
+| [140](done/140-tools-search.md) | Ignore-aware glob/grep on disk, and fuzzy path search for `@` mentions. |
 
 ### Safety
 
 | | |
 |---|---|
-| [150](150-safety-policy.md) | Approval modes, command classification, path scoping. OS sandboxing deferred. |
+| [150](done/150-safety-policy.md) | Approval modes, command classification, path scoping. OS sandboxing deferred. |
 
 ### Context (`cosmos-llm-context` and the new core crate)
 
 | | |
 |---|---|
-| [160](160-context-token-accounting.md) | Know how full the window is before sending. |
-| [170](170-context-compaction.md) | Summarize old turns when the window fills. |
-| [180](180-context-tool-output-limits.md) | Cap tool output; spill the rest where the model can page through it. |
-| [190](190-context-project-instructions.md) | Load `AGENTS.md`/`CLAUDE.md` and environment facts into the system prompt. |
+| [160](done/160-context-token-accounting.md) | Know how full the window is before sending. |
+| [170](done/170-context-compaction.md) | Summarize old turns when the window fills. |
+| [180](done/180-context-tool-output-limits.md) | Cap tool output; spill the rest where the model can page through it. |
+| [190](done/190-context-project-instructions.md) | Load `AGENTS.md`/`CLAUDE.md` and environment facts into the system prompt. |
 
 ### Core (new crate, `cosmos-llm-agent-core`)
 
 | | |
 |---|---|
-| [200](200-core-session-persistence.md) | Append-only session log; resume, continue, fork. |
-| [210](210-core-protocol.md) | Ops in, events out: the boundary a TUI, headless mode, or editor plugin drives. |
-| [220](220-core-headless.md) | `exec` mode: one prompt, JSONL or plain output, exit code. |
-| [230](230-core-commands-and-hooks.md) | Slash commands from markdown files; pre/post tool hooks. |
-| [240](240-core-subagents.md) | A `task` tool that runs a child loop with a narrower toolset. |
+| [200](done/200-core-session-persistence.md) | Append-only session log; resume, continue, fork. |
+| [210](done/210-core-protocol.md) | Ops in, events out: the boundary a TUI, headless mode, or editor plugin drives. |
+| [220](done/220-core-headless.md) | `exec` mode: one prompt, JSONL or plain output, exit code. |
+| [230](done/230-core-commands-and-hooks.md) | Slash commands from markdown files; pre/post tool hooks. |
+| [240](done/240-core-subagents.md) | A `task` tool that runs a child loop with a narrower toolset. |
 
 ## Target layering
 
