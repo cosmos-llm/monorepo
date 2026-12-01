@@ -67,6 +67,7 @@
 //! | `ANTHROPIC_API_KEY` or `CLLM__ANTHROPIC__API_KEY` | Anthropic |
 //! | `OPENROUTER_API_KEY` or `CLLM__OPENROUTER__API_KEY` | OpenRouter |
 //! | `ISOQUANT_API_KEY` or `CLLM__ISOQUANT__API_KEY` | Isoquant |
+//! | `CLOUDFLARE_API_TOKEN` or `CLLM__CLOUDFLARE__API_KEY`, plus `CLOUDFLARE_ACCOUNT_ID` | Cloudflare Workers AI |
 //!
 //! Each provider also accepts a `*_BASE_URL` variable
 //! (`OPENAI_BASE_URL` / `CLLM__OPENAI__BASE_URL`, and so on) to override its
@@ -99,6 +100,10 @@
 //! | `anthropic` | ✓ | ✓ | ✓ | ✓ (static list) |
 //! | `openrouter` | ✓ | ✓ | ✓ | ✓ |
 //! | `isoquant` | ✓ | ✓ | ✓ | ✓ |
+//! | `cloudflare` | ✓ | ✓ | ✓ | — |
+//!
+//! `cloudflare` also runs extraction models (Clairic) through
+//! [`Client::extract`]; see the [`extraction`] module.
 //!
 //! [`Client::can_stream`] reports whether the active provider implements
 //! streaming.
@@ -132,6 +137,7 @@ pub mod config;
 pub mod content;
 pub mod egress;
 pub mod error;
+pub mod extraction;
 pub mod failure;
 pub mod health;
 pub mod integrity;
@@ -153,6 +159,7 @@ pub use config::Config;
 pub use content::{CacheHint, ContentBlock, ImageSource, Role};
 pub use egress::{url_origin, EgressDenial, EgressMode, EgressPolicy, EgressRoute};
 pub use error::{CosmosError, SYSTEM};
+pub use extraction::{Extraction, ExtractionAnswer, ExtractionRequest, FieldSpec, FieldType};
 pub use failure::{classify_error, classify_text, ErrorClass, FailureCategory};
 pub use health::{HealthMark, HealthSource, ModelHealth};
 pub use integrity::{

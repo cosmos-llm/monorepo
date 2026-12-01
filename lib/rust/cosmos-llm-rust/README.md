@@ -10,9 +10,43 @@ A unified Rust client for multiple LLM providers. Part of the [Cosmos-LLM](https
 | `anthropic` | ✓ | ✓ | ✓ | ✓ (static list) |
 | `openrouter` | ✓ | ✓ | ✓ | ✓ |
 | `isoquant` | ✓ | ✓ | ✓ | ✓ |
+| `cloudflare` | ✓ | ✓ | ✓ | — |
 
 `Client::can_stream()` reports whether the active provider implements
 streaming.
+
+`cloudflare` (alias `workers_ai`) speaks Workers AI's OpenAI-compatible
+endpoint for `@cf/...` chat models. It needs `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`.
+
+## Typed extraction (Cloudflare Clairic)
+
+Clairic is not a chat model. It reads a text `state` (or images, or PDFs)
+and returns one typed value per field, or `null` when the input does not say:
+
+```rust
+use cosmos_llm::{Client, ExtractionRequest, FieldSpec, FieldType};
+use serde_json::json;
+
+#[tokio::main]
+async fn main() -> Result<(), cosmos_llm::CosmosError> {
+    let client = Client::new("cloudflare", std::env::var("CLOUDFLARE_API_TOKEN").unwrap())?;
+    let req = ExtractionRequest::new("Acme invoice. Total due: $1,234.50 by March 3.")
+        .field("total", FieldSpec::new(FieldType::Number).with("decimals", json!(2)))
+        .field("due", FieldSpec::new(FieldType::Date))
+        .with_reference_date("2026-01-01");
+
+    let x = client.extract(req).await?;
+    println!("{:?}", x.get("total"));           // Some(Number(1234.5))
+    println!("{:?}", x.answer("due").unwrap().guess);
+    Ok(())
+}
+```
+
+Field options go to Cloudflare as given. Everything else the model returns
+for an answer (`p_null`, estimate quantiles, ...) is in `answer.rest`.
+Egress policies see the request as `EgressRoute::Extraction`. Other
+providers return `CosmosError::InvalidRequest` from `extract`.
 
 ## Installation
 

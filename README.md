@@ -26,7 +26,7 @@ The Ruby set is the most developed, followed by the Rust crates, then the JS and
 
 | Crate | Purpose |
 |-------|---------|
-| `cosmos-llm` | Unified async client for OpenAI and Anthropic (completions, streaming) |
+| `cosmos-llm` | Unified async client for OpenAI, Anthropic, OpenRouter, Isoquant and Cloudflare Workers AI (completions, streaming, Clairic extraction) |
 | `cosmos-llm-context` | DSL for composing agentic LLM contexts |
 | `cosmos-llm-tool` | Function-calling layer with optional web fetch feature |
 | `cosmos-llm-virtual-filesystem` | Minimal in-memory virtual filesystem with serde support |

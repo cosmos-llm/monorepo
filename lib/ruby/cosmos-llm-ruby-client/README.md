@@ -304,6 +304,38 @@ Cosmos-LLM supports the following LLM providers:
 - **OpenAI-compatible** (`:openai_compatible`) - any chat-completions server at a
   base URL you give: vLLM, llama.cpp, LM Studio, LiteLLM, a company gateway
 - **Ollama** (`:ollama`) - a local Ollama server, `http://localhost:11434/v1` by default
+- **Cloudflare Workers AI** (`:cloudflare`) - `@cf/...` chat and embedding models, and
+  the Clairic extraction model (see below). Needs `CLOUDFLARE_ACCOUNT_ID` and
+  `CLOUDFLARE_API_TOKEN`
+
+### Typed extraction (Cloudflare Clairic)
+
+Clairic is not a chat model. It reads a text `state` (or images, or PDFs) and
+returns one typed value per field you ask for, or `nil` when the input does not
+say. `extract` returns a `Cosmos::Llm::Extraction`:
+
+```ruby
+cf = Cosmos::Llm.new(:cloudflare)
+x = cf.extract(
+  state: 'Acme invoice #42. Total due: $1,234.50 by March 3.',
+  reference_date: '2026-01-01',
+  fields: {
+    vendor: { type: 'text' },
+    total: { type: 'number', decimals: 2 },
+    due: { type: 'date' }
+  }
+)
+x[:total]                  # => 1234.5
+x.answer(:due).confidence
+x.values                   # => { "vendor" => "Acme", "total" => 1234.5, "due" => "2026-03-03" }
+x.usage.prompt_tokens      # billed input tokens, across every pass
+```
+
+Field specs go to Cloudflare as given (`text`, `number`, `date`, `time`,
+`datetime`, `duration`, `boolean`, `enum`, `object`, `list`, `compute`,
+`estimate`, `forecast`, with each type's options). Everything else the model
+returns for an answer (`p_null`, `span_method`, estimate quantiles ...) is in
+`answer.raw`. Egress policies see it as the `:extraction` route.
 
 ### Custom endpoints and local models
 

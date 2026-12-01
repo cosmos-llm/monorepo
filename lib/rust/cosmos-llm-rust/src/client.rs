@@ -3,6 +3,7 @@ use retry_policy::RetryPolicy;
 use crate::config::Config;
 use crate::egress::{EgressPolicy, EgressRoute};
 use crate::error::CosmosError;
+use crate::extraction::{Extraction, ExtractionRequest};
 use std::future::Future;
 
 use tokio_util::sync::CancellationToken;
@@ -505,6 +506,43 @@ impl Client {
         // Racing the whole retry loop, not each attempt, is what cancels a
         // backoff sleep: dropping the loop drops the sleep with it.
         race_cancel(token.as_ref(), attempts).await
+    }
+
+    /// Runs an extraction model (Cloudflare's Clairic) and returns one typed
+    /// answer per field.
+    ///
+    /// Checks the egress policy (route [`EgressRoute::Extraction`]) and
+    /// retries under the client's retry policy, as [`Client::completion`]
+    /// does. The client's default model is a chat model, so it is not used:
+    /// the request names its own (`clairic` by default).
+    ///
+    /// # Errors
+    ///
+    /// [`CosmosError::InvalidRequest`] for a provider with no extraction
+    /// models or a request with no fields or nothing to read; otherwise as
+    /// for [`Client::completion`].
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use cosmos_llm::{Client, ExtractionRequest, FieldSpec, FieldType};
+    ///
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new("cloudflare", "cf-token").unwrap();
+    /// let req = ExtractionRequest::new("Due 3 May").field("due", FieldSpec::new(FieldType::Date));
+    /// let x = client.extract(req).await.unwrap();
+    /// println!("{:?}", x.get("due"));
+    /// # })
+    /// ```
+    pub async fn extract(&self, req: ExtractionRequest) -> Result<Extraction, CosmosError> {
+        self.check_egress(EgressRoute::Extraction, Some(&req.model))?;
+        let Some(policy) = self.retry.as_ref() else {
+            return self.provider.extract(&req).await;
+        };
+        policy
+            .run(|| self.provider.extract(&req))
+            .await
+            .map_err(retry_policy::RetryError::into_last_error)
     }
 
     /// Sends a chat conversation and returns the provider response.

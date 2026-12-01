@@ -36,7 +36,9 @@ class TestProviderSmoke < Minitest::Test
     huggingface: [{}, 'm', 'https://api-inference.huggingface.co/models/m', BEARER, PR::HuggingfaceInference],
     openai_compatible: [{ base_url: 'http://gw.test:8000/v1' }, 'm', 'http://gw.test:8000/v1/chat/completions',
                         BEARER, PR::ChatCompletions],
-    ollama: [{}, 'm', 'http://localhost:11434/v1/chat/completions', BEARER, PR::ChatCompletions]
+    ollama: [{}, 'm', 'http://localhost:11434/v1/chat/completions', BEARER, PR::ChatCompletions],
+    cloudflare: [{ account_id: 'acct' }, 'm', 'https://api.cloudflare.com/client/v4/accounts/acct/ai/v1/chat/completions',
+                 BEARER, PR::WorkersAi]
   }.freeze
 
   def setup

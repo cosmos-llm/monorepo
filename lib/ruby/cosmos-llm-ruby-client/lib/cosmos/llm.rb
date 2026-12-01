@@ -223,6 +223,7 @@ require 'cosmos/llm/config_context'
 
 require 'cosmos/llm/usage'
 require 'cosmos/llm/embedding'
+require 'cosmos/llm/extraction'
 require 'cosmos/llm/model_registry'
 require 'cosmos/llm/media'
 require 'cosmos/llm/message'

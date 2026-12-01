@@ -8,6 +8,7 @@
 
 require 'cosmos/llm/providers/openai'
 require 'cosmos/llm/providers/anthropic'
+require 'cosmos/llm/providers/cloudflare'
 require 'cosmos/llm/providers/cohere'
 require 'cosmos/llm/providers/groq'
 require 'cosmos/llm/providers/huggingface'
@@ -165,6 +166,7 @@ module Cosmos
       register(:openai_compatible, OpenAICompatible, aliases: %i[openaicompatible])
       register(:ollama, Ollama)
       register(:scripted, Scripted)
+      register(:cloudflare, Cloudflare, aliases: %i[workers_ai workersai])
     end
   end
 end
