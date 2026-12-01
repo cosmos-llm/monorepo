@@ -1,5 +1,16 @@
 ## [Unreleased]
 
+- Added: a Cloudflare Workers AI provider (`:cloudflare`, alias `:workers_ai`). Chat,
+  streaming and embeddings use Workers AI's OpenAI-compatible endpoints under
+  `accounts/<id>/ai/v1`. `Cloudflare#extract` and `Client#extract` call the Clairic
+  extraction model on the native `ai/run/@cf/cloudflare/clairic` route and return a
+  `Cosmos::Llm::Extraction` (typed answers, usage, `truncated`). Cloudflare's `result`
+  envelope is unwrapped, and its `errors` list is read for error messages. The account
+  id comes from `account_id:`, the `cloudflare` configuration's `account_id`, or
+  `CLOUDFLARE_ACCOUNT_ID`; the token from `CLOUDFLARE_API_TOKEN` or
+  `CLOUDFLARE_AUTH_TOKEN`. A `base_url:` pointing at AI Gateway works for both routes.
+  Egress policies gain an `:extraction` route (Rust: `EgressRoute::Extraction`).
+
 - Added: the `prompt_digest` event is sent (1101 item 5). `Chat#report_prompt_digest(digest,
   previous: nil)` sends a `PromptDigestEvent` with the digest and its drift from the last
   digest the chat reported (or `previous:`, a digest or its `to_h`): `new_session` for the

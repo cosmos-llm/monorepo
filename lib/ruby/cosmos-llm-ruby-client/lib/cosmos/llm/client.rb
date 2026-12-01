@@ -327,6 +327,37 @@ module Cosmos
         Embedding.new(vectors: vectors, model: model, provider: provider, usage: usage)
       end
 
+      # Runs an extraction model (Cloudflare's Clairic) over +state+ and
+      # returns an {Extraction}: one typed answer per field. Goes through
+      # the egress policy (route +:extraction+) and sends +request+ /
+      # +usage+ events. The client's own +model+ is a chat model, so it is
+      # not used; the provider's default extraction model is.
+      #
+      # @param fields [Hash] field name => spec (+type:+ and its options)
+      # @param state [String, nil]
+      # @param model [String, nil] defaults to the provider's
+      # @param options [Hash] +images:+, +documents:+, +reference_date:+,
+      #   +options:+
+      # @return [Extraction]
+      # @raise [UnsupportedOperationError] when the provider has no
+      #   extraction models
+      # @example
+      #   Cosmos::Llm.new(:cloudflare).extract(state: 'Due 3 May', fields: { due: { type: 'date' } })[:due]
+      def extract(fields:, state: nil, model: nil, **options)
+        ensure_provider!
+        unless @provider.respond_to?(:extract)
+          raise UnsupportedOperationError.new(provider: provider_slug, operation: :extract,
+                                              reason: 'this provider has no extraction models; use :cloudflare')
+        end
+
+        params = { fields: fields, state: state, **options }
+        params[:model] = model if model
+        @context.use do
+          check_egress!(:extraction, params)
+          instrumented(:extraction, params) { @provider.extract(**params) }
+        end
+      end
+
       # Performs a streaming completion request
       #
       # @param params [Hash] The streaming parameters

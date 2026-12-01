@@ -53,8 +53,11 @@ module Cosmos
       # polling and cancelling, checked against the media provider's API
       # root and the model; +:media_download+ for fetching a finished asset,
       # checked against the asset URL's origin ({.url_origin}), since assets
-      # are often on a CDN.
-      ROUTES = %i[completion stream models embedding attachment mcp search fetch media media_download].freeze
+      # are often on a CDN. +:extraction+ is a typed-field extraction
+      # request ({Client#extract}), checked against the provider's API root
+      # and the model, as the Rust +EgressRoute::Extraction+.
+      ROUTES = %i[completion stream models embedding extraction attachment mcp search fetch media
+                  media_download].freeze
 
       # Why a request was denied. {#to_h} gives the Rust tagged shape,
       # e.g. +{ "type" => "base_url_not_allowed", "base_url" => "https://x/v1" }+.
