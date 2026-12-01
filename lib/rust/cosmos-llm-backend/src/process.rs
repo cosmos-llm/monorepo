@@ -31,6 +31,14 @@ pub enum SpawnError {
     /// An MCP config file ([`Invocation::files`]) could not be written.
     #[error(transparent)]
     Injected(#[from] InjectError),
+    /// A scratch file or the run's own directory could not be made.
+    #[error("could not create {path}: {source}")]
+    Scratch {
+        /// The file or directory.
+        path: PathBuf,
+        /// The error.
+        source: std::io::Error,
+    },
     /// The executable could not be started.
     #[error("could not start {program}: {source}")]
     Spawn {
@@ -78,6 +86,56 @@ pub struct BackendProcess {
     prompt_file: Option<PathBuf>,
     /// Put back after the child is gone (fields drop in order).
     _written: WrittenFiles,
+    /// Scratch files and the run's own directory, removed last.
+    _scratch: Scratch,
+}
+
+/// Paths made for one run, removed on drop: files, then a directory with
+/// everything in it.
+#[derive(Debug, Default)]
+struct Scratch {
+    files: Vec<PathBuf>,
+    dir: Option<PathBuf>,
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for f in &self.files {
+            let _ = std::fs::remove_file(f);
+        }
+        if let Some(d) = &self.dir {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
+/// Makes the run's directory and writes its scratch files. Neither may
+/// exist already, so a planted file or link is never followed.
+fn make_scratch(inv: &Invocation) -> Result<Scratch, SpawnError> {
+    let mut scratch = Scratch::default();
+    if inv.temp_cwd {
+        std::fs::create_dir(&inv.cwd).map_err(|source| SpawnError::Scratch {
+            path: inv.cwd.clone(),
+            source,
+        })?;
+        scratch.dir = Some(inv.cwd.clone());
+    }
+    for f in &inv.scratch_files {
+        use std::io::Write;
+        let written = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&f.path)
+            .and_then(|mut file| file.write_all(f.contents.as_bytes()));
+        if let Err(source) = written {
+            return Err(SpawnError::Scratch {
+                path: f.path.clone(),
+                source,
+            });
+        }
+        scratch.files.push(f.path.clone());
+    }
+    Ok(scratch)
 }
 
 /// Starts an invocation: writes the prompt file if there is one, spawns the
@@ -94,6 +152,7 @@ pub struct BackendProcess {
 ///
 /// See [`SpawnError`].
 pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
+    let scratch = make_scratch(inv)?;
     if let Some(file) = &inv.prompt_file {
         tokio::fs::write(&file.path, &file.contents)
             .await
@@ -194,6 +253,7 @@ pub async fn spawn(inv: &Invocation) -> Result<BackendProcess, SpawnError> {
         stdin_lines,
         prompt_file: inv.prompt_file.as_ref().map(|f| f.path.clone()),
         _written: written,
+        _scratch: scratch,
     })
 }
 

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Tool policies, isolation and predict models (1030-1034)
+
+- `ToolPolicy`, `ToolGrant` and a spec `tool_policy` block (`ToolPolicySpec`),
+  lowered by `Policy.lower` for Claude Code, Codex, OpenCode and Gemini CLI as
+  the Rust `policy` module does; the output matches its
+  `policy_lowerings.json` golden and `ToolPolicy#digest` matches Rust's.
+  `Turn#tool_policy`, the `{policy_arg}` placeholder, `PolicyRefused`.
+- OpenCode's `approvals` is now `denies` (shared data). A supervised turn
+  without tools gets an empty policy where the CLI can say so.
+- The canary (`Verify`, `Detector#verify_policy`, `PolicyCheck`,
+  `Fingerprint`): `plan` refuses an unverified policy (`PolicyUnverified`)
+  unless `allow_unverified_policy: true`. `Detected#verified_policies`,
+  `#with_verified_policy`, `#with_check`.
+- `Turn#isolated` with the `isolated` and `no_tool_bundle` conditions; an
+  isolated turn with an empty `cwd` runs in a fresh directory removed
+  afterwards (`Invocation#temp_cwd`). `Turn#system_prompt` and `Turn#effort`
+  (`{system_prompt}`, `{effort}`). `InvalidTurn` for an isolated resume or an
+  effort that is not a plain word.
+- `Invocation#scratch_files` (written create-exclusive, removed after the
+  run) and `Invocation#policy`.
+- `HarnessModel`: an installed CLI as a cosmos-llm-predict client, with
+  `HarnessError` answering `retryable?`. The gem does not depend on predict.
+
 ### Host protocols: ACP and the JSONL profile (1133)
 
 - `Acp::Server` holds the pure agent side of ACP, as the Rust

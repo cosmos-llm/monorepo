@@ -9,10 +9,11 @@ module Cosmos
       BACKEND_SET_V = 1
 
       # The placeholders an {ArgRule} may use.
-      PLACEHOLDERS = %w[model prompt prompt_file resume_id session_id cwd dir image mcp_arg].freeze
+      PLACEHOLDERS = %w[model prompt prompt_file resume_id session_id cwd dir image mcp_arg policy_arg system_prompt
+                        effort].freeze
 
       # The placeholders that repeat the rule once per value.
-      REPEATING = %w[dir image mcp_arg].freeze
+      REPEATING = %w[dir image mcp_arg policy_arg].freeze
 
       # The stream formats a spec may name. Mirrors the Rust +StreamFormat+.
       STREAM_FORMATS = %i[claude_stream_json codex_json opencode_json gemini_stream_json acp_json_rpc
@@ -51,8 +52,12 @@ module Cosmos
       # How a {ModelSource} command's output is read.
       MODEL_LIST_FORMATS = %i[lines json].freeze
 
-      # The kinds of {Condition}.
-      CONDITION_TYPES = %i[capability not_capability unattended supervised resuming fresh steering].freeze
+      # The kinds of {Condition}. +:isolated+ holds for an isolated turn
+      # ({Turn#isolated}, -1032); +:no_tool_bundle+ when the turn hands the
+      # backend no MCP servers, so a flag that drops every other server is
+      # safe.
+      CONDITION_TYPES = %i[capability not_capability unattended supervised resuming fresh steering isolated
+                           no_tool_bundle].freeze
 
       # Helpers for reading the serde shape.
       # @api private
@@ -340,6 +345,11 @@ module Cosmos
       #   {dir}          each extra directory; the rule repeats once per directory
       #   {image}        each image path; the rule repeats once per image
       #   {mcp_arg}      each MCP lowering argument (-1132, {Mcp.lower})
+      #   {policy_arg}   each tool-policy lowering argument (-1031,
+      #                  {Policy.lower}); the rule repeats once per argument
+      #   {system_prompt} {Turn#system_prompt}; without a rule for it, the
+      #                  system prompt goes at the top of the prompt
+      #   {effort}       {Turn#effort}; without a rule for it, it is not sent
       #
       # Substitution is a single pass, so a prompt that contains +{model}+ is
       # passed through untouched.
@@ -350,12 +360,15 @@ module Cosmos
       #     'prompt_delivery' => { 'methods' => ['arg'] }, 'stream_format' => 'plain'
       #   )
       #   spec.validate # => []
+      #
+      # +tool_policy+ is a {ToolPolicySpec}: how the CLI expresses a
+      # {ToolPolicy} (-1031). Without one, a policy is refused.
       BackendSpec = Data.define(:id, :name, :bins, :version_args, :auth_probe, :models, :help_args,
                                 :probe_args_prefix, :capabilities_probe, :args, :prompt_delivery, :stream_format,
-                                :approvals, :mcp_injection, :resume, :steering, :env) do
+                                :approvals, :mcp_injection, :tool_policy, :resume, :steering, :env) do
         def initialize(id:, bins:, args:, stream_format:, name: '', version_args: ['--version'], auth_probe: nil,
                        models: ModelSource.new, help_args: ['--help'], probe_args_prefix: [], capabilities_probe: [],
-                       prompt_delivery: PromptDelivery.new, approvals: :none, mcp_injection: :none,
+                       prompt_delivery: PromptDelivery.new, approvals: :none, mcp_injection: :none, tool_policy: nil,
                        resume: ResumeSpec.new, steering: Steering.new, env: {})
           super(id: id.to_s, name: name.to_s, bins: Wire.strings(bins, 'bins'),
                 version_args: Wire.strings(version_args, 'version_args'), auth_probe: auth_probe, models: models,
@@ -364,7 +377,8 @@ module Cosmos
                 capabilities_probe: capabilities_probe.freeze, args: args.freeze, prompt_delivery: prompt_delivery,
                 stream_format: Wire.enum(stream_format, STREAM_FORMATS, 'stream format'),
                 approvals: Wire.enum(approvals, APPROVAL_ROUTINGS, 'approval routing'),
-                mcp_injection: Wire.enum(mcp_injection, MCP_INJECTIONS, 'mcp injection'), resume: resume,
+                mcp_injection: Wire.enum(mcp_injection, MCP_INJECTIONS, 'mcp injection'),
+                tool_policy: tool_policy.is_a?(Hash) ? ToolPolicySpec.from_h(tool_policy) : tool_policy, resume: resume,
                 steering: steering, env: env.to_h { |k, v| [k.to_s, v.to_s] }.freeze)
         end
 
@@ -384,7 +398,8 @@ module Cosmos
               args: h.fetch('args').map { |r| ArgRule.from_h(r) },
               prompt_delivery: PromptDelivery.from_h(h['prompt_delivery']), stream_format: h.fetch('stream_format'),
               approvals: h['approvals'] || :none, mcp_injection: h['mcp_injection'] || :none,
-              resume: ResumeSpec.from_h(h['resume']), steering: Steering.from_h(h['steering']), env: h['env'] || {})
+              tool_policy: ToolPolicySpec.from_h(h['tool_policy']), resume: ResumeSpec.from_h(h['resume']),
+              steering: Steering.from_h(h['steering']), env: h['env'] || {})
         end
 
         # The display name, falling back to the id.
@@ -415,6 +430,7 @@ module Cosmos
           if mcp_injection == :codex_config_args && !used.include?('mcp_arg')
             errors << 'mcp_injection codex_config_args but no rule uses {mcp_arg}'
           end
+          validate_policy(errors, used)
           validate_delivery(errors, used)
           validate_steering(errors)
           errors
@@ -436,6 +452,7 @@ module Cosmos
           hash['stream_format'] = stream_format.to_s
           hash['approvals'] = approvals.to_s
           hash['mcp_injection'] = mcp_injection.to_s unless mcp_injection == :none
+          hash['tool_policy'] = tool_policy.to_h if tool_policy
           hash['resume'] = resume.to_h unless resume.none?
           hash['steering'] = steering.to_h unless steering.none?
           hash['env'] = env unless env.empty?
@@ -460,6 +477,17 @@ module Cosmos
             used.concat(names)
           end
           used
+        end
+
+        def validate_policy(errors, used)
+          if tool_policy
+            errors.concat(tool_policy.problems)
+            if tool_policy.uses_args? && !used.include?('policy_arg')
+              errors << 'tool_policy renders arguments but no rule uses {policy_arg}'
+            end
+          elsif used.include?('policy_arg')
+            errors << 'a rule uses {policy_arg} but there is no tool_policy'
+          end
         end
 
         def validate_delivery(errors, used)

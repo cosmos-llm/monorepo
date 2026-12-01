@@ -1,0 +1,26 @@
+{
+  :claude {
+    :args ["--tools" "WebSearch,WebFetch,Bash" "--allowedTools" "WebSearch,WebFetch,Bash(djb-exa *),Bash(djb-outscraper *)" "--permission-mode" "dontAsk"]
+  }
+  :codex {
+    :args ["--search" "--sandbox" "read-only" "-c" "approval_policy=\"never\""]
+  }
+  :gemini {
+    :args ["--policy" "/scratch/policy.toml"]
+    :files [
+      {:contents "\# Written by cosmos-llm-backend for one turn.\n\n[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 998\n\n[[rule]]\ntoolName = \"run_shell_command\"\ncommandPrefix = [\"djb-exa\", \"djb-outscraper\"]\ndecision = \"allow\"\npriority = 999\n\n[[rule]]\ntoolName = [\"google_web_search\", \"web_fetch\"]\ndecision = \"allow\"\npriority = 999\n" :path "/scratch/policy.toml"}
+    ]
+  }
+  :opencode {
+    :env_json {
+      :OPENCODE_CONFIG_CONTENT {
+        :permission {
+          :bash {:* "deny" "djb-exa *" "allow" "djb-outscraper *" "allow"}
+          :edit "deny"
+          :webfetch "allow"
+        }
+        :tools {:bash true :edit false :glob false :grep false :list false :patch false :read false :task false :todoread false :todowrite false :webfetch true :write false}
+      }
+    }
+  }
+}

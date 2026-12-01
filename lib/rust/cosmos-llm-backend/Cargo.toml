@@ -24,12 +24,17 @@ acp = []
 # agent, every call approved by our approver, reached through a loopback
 # relay (`cosmos-llm-mcp-relay`). Bundles and their lowering need no feature.
 mcp = ["tokio/net", "tokio/io-std", "dep:getrandom"]
+# `harness::HarnessModel`: an installed CLI as a `cosmos_llm_predict`
+# `LanguageModel`. Predict does not depend on this crate.
+predict = ["dep:cosmos-llm-predict", "dep:cosmos-llm-adapter"]
 
 [dependencies]
 # `AgentEvent`, the stream every normalizer produces, and the client crate's
 # `CancellationToken`.
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false }
 cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"] }
+cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", default-features = false, optional = true }
+cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false, optional = true }
 futures-util = "0.3"
 # The tool server's per-run bearer token.
 getrandom = { version = "0.2", optional = true }
@@ -52,6 +57,10 @@ tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process", "io-util", "fs"] }
 
 [[bin]]
+name = "cosmos-llm-backend"
+path = "src/bin/cosmos-llm-backend.rs"
+
+[[bin]]
 name = "cosmos-llm-mcp-relay"
 path = "src/bin/cosmos-llm-mcp-relay.rs"
 required-features = ["mcp"]
@@ -65,6 +74,10 @@ required-features = ["acp", "mcp"]
 name = "acp_fake"
 harness = false
 required-features = ["acp"]
+
+[[test]]
+name = "harness_fake"
+required-features = ["predict"]
 
 [[test]]
 name = "codex_app_fake"

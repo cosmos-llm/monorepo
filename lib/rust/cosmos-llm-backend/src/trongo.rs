@@ -35,5 +35,21 @@ pub fn from_trongo<T: DeserializeOwned>(src: &str) -> Result<T, String> {
 /// Returns a message when `ir` cannot be serialized.
 pub fn to_trongo<T: Serialize>(ir: &T) -> Result<String, String> {
     let v = serde_json::to_value(ir).map_err(|e| e.to_string())?;
-    Ok(trongoscript::to_trongo_source_pretty(&v))
+    Ok(trongoscript::to_trongo_source_pretty(&sorted(v)))
+}
+
+/// `v` with every object's keys in sorted order, so the dump is the same
+/// whether or not another crate in the build turns on serde_json's
+/// `preserve_order`.
+fn sorted(v: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
 }

@@ -63,6 +63,11 @@ pub struct Detected {
     /// What went wrong or was assumed along the way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
+    /// Digests of the tool policies a canary showed to hold on this
+    /// executable ([`crate::verify`]). [`plan`](crate::plan) refuses any
+    /// other policy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verified_policies: Vec<String>,
 }
 
 impl Detected {
@@ -79,6 +84,7 @@ impl Detected {
             models: Vec::new(),
             models_source: ModelsSource::Static,
             diagnostics: Vec::new(),
+            verified_policies: Vec::new(),
         }
     }
 
@@ -95,6 +101,23 @@ impl Detected {
     /// Whether the capability was detected.
     pub fn has(&self, capability: &str) -> bool {
         self.capabilities.get(capability).copied().unwrap_or(false)
+    }
+
+    /// Whether a canary passed for the policy with this
+    /// [digest](crate::policy::ToolPolicy::digest).
+    pub fn policy_verified(&self, digest: &str) -> bool {
+        self.verified_policies.iter().any(|d| d == digest)
+    }
+
+    /// Records that a canary passed for `policy`, for callers that ran one
+    /// themselves or keep results across processes.
+    #[must_use]
+    pub fn with_verified_policy(mut self, policy: &crate::policy::ToolPolicy) -> Self {
+        let digest = policy.digest();
+        if !self.policy_verified(&digest) {
+            self.verified_policies.push(digest);
+        }
+        self
     }
 
     /// Sets a capability, for callers that know better than the probe.
@@ -216,7 +239,7 @@ impl DetectOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct CacheKey {
+pub(crate) struct CacheKey {
     spec: String,
     path: PathBuf,
     len: u64,
@@ -228,6 +251,9 @@ struct CacheKey {
 pub struct Detector {
     options: DetectOptions,
     cache: Mutex<HashMap<CacheKey, Detected>>,
+    /// Canary results by executable and policy digest
+    /// ([`crate::verify`]).
+    checks: Mutex<HashMap<(CacheKey, String), crate::verify::PolicyCheck>>,
 }
 
 impl Detector {
@@ -236,6 +262,7 @@ impl Detector {
         Self {
             options,
             cache: Mutex::new(HashMap::new()),
+            checks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -262,8 +289,9 @@ impl Detector {
         };
         let key = cache_key(spec, &path);
         if let Some(key) = &key {
-            if let Some(hit) = self.cache.lock().expect("cache lock").get(key) {
-                return hit.clone();
+            let hit = self.cache.lock().expect("cache lock").get(key).cloned();
+            if let Some(hit) = hit {
+                return self.with_passed_checks(key, hit);
             }
         }
         let detected = probe_spec(spec, path, &self.options).await;
@@ -272,22 +300,63 @@ impl Detector {
             .diagnostics
             .iter()
             .any(|d| d.code == DiagnosticCode::ProbeTimedOut);
-        if let (Some(key), false) = (key, timed_out) {
+        if let (Some(key), false) = (&key, timed_out) {
             self.cache
                 .lock()
                 .expect("cache lock")
-                .insert(key, detected.clone());
+                .insert(key.clone(), detected.clone());
         }
+        match &key {
+            Some(key) => self.with_passed_checks(key, detected),
+            None => detected,
+        }
+    }
+
+    /// `detected` with every policy that passed its canary on this
+    /// executable.
+    fn with_passed_checks(&self, key: &CacheKey, mut detected: Detected) -> Detected {
+        let checks = self.checks.lock().expect("checks lock");
+        for ((k, digest), check) in checks.iter() {
+            if k == key && check.passed() && !detected.policy_verified(digest) {
+                detected.verified_policies.push(digest.clone());
+            }
+        }
+        detected.verified_policies.sort();
         detected
+    }
+
+    pub(crate) fn cached_check(
+        &self,
+        key: &CacheKey,
+        digest: &str,
+    ) -> Option<crate::verify::PolicyCheck> {
+        self.checks
+            .lock()
+            .expect("checks lock")
+            .get(&(key.clone(), digest.to_owned()))
+            .cloned()
+    }
+
+    pub(crate) fn store_check(
+        &self,
+        key: CacheKey,
+        digest: String,
+        check: crate::verify::PolicyCheck,
+    ) {
+        self.checks
+            .lock()
+            .expect("checks lock")
+            .insert((key, digest), check);
     }
 
     /// Forgets every cached result.
     pub fn clear(&self) {
         self.cache.lock().expect("cache lock").clear();
+        self.checks.lock().expect("checks lock").clear();
     }
 }
 
-fn cache_key(spec: &BackendSpec, path: &Path) -> Option<CacheKey> {
+pub(crate) fn cache_key(spec: &BackendSpec, path: &Path) -> Option<CacheKey> {
     let meta = std::fs::metadata(path).ok()?;
     Some(CacheKey {
         spec: serde_json::to_string(spec).ok()?,

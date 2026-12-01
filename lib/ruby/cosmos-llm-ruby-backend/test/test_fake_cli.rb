@@ -243,4 +243,51 @@ class TestFakeCli < Minitest::Test
     refute found['opencode'].available
     refute found['claude'].has?('thinking_display')
   end
+
+  def test_an_isolated_turn_runs_in_an_empty_directory_that_is_removed
+    # Prints its working directory and what is in it.
+    write_script('echo-agent', 'pwd; ls -A; echo end')
+    d = B::Detected.assume('echo', File.join(@dir, 'echo-agent'))
+    inv = B.plan(echo_spec(%w[stdin]), d, B::Turn.new(prompt: 'hi', cwd: '', uses_tools: false, isolated: true))
+    assert inv.temp_cwd
+    refute File.exist?(inv.cwd)
+
+    process = B.spawn(inv)
+    lines = process.read_to_end.lines(chomp: true)
+    assert process.wait.success?
+    assert_equal File.basename(inv.cwd), File.basename(lines[0])
+    assert_equal 'end', lines[1], "the directory was not empty: #{lines}"
+    refute File.exist?(inv.cwd), "the run's directory was left behind"
+  end
+
+  def test_a_policy_file_exists_only_while_the_run_does
+    # Prints the file named after --policy.
+    write_script('gem', 'while [ $# -gt 0 ]; do [ "$1" = "--policy" ] && cat "$2"; shift; done')
+    s = spec('id' => 'gem', 'bins' => ['gem'], 'args' => [{ 'args' => ['{policy_arg}'] }], 'stream_format' => 'plain',
+             'approvals' => 'denies',
+             'tool_policy' => { 'lowering' => 'gemini_policy_file',
+                                'grants' => { 'web_search' => ['google_web_search'] } })
+    d = B::Detected.assume('gem', File.join(@dir, 'gem'))
+    policy = B::ToolPolicy.new.grant(B::ToolGrant.web_search)
+    t = turn('hi', tool_policy: policy)
+    assert_raises(B::PolicyUnverified) { B.plan(s, d, t, prompt_dir: @dir) }
+    inv = B.plan(s, d.with_verified_policy(policy), t, prompt_dir: @dir)
+    file = inv.scratch_files.first.path
+    process = B.spawn(inv)
+    out = process.read_to_end
+    process.wait
+    assert_includes out, 'toolName = ["google_web_search"]'
+    refute File.exist?(file)
+  end
+
+  def test_a_scratch_file_that_exists_already_is_refused
+    write_script('echo-agent', 'cat')
+    planted = File.join(@dir, 'planted')
+    File.write(planted, 'mine')
+    inv = B.plan(echo_spec(%w[stdin]), B::Detected.assume('echo', File.join(@dir, 'echo-agent')),
+                 turn('x', uses_tools: false))
+    inv = inv.with(scratch_files: [B::PromptFile.new(path: planted, contents: 'theirs')])
+    assert_raises(B::SpawnError) { B.spawn(inv) }
+    assert_equal 'mine', File.read(planted)
+  end
 end

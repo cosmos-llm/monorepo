@@ -1,0 +1,9 @@
+{
+  :allow [
+    {:tool "web_search"}
+    {:tool "web_fetch"}
+    {:pattern "djb-exa *" :tool "shell"}
+    {:pattern "djb-outscraper *" :tool "shell"}
+  ]
+  :deny_rest true
+}

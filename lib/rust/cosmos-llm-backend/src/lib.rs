@@ -65,11 +65,14 @@ pub mod detect;
 pub mod driver;
 mod exec;
 pub mod framer;
+#[cfg(feature = "predict")]
+pub mod harness;
 pub mod jsonrpc;
 pub mod launch;
 pub mod mcp;
 pub mod normalize;
 pub mod pi_rpc;
+pub mod policy;
 pub mod process;
 pub mod registry;
 pub mod resume;
@@ -79,6 +82,7 @@ pub mod steer;
 pub mod tool_names;
 #[cfg(feature = "trongo")]
 pub mod trongo;
+pub mod verify;
 
 pub use detect::{
     AuthStatus, DetectOptions, Detected, Detector, Diagnostic, DiagnosticCode, ModelsSource,
@@ -89,6 +93,7 @@ pub use launch::{
     Turn,
 };
 pub use normalize::{for_format, NormalizeOptions, Normalizer};
+pub use policy::{GrantKind, PolicyError, ToolGrant, ToolPolicy, ToolPolicySpec};
 pub use process::{spawn, BackendProcess, ExitInfo, SpawnError};
 pub use registry::{LoadReport, Registry, RegistryError};
 pub use resume::{
@@ -103,3 +108,4 @@ pub use spec::{
 };
 pub use steer::{SteerHandle, SteerRefused, Steering};
 pub use tool_names::{ToolNameMap, ToolNameRule};
+pub use verify::{PolicyCheck, PolicyVerdict, VerifyOptions};

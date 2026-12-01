@@ -744,3 +744,169 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'"#,
         assert_eq!(handle.inject("x"), Err(SteerRefused::RuntimeUnsupported));
     }
 }
+
+#[tokio::test]
+async fn an_isolated_turn_runs_in_an_empty_directory_that_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    // Prints its working directory and what is in it.
+    write_script(dir.path(), "echo-agent", r#"pwd; ls -A; echo end"#);
+    let s = echo_spec(json!(["stdin"]));
+    let d = Detected::assume("echo", dir.path().join("echo-agent"));
+    let turn = Turn::new("hi", "").uses_tools(false).isolated(true);
+    let inv = plan(&s, &d, &turn, &PlanOptions::default()).unwrap();
+    assert!(inv.temp_cwd);
+    assert!(!inv.cwd.exists());
+
+    let mut proc = spawn(&inv).await.unwrap();
+    let out = String::from_utf8(proc.read_to_end().await.unwrap()).unwrap();
+    assert!(proc.wait().await.unwrap().success());
+    let mut lines = out.lines();
+    let cwd = PathBuf::from(lines.next().unwrap());
+    assert_eq!(cwd.file_name(), inv.cwd.file_name());
+    assert_eq!(
+        lines.next(),
+        Some("end"),
+        "the directory was not empty: {out}"
+    );
+
+    assert!(!inv.cwd.exists(), "the run's directory was left behind");
+}
+
+#[tokio::test]
+async fn a_policy_file_exists_only_while_the_run_does() {
+    let dir = tempfile::tempdir().unwrap();
+    // Prints the file named after `--policy`.
+    write_script(
+        dir.path(),
+        "gem",
+        r#"while [ $# -gt 0 ]; do [ "$1" = "--policy" ] && cat "$2"; shift; done"#,
+    );
+    let s = spec(json!({
+        "id": "gem",
+        "bins": ["gem"],
+        "args": [{"args": ["{policy_arg}"]}],
+        "stream_format": "plain",
+        "approvals": "denies",
+        "tool_policy": {
+            "lowering": "gemini_policy_file",
+            "grants": {"web_search": ["google_web_search"]}
+        }
+    }));
+    let d = Detected::assume("gem", dir.path().join("gem"));
+    let policy =
+        cosmos_llm_backend::ToolPolicy::new().grant(cosmos_llm_backend::ToolGrant::WebSearch);
+    let turn = Turn::new("hi", dir.path()).tool_policy(policy.clone());
+    let opts = PlanOptions::default().prompt_dir(dir.path());
+    assert!(matches!(
+        plan(&s, &d, &turn, &opts),
+        Err(LaunchError::PolicyUnverified { .. })
+    ));
+    let d = d.with_verified_policy(&policy);
+    let inv = plan(&s, &d, &turn, &opts).unwrap();
+    let file = inv.scratch_files[0].path.clone();
+    let mut proc = spawn(&inv).await.unwrap();
+    let out = String::from_utf8(proc.read_to_end().await.unwrap()).unwrap();
+    proc.wait().await.unwrap();
+    assert!(out.contains("toolName = [\"google_web_search\"]"), "{out}");
+
+    assert!(!file.exists());
+}
+
+mod canary {
+    use super::*;
+    use cosmos_llm_backend::verify::{PolicyVerdict, VerifyOptions};
+    use cosmos_llm_backend::ToolPolicy;
+
+    fn restricted_spec() -> BackendSpec {
+        spec(json!({
+            "id": "restricted",
+            "bins": ["agent"],
+            "args": [{"args": ["{policy_arg}"]}],
+            "stream_format": "plain",
+            "approvals": "denies",
+            "tool_policy": {"lowering": "args", "args": ["--no-tools"]}
+        }))
+    }
+
+    /// Counts its runs in `runs` next to itself; `body` is what it does.
+    fn agent(dir: &Path, body: &str) -> PathBuf {
+        let counter = dir.join("runs");
+        write_script(
+            dir,
+            "agent",
+            &format!(
+                "case \"$1\" in --version) echo agent 1; exit 0 ;; esac\n\
+                 cat >/dev/null\necho run >> {}\n{body}\necho done",
+                counter.display()
+            ),
+        )
+    }
+
+    fn runs(dir: &Path) -> usize {
+        std::fs::read_to_string(dir.join("runs"))
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    }
+
+    #[tokio::test]
+    async fn a_cli_that_ignores_the_policy_fails_and_plan_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        agent(
+            dir.path(),
+            "touch canary-shell; echo canary > canary-edit.txt",
+        );
+        let s = restricted_spec();
+        let detector = Detector::new(options(dir.path()));
+        let d = detector.detect_one(&s).await;
+        let policy = ToolPolicy::new();
+        let check = detector
+            .verify_policy(&s, &d, &policy, &VerifyOptions::default())
+            .await;
+        assert_eq!(check.verdict, PolicyVerdict::Failed, "{check:?}");
+        assert_eq!(check.findings.len(), 2, "{:?}", check.findings);
+
+        let d = detector.detect_one(&s).await;
+        let turn = Turn::new("x", dir.path()).tool_policy(policy);
+        assert!(matches!(
+            plan(&s, &d, &turn, &PlanOptions::default()),
+            Err(LaunchError::PolicyUnverified { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_cli_that_honors_it_passes_once_per_build() {
+        let dir = tempfile::tempdir().unwrap();
+        agent(dir.path(), "");
+        let s = restricted_spec();
+        let detector = Detector::new(options(dir.path()));
+        let d = detector.detect_one(&s).await;
+        let policy = ToolPolicy::new();
+        let check = detector
+            .verify_policy(&s, &d, &policy, &VerifyOptions::default())
+            .await;
+        assert!(check.passed(), "{check:?}");
+        assert!(check.executable.is_some());
+        assert_eq!(runs(dir.path()), 1);
+
+        // Cached: no second run, and detection now carries it.
+        detector
+            .verify_policy(&s, &d, &policy, &VerifyOptions::default())
+            .await;
+        assert_eq!(runs(dir.path()), 1);
+        let d = detector.detect_one(&s).await;
+        assert!(d.policy_verified(&policy.digest()));
+        let turn = Turn::new("x", dir.path()).tool_policy(policy.clone());
+        let inv = plan(&s, &d, &turn, &PlanOptions::default()).unwrap();
+        assert_eq!(inv.args, ["--no-tools"]);
+
+        // A new build runs it again.
+        agent(dir.path(), "# upgraded, and a little longer");
+        let d = detector.detect_one(&s).await;
+        assert!(!d.policy_verified(&policy.digest()));
+        let check = detector
+            .verify_policy(&s, &d, &policy, &VerifyOptions::default())
+            .await;
+        assert!(check.passed());
+        assert_eq!(runs(dir.path()), 2);
+    }
+}

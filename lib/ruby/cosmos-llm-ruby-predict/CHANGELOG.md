@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+- Added: `Predict.retryable?(error)` and `Predict.retry_after(error)`, and the same as
+  `Predict::Error#retryable?` / `#retry_after` (Rust `PredictError::is_retryable`). A model error
+  defers to the first `ClassifiedError`, or other error answering `retryable?` (every
+  `Cosmos::Llm::AnyError`), in its cause chain, and is retryable when there is none. `ParseError`
+  is retryable; `TruncatedError`, `RefusedError`, `ConfigurationError`, `UnknownFieldError` and
+  signature errors are not. `ClassifiedError` (`.permanent`, `.transient`, `retry_after:`) lets
+  a non-HTTP model keep its classification.
+- Changed: a client that answers `identity` adds it to the cache key, so cached replies never
+  cross backends (`Cosmos::Llm::Backend::HarnessModel`). Other clients' keys are unchanged.
 - Added: `Protocol` and `Conformance`, the Ruby half of the Rust `conformance` runner.
   `Protocol.critique(panel, render:)` is the one-call critique protocol (complete when every panel
   role reported in the shipped round; host panel warnings count). `Conformance#run` drains each

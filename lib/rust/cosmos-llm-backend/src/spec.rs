@@ -23,6 +23,9 @@
 //! | `{dir}` | each extra directory; the rule repeats once per directory |
 //! | `{image}` | each image path; the rule repeats once per image |
 //! | `{mcp_arg}` | each argument the MCP lowering produced ([`McpInjection::CodexConfigArgs`]); the rule repeats once per argument |
+//! | `{policy_arg}` | each argument the tool-policy lowering produced ([`crate::policy`]); the rule repeats once per argument |
+//! | `{system_prompt}` | [`Turn::system_prompt`](crate::Turn::system_prompt); without a rule for it, the system prompt goes at the top of the prompt |
+//! | `{effort}` | [`Turn::effort`](crate::Turn::effort); without a rule for it, the effort is not sent |
 //!
 //! Substitution is a single pass, so a prompt that contains `{model}` is
 //! passed through untouched.
@@ -31,6 +34,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::policy::ToolPolicySpec;
 use crate::steer::Steering;
 
 /// Version of the backend-file envelope ([`BackendSet`]) this crate reads.
@@ -47,10 +51,13 @@ pub const PLACEHOLDERS: &[&str] = &[
     "dir",
     "image",
     "mcp_arg",
+    "policy_arg",
+    "system_prompt",
+    "effort",
 ];
 
 /// The placeholders that repeat the rule once per value.
-pub const REPEATING: &[&str] = &["dir", "image", "mcp_arg"];
+pub const REPEATING: &[&str] = &["dir", "image", "mcp_arg", "policy_arg"];
 
 /// A file of backend specs: the top-level shape of `data/backends.json` and
 /// of user config.
@@ -138,6 +145,10 @@ pub struct BackendSpec {
     /// How external MCP servers are handed to the CLI.
     #[serde(default, skip_serializing_if = "McpInjection::is_none")]
     pub mcp_injection: McpInjection,
+    /// How the CLI expresses a [`ToolPolicy`](crate::policy::ToolPolicy)
+    /// (`-1031`). Without one, a policy is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_policy: Option<ToolPolicySpec>,
     /// How the CLI continues an earlier session.
     #[serde(default, skip_serializing_if = "ResumeSpec::is_none")]
     pub resume: ResumeSpec,
@@ -227,6 +238,15 @@ impl BackendSpec {
             && !used.iter().any(|u| u == "mcp_arg")
         {
             errors.push("mcp_injection codex_config_args but no rule uses {mcp_arg}".to_owned());
+        }
+        if let Some(policy) = &self.tool_policy {
+            errors.extend(policy.problems());
+            if policy.uses_args() && !used.iter().any(|u| u == "policy_arg") {
+                errors
+                    .push("tool_policy renders arguments but no rule uses {policy_arg}".to_owned());
+            }
+        } else if used.iter().any(|u| u == "policy_arg") {
+            errors.push("a rule uses {policy_arg} but there is no tool_policy".to_owned());
         }
         if self.prompt_delivery.methods.is_empty() {
             errors.push("prompt_delivery.methods is empty".to_owned());
@@ -372,6 +392,12 @@ pub enum Condition {
     /// caller passed a [`SteerHandle`](crate::SteerHandle) and the spec
     /// has [`Steering`].
     Steering,
+    /// The turn is [isolated](crate::Turn::isolated) (`-1032`): no user
+    /// settings, instructions, hooks or saved session.
+    Isolated,
+    /// The turn hands the backend no MCP servers ([`crate::Turn::tools`]
+    /// is empty), so a flag that drops every other server is safe.
+    NoToolBundle,
 }
 
 /// The `auth_probe` of a [`BackendSpec`].

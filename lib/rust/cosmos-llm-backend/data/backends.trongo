@@ -46,10 +46,35 @@
           ]
         }
         {
+          :args ["--system-prompt" "{system_prompt}"]
+        }
+        {
+          :args ["--effort" "{effort}"]
+          :when [
+            {:name "effort" :type "capability"}
+          ]
+        }
+        {
+          :args ["--setting-sources" "project" "--no-session-persistence"]
+          :when [
+            {:type "isolated"}
+          ]
+        }
+        {
+          :args ["--strict-mcp-config"]
+          :when [
+            {:type "isolated"}
+            {:type "no_tool_bundle"}
+          ]
+        }
+        {
           :args ["--permission-mode" "bypassPermissions"]
           :when [
             {:type "unattended"}
           ]
+        }
+        {
+          :args ["{policy_arg}"]
         }
         {
           :args ["{prompt}"]
@@ -64,6 +89,7 @@
         {:capability "partial_messages" :flag "--include-partial-messages" :method "help"}
         {:capability "add_dir" :flag "--add-dir" :method "help"}
         {:capability "thinking_display" :flag "--thinking-display" :method "reject_check"}
+        {:capability "effort" :flag "--effort" :method "help"}
       ]
       :help_args ["-p" "--help"]
       :id "claude"
@@ -89,6 +115,18 @@
       }
       :steering {:type "stdin_jsonl"}
       :stream_format "claude_stream_json"
+      :tool_policy {
+        :args ["--permission-mode" "dontAsk"]
+        :grants {
+          :edit ["Edit" "Write" "NotebookEdit"]
+          :read ["Read" "Glob" "Grep"]
+          :shell ["Bash"]
+          :web_fetch ["WebFetch"]
+          :web_search ["WebSearch"]
+        }
+        :lowering "claude_flags"
+        :shell_patterns "glob"
+      }
       :version_args ["--version"]
     }
     {
@@ -119,6 +157,15 @@
           :args ["--image" "{image}"]
         }
         {
+          :args ["-c" "model_reasoning_effort=\"{effort}\""]
+        }
+        {
+          :args ["--ignore-user-config" "--ephemeral"]
+          :when [
+            {:type "isolated"}
+          ]
+        }
+        {
           :args ["--dangerously-bypass-approvals-and-sandbox"]
           :when [
             {:type "unattended"}
@@ -126,6 +173,9 @@
         }
         {
           :args ["{mcp_arg}"]
+        }
+        {
+          :args ["{policy_arg}"]
         }
         {
           :args ["{resume_id}"]
@@ -166,6 +216,14 @@
         :rejected_patterns ["no rollout found for thread id"]
       }
       :stream_format "codex_json"
+      :tool_policy {
+        :always ["read"]
+        :args ["--sandbox" "read-only" "-c" "approval_policy=\"never\""]
+        :grants {
+          :web_search ["--search"]
+        }
+        :lowering "args"
+      }
       :version_args ["--version"]
     }
     {
@@ -227,7 +285,7 @@
       :version_args ["--version"]
     }
     {
-      :approvals "none"
+      :approvals "denies"
       :args [
         {
           :args ["run" "--format" "json"]
@@ -277,6 +335,17 @@
         :rejected_patterns ["Session not found"]
       }
       :stream_format "opencode_json"
+      :tool_policy {
+        :grants {
+          :edit ["edit" "write" "patch"]
+          :read ["read" "glob" "grep" "list"]
+          :shell ["bash"]
+          :web_fetch ["webfetch"]
+        }
+        :lowering "opencode_config"
+        :native_tools ["bash" "edit" "webfetch" "glob" "grep" "list" "patch" "read" "write" "todowrite" "todoread" "task"]
+        :shell_patterns "glob"
+      }
       :version_args ["--version"]
     }
     {
@@ -304,6 +373,9 @@
           ]
         }
         {
+          :args ["{policy_arg}"]
+        }
+        {
           :args ["--prompt" "{prompt}"]
         }
       ]
@@ -317,6 +389,17 @@
       }
       :resume {:mode "capture"}
       :stream_format "gemini_stream_json"
+      :tool_policy {
+        :grants {
+          :edit ["replace" "write_file"]
+          :read ["read_file" "read_many_files" "glob" "grep_search" "list_directory"]
+          :shell ["run_shell_command"]
+          :web_fetch ["web_fetch"]
+          :web_search ["google_web_search"]
+        }
+        :lowering "gemini_policy_file"
+        :shell_patterns "prefix"
+      }
       :version_args ["--version"]
     }
   ]

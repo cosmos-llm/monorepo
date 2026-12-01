@@ -297,6 +297,7 @@ dependencies = [
  "cosmos-llm-registry",
  "cosmos-llm-signature",
  "futures-util",
+ "retry-policy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

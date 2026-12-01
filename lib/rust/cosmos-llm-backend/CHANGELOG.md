@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Tool policies, isolation and predict models
+
+- `policy`: `ToolPolicy` (portable grants, the rest denied) and a spec
+  `tool_policy` block, lowered for Claude Code (`--tools`, `--allowedTools`,
+  `--permission-mode dontAsk`), Codex (`--search`, `--sandbox read-only`),
+  OpenCode (`tools` and `permission` in `OPENCODE_CONFIG_CONTENT`, merged
+  with the MCP lowering) and Gemini CLI (a policy-engine file via
+  `--policy`). A grant a CLI cannot express exactly is
+  `LaunchError::Policy`. `Turn::tool_policy`; `{policy_arg}` placeholder.
+- OpenCode's `approvals` is now `denies`: with a policy every tool is
+  allowed or denied explicitly, so nothing waits on a prompt. The config
+  shape was read from the 1.2.16 binary's own schema.
+- A supervised turn without tools gets an empty policy where the spec can
+  express it, so the CLI's built-in tools are switched off.
+- `verify`: a live canary (`Detector::verify_policy`) that a policy holds;
+  `plan` refuses an unverified policy (`LaunchError::PolicyUnverified`,
+  `PlanOptions::allow_unverified_policy`). `Detected::verified_policies`,
+  `with_verified_policy`, `with_check`. The `cosmos-llm-backend verify`
+  binary and `scripts/verify-policies.sh` run it.
+- `Turn::isolated`, the `isolated` and `no_tool_bundle` conditions, and
+  isolation flags for Claude Code and Codex. An isolated turn with an empty
+  `cwd` runs in a fresh directory removed afterwards (`Invocation::temp_cwd`).
+- `Turn::system_prompt` (`{system_prompt}`, else prepended) and
+  `Turn::effort` (`{effort}`).
+- `Invocation::scratch_files`, written create-exclusive and removed after
+  the run; `Invocation::policy`.
+- `harness::HarnessModel` (feature `predict`): a backend turn as a predict
+  `LanguageModel`, with classified, retry-readable errors.
+- `trongo::to_trongo` sorts object keys, so its output no longer depends on
+  whether serde_json's `preserve_order` is on in the build.
+
 ### MCP
 
 - `examples/mcp_stdio_server.rs` (feature `mcp`): a `ToolServer` on stdio

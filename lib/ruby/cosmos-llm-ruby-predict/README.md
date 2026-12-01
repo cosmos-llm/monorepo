@@ -120,6 +120,29 @@ the parse error fed back as a correction turn. Models usually fix a format
 mistake when shown it, and this costs one extra call rather than failing the run.
 Set `settings.max_parse_retries` to control it (default 1).
 
+## Retrying failures
+
+`Cosmos::Llm::Predict.retryable?(error)` (and `Predict::Error#retryable?`)
+says whether running the same call again could succeed, and
+`Predict.retry_after(error)` gives the delay the provider asked for, if any.
+A model error defers to the client's own classification, found through the
+cause chain, so an exhausted quota or bad credentials are not retried while
+a rate limit is. A model that is not a `Cosmos::Llm::Client` can raise a
+`ClassifiedError`, or any error answering `retryable?`, to say the same. An
+unknown model error and a `ParseError` are retryable; a `TruncatedError`,
+`RefusedError` or `ConfigurationError` is not.
+
+```ruby
+begin
+  predictor.call(question: 'q')
+rescue StandardError => e
+  raise unless Cosmos::Llm::Predict.retryable?(e)
+
+  sleep(Cosmos::Llm::Predict.retry_after(e) || 1)
+  retry
+end
+```
+
 ## Few-shot demonstrations
 
 ```ruby
@@ -147,7 +170,10 @@ Entries are JSON, not marshalled objects — a cache directory is a file a later
 process trusts, and JSON keeps arbitrary Ruby objects out of it.
 
 The key covers the signature's instructions and fields, the adapter, and the
-request, so changing any of them misses correctly.
+request, so changing any of them misses correctly. A client that answers
+`identity` (an installed agent CLI from cosmos-llm-backend gives
+`backend:<id>`) adds it to the key, so a reply is never served across
+backends.
 
 ## Modules
 

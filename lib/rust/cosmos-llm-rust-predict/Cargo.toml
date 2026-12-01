@@ -31,6 +31,9 @@ cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = f
 cosmos-llm-cache = { path = "../cosmos-llm-rust-cache", default-features = false }
 cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", default-features = false }
 cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }
+# `Retryable` for `PredictError`, so a retry schedule can read the
+# classification the client made.
+retry-policy = { path = "../retry-policy" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

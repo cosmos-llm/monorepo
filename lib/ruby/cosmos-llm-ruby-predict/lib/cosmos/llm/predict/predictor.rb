@@ -196,17 +196,26 @@ module Cosmos
           store = cache
           return [*call_client(request), false] unless store
 
-          key = Cache.key_for(
-            signature: @signature.cache_signature,
-            adapter: adapter.class.name,
-            request: cacheable(request)
-          )
+          key = Cache.key_for(**cache_key_parts(request))
           hit = store.read(key)
           return [hit[:value]['completion'], Cosmos::Llm::Usage.coerce(hit[:value]['usage']), true] if hit
 
           completion, usage = call_client(request)
           store.write(key, { 'completion' => completion, 'usage' => usage&.to_h })
           [completion, usage, false]
+        end
+
+        # What keys a cached reply. A client that answers +identity+ (a
+        # +Cosmos::Llm::Backend::HarnessModel+ gives +backend:<id>+) adds it,
+        # so a cached reply is never served across models; other clients'
+        # keys are unchanged.
+        #
+        # @param request [Hash] the completion parameters
+        # @return [Hash]
+        def cache_key_parts(request)
+          parts = { signature: @signature.cache_signature, adapter: adapter.class.name, request: cacheable(request) }
+          parts[:model] = client.identity.to_s if client.respond_to?(:identity)
+          parts
         end
 
         # @param request [Hash] the completion parameters

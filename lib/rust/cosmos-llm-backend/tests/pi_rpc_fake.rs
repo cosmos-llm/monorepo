@@ -328,7 +328,10 @@ async fn dialogs_get_their_defaults_without_a_gate() {
     let text = ran.text();
     assert!(text.contains(r#""confirmed":true"#), "{text}");
     assert!(text.contains(r#""value":"red""#), "{text}");
-    assert!(text.contains(r#"input={"cancelled":true"#), "{text}");
+    // Key order depends on serde_json's `preserve_order`, which another
+    // crate in the build may turn on.
+    let input = text.split("input=").nth(1).unwrap_or_default();
+    assert!(input.contains(r#""cancelled":true"#), "{text}");
     // Three questions, each requested and resolved or failed; notify is not one.
     let asked = ran
         .events

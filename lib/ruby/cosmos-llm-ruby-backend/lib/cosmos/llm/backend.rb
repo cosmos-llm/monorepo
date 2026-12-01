@@ -6,6 +6,7 @@ require 'cosmos/llm'
 require_relative 'backend/version'
 require_relative 'backend/data_files'
 require_relative 'backend/spec'
+require_relative 'backend/policy'
 require_relative 'backend/registry'
 require_relative 'backend/probe'
 require_relative 'backend/detect'
@@ -34,6 +35,8 @@ require_relative 'backend/codex_app'
 require_relative 'backend/pi_rpc'
 require_relative 'backend/steer'
 require_relative 'backend/run'
+require_relative 'backend/verify'
+require_relative 'backend/harness'
 require_relative 'backend/resume'
 require_relative 'backend/resume_run'
 require_relative 'backend/host'
@@ -109,9 +112,7 @@ module Cosmos
       # See {Planner.plan}.
       #
       # @return [Invocation]
-      def self.plan(spec, detected, turn, prompt_dir: nil, claude_mcp: :strict_config)
-        Planner.plan(spec, detected, turn, prompt_dir: prompt_dir, claude_mcp: claude_mcp)
-      end
+      def self.plan(spec, detected, turn, **) = Planner.plan(spec, detected, turn, **)
 
       # See {BackendProcess.spawn}.
       #

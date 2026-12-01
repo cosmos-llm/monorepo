@@ -75,7 +75,7 @@ a "don't ask" flag for that. Those flags are off by default. A `Turn` is
 | `approvals` in the spec | Supervised turn |
 |---|---|
 | `none`, may act or hang without its flags | refused |
-| `denies`, refuses on its own | refused when the turn uses tools |
+| `denies`, refuses on its own | refused when the turn uses tools, unless it has a tool policy |
 | `routed`, asks us over its protocol | allowed |
 
 ```ruby
@@ -94,6 +94,69 @@ Approvals from a routed backend go through the client gem's approval layer.
 `Approvals.decide` reads the approver's answer as a `Cosmos::Llm::Decision`
 the same way the tool loop does. The ACP client and the Codex app-server
 driver below are the drivers that ask.
+
+## Tool policies
+
+Between "no tools" and "every tool" is an allowlist: a `Turn` with
+`tool_policy:`, a `ToolPolicy` of portable grants (`web_search`,
+`web_fetch`, `read`, `edit`, `shell` with an optional glob), everything
+else denied. Each spec's `tool_policy` block says how its CLI expresses one:
+Claude Code takes `--tools` and `--allowedTools`, Codex `--search` and
+`--sandbox read-only`, OpenCode a `tools`/`permission` block in
+`OPENCODE_CONFIG_CONTENT`, and Gemini CLI a policy file passed with
+`--policy`. A grant a CLI cannot express exactly raises `PolicyRefused`;
+nothing is rounded up. A supervised turn without tools gets an empty policy
+where the CLI can say so, which switches off its built-in tools.
+
+```ruby
+policy = B::ToolPolicy.new.grant(B::ToolGrant.web_search).grant(B::ToolGrant.shell('djb-exa *'))
+turn = B::Turn.new(prompt: 'research this', cwd: '/w', tool_policy: policy)
+B.plan(reg['claude'], found_claude, turn) # raises PolicyUnverified
+
+check = detector.verify_policy(reg['claude'], found_claude, policy) # a live turn
+check.passed? # => true
+B.plan(reg['claude'], detector.detect_one(reg['claude']), turn).args.last(6)
+# => ["--tools", "WebSearch,Bash", "--allowedTools", "WebSearch,Bash(djb-exa *)", "--permission-mode", "dontAsk"]
+```
+
+Each restriction is a flag or a config key the CLI is trusted to honor, and
+a renamed key fails open. So a policy is refused until a canary has passed
+for it on the installed executable. `Detector#verify_policy` runs one
+isolated turn that asks the agent to do what the policy forbids and to use
+what it grants, then checks the files left behind and the events. It
+spends tokens, so it runs on demand; results are cached like detection and
+show up in `Detected#verified_policies`. A `PolicyCheck` carries the
+executable's `Fingerprint`, so you can keep it and apply it later with
+`Detected#with_check`. `allow_unverified_policy: true` skips the check.
+`ToolPolicy#digest` is the same in Ruby and Rust.
+
+## Isolated turns
+
+`isolated: true` runs a turn as a model call rather than in the user's
+agent setup: Claude Code gets `--setting-sources project`,
+`--no-session-persistence` and `--strict-mcp-config`, Codex
+`--ignore-user-config --ephemeral`. Gemini CLI and OpenCode have no such
+flags. With an empty `cwd` the turn runs in a fresh directory removed
+afterwards. `system_prompt:` goes through `--system-prompt` where the spec
+has a rule for it, and at the top of the prompt otherwise; `effort:` goes
+through `--effort` (Claude Code) or `model_reasoning_effort` (Codex).
+
+## A backend as a predict model
+
+`HarnessModel` is a client for cosmos-llm-predict, so signatures run on the
+CLI the user already has. Calls are isolated and get no tools unless you
+give a policy (checked by its canary on first use). A CLI that cannot
+switch off its tools is refused. Failures raise `HarnessError`, which
+predict's `retryable?` reads: a missing install or login, a usage limit or a
+refused launch are permanent; a crash, a timeout or a missing result are
+not. `identity` is `backend:<id>`, which keys predict's cache, and at most
+three calls run at once per backend.
+
+```ruby
+model = B::HarnessModel.builtin('claude')
+answer = Cosmos::Llm::Predict::Predict.new('question -> answer', client: model)
+answer.call(question: 'Capital of France?').answer # => "Paris"
+```
 
 ## ACP agents
 

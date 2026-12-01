@@ -49,7 +49,7 @@ class TestLaunch < Minitest::Test
 
   def test_supervised_refuses_a_backend_that_may_act_without_asking
     [true, false].each do |uses_tools|
-      assert_raises(B::PostureRefused) { P.plan(reg['opencode'], detected('opencode'), turn(uses_tools: uses_tools)) }
+      assert_raises(B::PostureRefused) { P.plan(reg['pi'], detected('pi'), turn(uses_tools: uses_tools)) }
     end
   end
 
@@ -74,6 +74,124 @@ class TestLaunch < Minitest::Test
     assert_raises(B::ImagesUnsupported) do
       P.plan(reg['claude'], detected('claude'), turn('x', posture: :unattended, images: ['/a.png']))
     end
+  end
+
+  def research
+    B::ToolPolicy.new.grant(B::ToolGrant.web_search).grant(B::ToolGrant.web_fetch)
+                 .grant(B::ToolGrant.shell('djb-exa *'))
+  end
+
+  def crm = B::Mcp::ToolBundle.new.server(B::Mcp::McpServerSpec.stdio('crm', '/bin/crm'))
+
+  def trusting(spec, detected, turn, **) = P.plan(spec, detected, turn, allow_unverified_policy: true, **)
+
+  def test_a_policy_lets_a_supervised_tool_turn_through
+    t = turn('research', tool_policy: research)
+    inv = trusting(reg['claude'], detected('claude'), t)
+    assert_equal ['--tools', 'WebSearch,WebFetch,Bash', '--allowedTools', 'WebSearch,WebFetch,Bash(djb-exa *)',
+                  '--permission-mode', 'dontAsk'], inv.args.last(6)
+    refute_includes inv.args, 'bypassPermissions'
+    assert_equal research.digest, inv.policy
+    # Without a policy the same turn is still refused.
+    assert_raises(B::PostureRefused) { trusting(reg['claude'], detected('claude'), turn('x')) }
+    # A policy never rides along with the don't-ask flags.
+    err = assert_raises(B::PolicyRefused) { trusting(reg['claude'], detected('claude'), t.with(posture: :unattended)) }
+    assert_equal :invalid, err.error.kind
+    # A spec without a tool_policy block cannot take one.
+    err = assert_raises(B::PolicyRefused) { trusting(reg['pi'], detected('pi'), t) }
+    assert_equal :unsupported, err.error.kind
+  end
+
+  def test_a_policy_needs_a_passed_canary
+    t = turn('research', tool_policy: research)
+    err = assert_raises(B::PolicyUnverified) { P.plan(reg['claude'], detected('claude'), t) }
+    assert_equal ['claude', research.digest], [err.backend, err.digest]
+    P.plan(reg['claude'], detected('claude').with_verified_policy(research), t)
+    # An inexpressible grant is reported first, verified or not.
+    assert_raises(B::PolicyRefused) { P.plan(reg['codex'], detected('codex'), turn('x', tool_policy: research)) }
+  end
+
+  def test_codex_refuses_a_shell_pattern_naming_it
+    p = B::ToolPolicy.new.grant(B::ToolGrant.read).grant(B::ToolGrant.shell('djb-exa *'))
+    err = assert_raises(B::PolicyRefused) { trusting(reg['codex'], detected('codex'), turn('x', tool_policy: p)) }
+    assert_includes err.message, 'djb-exa *'
+  end
+
+  def test_opencode_takes_a_policy_in_its_config_env
+    t = turn('x', tool_policy: B::ToolPolicy.new.grant(B::ToolGrant.web_fetch), tools: crm)
+    inv = trusting(reg['opencode'], detected('opencode'), t)
+    cfg = JSON.parse(inv.env[B::Mcp::OPENCODE_CONFIG_ENV])
+    # The MCP lowering and the policy share the one variable.
+    assert_equal 'local', cfg['mcp']['crm']['type']
+    assert_equal %w[allow deny], cfg['permission'].values_at('webfetch', 'bash')
+    assert_equal false, cfg['tools']['read']
+    # Without a policy a tool turn is refused, as for any `denies` CLI.
+    assert_raises(B::PostureRefused) { trusting(reg['opencode'], detected('opencode'), turn('x')) }
+  end
+
+  def test_a_turn_without_tools_loses_the_builtins_where_the_cli_can_say_so
+    t = turn('x', uses_tools: false)
+    inv = P.plan(reg['claude'], detected('claude'), t)
+    assert(inv.args.each_cons(2).any? { |pair| pair == ['--tools', ''] })
+    assert_equal B::ToolPolicy.new.digest, inv.policy
+    inv = P.plan(reg['opencode'], detected('opencode'), t)
+    assert_includes inv.env[B::Mcp::OPENCODE_CONFIG_ENV], '"bash":false'
+    # Codex cannot drop its read-only shell: the turn runs as before.
+    inv = P.plan(reg['codex'], detected('codex'), t)
+    assert_nil inv.policy
+    refute_includes inv.args, '--sandbox'
+  end
+
+  def test_gemini_writes_its_policy_beside_the_prompt_files
+    inv = trusting(reg['gemini'], detected('gemini'), turn('x', tool_policy: research), prompt_dir: '/prompts')
+    assert_equal 1, inv.scratch_files.size
+    path = inv.scratch_files.first.path
+    assert path.start_with?('/prompts/'), path
+    assert_equal path, inv.args[inv.args.index('--policy') + 1]
+    assert_equal inv.to_h, B::Invocation.from_h(inv.to_h).to_h
+  end
+
+  def test_isolated_turns_drop_the_users_setup
+    t = B::Turn.new(prompt: 'x', cwd: '', isolated: true, uses_tools: false)
+    claude = P.plan(reg['claude'], detected('claude'), t)
+    %w[--setting-sources --no-session-persistence --strict-mcp-config].each do |flag|
+      assert_includes claude.args, flag
+    end
+    assert claude.temp_cwd
+    assert claude.cwd.start_with?(Dir.tmpdir), claude.cwd
+    refute File.exist?(claude.cwd)
+    codex = P.plan(reg['codex'], detected('codex'), t)
+    assert_includes codex.args, '--ignore-user-config'
+    assert_includes codex.args, '--ephemeral'
+    # A caller's own directory is kept.
+    kept = P.plan(reg['claude'], detected('claude'), t.with(cwd: '/w'))
+    refute kept.temp_cwd
+    assert_equal '/w', kept.cwd
+    # A bundle keeps its servers reachable: the rule needs no_tool_bundle.
+    inv = P.plan(reg['claude'], detected('claude'), t.with(tools: crm), claude_mcp: :mcp_json)
+    refute_includes inv.args, '--strict-mcp-config'
+    # Isolated and resuming contradict each other.
+    assert_raises(B::InvalidTurn) { P.plan(reg['claude'], detected('claude'), t.with(resume_session_id: 's')) }
+  end
+
+  def test_system_prompt_and_effort
+    t = turn('task', uses_tools: false, system_prompt: 'be brief', effort: 'high')
+    claude = P.plan(reg['claude'], detected('claude').with_capability('effort', true), t)
+    assert(claude.args.each_cons(2).any? { |pair| pair == ['--system-prompt', 'be brief'] })
+    assert(claude.args.each_cons(2).any? { |pair| pair == %w[--effort high] })
+    assert_equal 'task', claude.stdin
+    # Gemini has no system-prompt flag: it goes at the top.
+    assert_equal "be brief\n\ntask", P.plan(reg['gemini'], detected('gemini'), t).stdin
+    assert_includes P.plan(reg['codex'], detected('codex'), t).args, 'model_reasoning_effort="high"'
+    assert_raises(B::InvalidTurn) { P.plan(reg['codex'], detected('codex'), t.with(effort: 'high" x="1')) }
+  end
+
+  def test_new_turn_fields_round_trip
+    t = turn('x', tool_policy: research, isolated: true, system_prompt: 's', effort: 'low')
+    assert_equal t, B::Turn.from_h(JSON.parse(JSON.generate(t.to_h)))
+    d = detected('claude').with_verified_policy(research).with_verified_policy(research)
+    assert_equal [research.digest], d.verified_policies
+    assert_equal d, B::Detected.from_h(d.to_h)
   end
 
   def test_unavailable_backends_are_refused

@@ -45,16 +45,21 @@ module Cosmos
       #
       # +capabilities+ holds each probed capability, on or off; a probe that
       # could not decide leaves its capability off.
+      #
+      # +verified_policies+ holds the digests of the tool policies a canary
+      # showed to hold on this executable ({Verify}); {Planner.plan} refuses
+      # any other policy.
       Detected = Data.define(:id, :available, :path, :version, :auth, :capabilities, :models, :models_source,
-                             :diagnostics) do
+                             :diagnostics, :verified_policies) do
         def initialize(id:, available: false, path: nil, version: nil, auth: :unknown, capabilities: {},
-                       models: [], models_source: :static, diagnostics: [])
+                       models: [], models_source: :static, diagnostics: [], verified_policies: [])
           super(id: id.to_s, available: available ? true : false, path: path&.to_s, version: version&.to_s,
                 auth: Wire.enum(auth, AUTH_STATUSES, 'auth status'),
                 capabilities: capabilities.to_h { |k, v| [k.to_s, v ? true : false] }.freeze,
                 models: models.map { |m| m.is_a?(ModelOption) ? m : ModelOption.from_h(m) }.freeze,
                 models_source: Wire.enum(models_source, MODELS_SOURCES, 'models source'),
-                diagnostics: diagnostics.map { |d| d.is_a?(Diagnostic) ? d : Diagnostic.from_h(d) }.freeze)
+                diagnostics: diagnostics.map { |d| d.is_a?(Diagnostic) ? d : Diagnostic.from_h(d) }.freeze,
+                verified_policies: verified_policies.map(&:to_s).freeze)
         end
 
         # A result for a spec that was not probed: unavailable, nothing known.
@@ -73,7 +78,8 @@ module Cosmos
           h = Wire.hash(hash, 'detected')
           new(id: h.fetch('id'), available: h['available'], path: h['path'], version: h['version'],
               auth: h['auth'] || :unknown, capabilities: h['capabilities'] || {}, models: h['models'] || [],
-              models_source: h['models_source'] || :static, diagnostics: h['diagnostics'] || [])
+              models_source: h['models_source'] || :static, diagnostics: h['diagnostics'] || [],
+              verified_policies: h['verified_policies'] || [])
         end
 
         # Whether the capability was detected.
@@ -85,6 +91,34 @@ module Cosmos
         # @return [Detected]
         def with_capability(capability, enabled) = with(capabilities: capabilities.merge(capability.to_s => enabled))
 
+        # Whether a canary passed for the policy with this
+        # {ToolPolicy#digest}.
+        def policy_verified?(digest) = verified_policies.include?(digest)
+
+        # A copy recording that a canary passed for +policy+, for callers
+        # that ran one themselves or keep results across processes.
+        #
+        # @param policy [ToolPolicy]
+        # @return [Detected]
+        def with_verified_policy(policy)
+          digest = policy.digest
+          policy_verified?(digest) ? self : with(verified_policies: verified_policies + [digest])
+        end
+
+        # A copy recording a passed check that ran against this executable
+        # as it is now. A check that failed, was for another backend, or ran
+        # against a different build is ignored.
+        #
+        # @param check [PolicyCheck]
+        # @return [Detected]
+        def with_check(check)
+          current = path && Fingerprint.of(path)
+          same = !check.executable.nil? && check.executable == current
+          return self unless check.passed? && check.backend == id && same && !policy_verified?(check.policy)
+
+          with(verified_policies: verified_policies + [check.policy])
+        end
+
         # @return [Hash] the serde shape
         def to_h
           hash = { 'id' => id, 'available' => available }
@@ -95,6 +129,7 @@ module Cosmos
           hash['models'] = models.map(&:to_h) unless models.empty?
           hash['models_source'] = models_source.to_s
           hash['diagnostics'] = diagnostics.map(&:to_h) unless diagnostics.empty?
+          hash['verified_policies'] = verified_policies unless verified_policies.empty?
           hash
         end
       end
@@ -110,6 +145,9 @@ module Cosmos
       # Results are cached by spec, executable path, size and modification
       # time, so reinstalling a CLI invalidates its entry. A result with a
       # timed-out probe is not cached: it may have been a slow first start.
+      # Tool-policy canary results ({#verify_policy}) are cached the same
+      # way, and each passed one is added to the {Detected} returned for the
+      # same executable.
       #
       # @example
       #   detector = Cosmos::Llm::Backend::Detector.new(probe_timeout: 2)
@@ -130,6 +168,7 @@ module Cosmos
           @search_path = search_path
           @env = env.to_h { |k, v| [k.to_s, v.to_s] }
           @cache = {}
+          @checks = {}
           @lock = Mutex.new
         end
 
@@ -154,16 +193,40 @@ module Cosmos
 
           key = cache_key(spec, path)
           hit = key && @lock.synchronize { @cache[key] }
-          return hit if hit
+          return with_passed_checks(key, hit) if hit
 
           detected = SpecProbe.new(spec, path, self).run
           timed_out = detected.diagnostics.any? { |d| d.code == :probe_timed_out }
           @lock.synchronize { @cache[key] = detected } if key && !timed_out
-          detected
+          key ? with_passed_checks(key, detected) : detected
         end
 
-        # Forgets every cached result.
-        def clear = @lock.synchronize { @cache.clear }
+        # Forgets every cached result, canary checks included.
+        def clear
+          @lock.synchronize do
+            @cache.clear
+            @checks.clear
+          end
+        end
+
+        # The key detection and canary results are cached under: the spec,
+        # the executable's path, size and modification time.
+        #
+        # @return [Array, nil] nil when the executable cannot be read
+        # @api private
+        def cache_key(spec, path)
+          stat = File.stat(path)
+          [JSON.generate(spec.to_h), path, stat.size, stat.mtime.to_r]
+        rescue SystemCallError
+          nil
+        end
+
+        # @return [PolicyCheck, nil]
+        # @api private
+        def cached_check(key, digest) = @lock.synchronize { @checks[[key, digest]] }
+
+        # @api private
+        def store_check(key, digest, check) = @lock.synchronize { @checks[[key, digest]] = check }
 
         # Finds the first of a spec's +bins+ that exists, searching
         # +search_path+ (or +PATH+). A name with a path separator is used as
@@ -252,11 +315,13 @@ module Cosmos
 
         private
 
-        def cache_key(spec, path)
-          stat = File.stat(path)
-          [JSON.generate(spec.to_h), path, stat.size, stat.mtime.to_r]
-        rescue SystemCallError
-          nil
+        # +detected+ with every policy that passed its canary on this
+        # executable.
+        def with_passed_checks(key, detected)
+          passed = @lock.synchronize do
+            @checks.filter_map { |(k, digest), check| digest if k == key && check.passed? }
+          end
+          detected.with(verified_policies: (detected.verified_policies | passed).sort)
         end
       end
 

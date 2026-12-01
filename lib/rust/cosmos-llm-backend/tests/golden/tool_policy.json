@@ -1,0 +1,9 @@
+{
+  "allow": [
+    {"tool": "web_search"},
+    {"tool": "web_fetch"},
+    {"tool": "shell", "pattern": "djb-exa *"},
+    {"tool": "shell", "pattern": "djb-outscraper *"}
+  ],
+  "deny_rest": true
+}

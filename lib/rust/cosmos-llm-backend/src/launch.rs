@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::detect::Detected;
 use crate::mcp::{lower, InjectedFile, McpError, McpLowering, ToolBundle};
+use crate::policy::{PolicyError, PolicyLowered, ToolPolicy};
 use crate::spec::{ApprovalRouting, BackendSpec, Condition, PromptMethod, StdinFormat};
 use crate::steer::Steering;
 
@@ -87,6 +88,30 @@ pub struct Turn {
     /// backend with none is refused.
     #[serde(default, skip_serializing_if = "ToolBundle::is_empty")]
     pub tools: ToolBundle,
+    /// What the agent may use (`-1031`): the grants and nothing else,
+    /// lowered by the spec's [`tool_policy`](BackendSpec::tool_policy).
+    /// A supervised tool-using turn with a policy is accepted by a backend
+    /// that [denies](ApprovalRouting::Denies) on its own. [`plan`] refuses
+    /// a policy until a canary has passed for it
+    /// ([`Detected::verified_policies`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_policy: Option<ToolPolicy>,
+    /// Run as a model call, not in the user's agent setup (`-1032`): no user
+    /// settings, global instructions, hooks or MCP servers, and no saved
+    /// session, as far as the spec's [`Condition::Isolated`] rules can
+    /// say. With an empty [`cwd`](Self::cwd) the turn runs in a fresh
+    /// empty directory, removed afterwards.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub isolated: bool,
+    /// A system prompt, through the spec's `{system_prompt}` rule when it
+    /// has one and the text fits on the command line, and otherwise at the
+    /// top of the prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<String>,
+    /// Reasoning effort (`low`, `high`, ...), through the spec's
+    /// `{effort}` rule. Ignored by a spec without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 fn yes() -> bool {
@@ -108,7 +133,39 @@ impl Turn {
             posture: Posture::Supervised,
             steer: false,
             tools: ToolBundle::default(),
+            tool_policy: None,
+            isolated: false,
+            system_prompt: None,
+            effort: None,
         }
+    }
+
+    /// Restricts the agent to `policy` (`-1031`).
+    #[must_use]
+    pub fn tool_policy(mut self, policy: ToolPolicy) -> Self {
+        self.tool_policy = Some(policy);
+        self
+    }
+
+    /// Runs the turn isolated from the user's setup (`-1032`).
+    #[must_use]
+    pub fn isolated(mut self, on: bool) -> Self {
+        self.isolated = on;
+        self
+    }
+
+    /// Sets the system prompt.
+    #[must_use]
+    pub fn system_prompt(mut self, s: impl Into<String>) -> Self {
+        self.system_prompt = Some(s.into());
+        self
+    }
+
+    /// Sets the reasoning effort.
+    #[must_use]
+    pub fn effort(mut self, e: impl Into<String>) -> Self {
+        self.effort = Some(e.into());
+        self
     }
 
     /// Sets the MCP servers to hand the backend.
@@ -215,6 +272,19 @@ pub struct Invocation {
     /// [`write_files`](crate::mcp::write_files).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<InjectedFile>,
+    /// Files written at absolute paths before spawning and removed
+    /// afterwards: the Gemini policy file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scratch_files: Vec<PromptFile>,
+    /// [`cwd`](Self::cwd) is a fresh directory made for this run (an
+    /// isolated turn with no working directory): created empty before
+    /// spawning, refusing one that exists, and removed with its contents
+    /// afterwards.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub temp_cwd: bool,
+    /// The digest of the tool policy applied, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -298,6 +368,32 @@ pub enum LaunchError {
         /// Why.
         error: McpError,
     },
+    /// The turn's [`ToolPolicy`] cannot be applied to this backend.
+    #[error("backend {id:?} refused the tool policy: {error}")]
+    Policy {
+        /// The backend.
+        id: String,
+        /// Why.
+        error: PolicyError,
+    },
+    /// No canary has shown that the policy holds on this executable
+    /// ([`crate::verify`]). Run one, or set
+    /// [`PlanOptions::allow_unverified_policy`] to take the CLI's word.
+    #[error("backend {id:?}: tool policy {digest} has not been verified on this executable")]
+    PolicyUnverified {
+        /// The backend.
+        id: String,
+        /// The policy's [digest](ToolPolicy::digest).
+        digest: String,
+    },
+    /// The turn asks for something that does not make sense.
+    #[error("backend {id:?}: {reason}")]
+    Invalid {
+        /// The backend.
+        id: String,
+        /// Why.
+        reason: String,
+    },
 }
 
 /// Extra settings for [`plan`].
@@ -305,10 +401,22 @@ pub enum LaunchError {
 #[non_exhaustive]
 pub struct PlanOptions {
     /// Where to put prompt files. Required for [`PromptMethod::File`].
+    /// Policy files go here too, or in the system temp directory.
     pub prompt_dir: Option<PathBuf>,
+    /// Apply a tool policy without a passed canary. The CLI's word is
+    /// taken that its flags still mean what the spec says. For tests, and
+    /// for the canary itself.
+    pub allow_unverified_policy: bool,
 }
 
 impl PlanOptions {
+    /// Applies tool policies without a passed canary.
+    #[must_use]
+    pub fn allow_unverified_policy(mut self, on: bool) -> Self {
+        self.allow_unverified_policy = on;
+        self
+    }
+
     /// Sets the prompt-file directory.
     #[must_use]
     pub fn prompt_dir(mut self, d: impl Into<PathBuf>) -> Self {
@@ -323,6 +431,24 @@ impl PlanOptions {
 ///
 /// [`LaunchError::Refused`] when a supervised turn may not use this backend.
 pub fn check_posture(spec: &BackendSpec, turn: &Turn) -> Result<(), LaunchError> {
+    if turn.tool_policy.is_some() {
+        let error = if turn.posture == Posture::Unattended {
+            PolicyError::Invalid(
+                "unattended posture passes the CLI's don't-ask flags, which would override \
+                 the policy"
+                    .to_owned(),
+            )
+        } else if spec.tool_policy.is_none() {
+            PolicyError::Unsupported
+        } else {
+            // The CLI denies anything not granted, on its own.
+            return Ok(());
+        };
+        return Err(LaunchError::Policy {
+            id: spec.id.clone(),
+            error,
+        });
+    }
     if turn.posture == Posture::Unattended {
         return Ok(());
     }
@@ -378,10 +504,58 @@ pub fn plan(
         _ => return Err(LaunchError::Unavailable(spec.id.clone())),
     };
     check_posture(spec, turn)?;
+    let invalid = |reason: &str| LaunchError::Invalid {
+        id: spec.id.clone(),
+        reason: reason.to_owned(),
+    };
+    if turn.isolated && turn.resume_session_id.is_some() {
+        return Err(invalid(
+            "an isolated turn keeps no session, so it cannot resume one",
+        ));
+    }
+    if let Some(e) = &turn.effort {
+        if e.is_empty()
+            || !e
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return Err(invalid("effort must be a plain word such as `high`"));
+        }
+    }
     let mcp = lower(&turn.tools, spec.mcp_injection).map_err(|error| LaunchError::Mcp {
         id: spec.id.clone(),
         error,
     })?;
+    let (policy, policy_digest) = lower_policy(spec, detected, turn, options)?;
+
+    let max_arg = spec
+        .prompt_delivery
+        .max_arg_bytes
+        .unwrap_or_else(default_max_arg_bytes);
+    // The turn as the command line sees it: the system prompt folded into
+    // the prompt when it cannot go on its own, and a fresh directory for an
+    // isolated turn with none.
+    let mut t = turn.clone();
+    let system_arg = match turn.system_prompt.as_deref() {
+        Some(sys) if spec.args.iter().any(|r| uses(r, "system_prompt")) && sys.len() <= max_arg => {
+            Some(sys.to_owned())
+        }
+        Some(sys) if !sys.trim().is_empty() => {
+            t.prompt = format!("{}\n\n{}", sys.trim_end(), turn.prompt);
+            None
+        }
+        _ => None,
+    };
+    let temp_cwd = turn.isolated && turn.cwd.as_os_str().is_empty();
+    if temp_cwd {
+        t.cwd = scratch_path(None, &spec.id, "turn", "");
+    }
+    let extras = Extras {
+        mcp_args: &mcp.args,
+        policy_args: &policy.args,
+        system_prompt: system_arg.as_deref(),
+    };
+    let turn = &t;
     let protocol_images = spec
         .prompt_delivery
         .methods
@@ -390,10 +564,6 @@ pub fn plan(
         return Err(LaunchError::ImagesUnsupported(spec.id.clone()));
     }
 
-    let max_arg = spec
-        .prompt_delivery
-        .max_arg_bytes
-        .unwrap_or_else(default_max_arg_bytes);
     let steering = steering_of(spec, turn);
     // Steering by stdin sends the prompt the same way, as the first line.
     let stdin_only = [PromptMethod::Stdin];
@@ -406,7 +576,7 @@ pub fn plan(
         let inv = match method {
             PromptMethod::Protocol => {
                 let mut inv = build(
-                    spec, detected, turn, &mcp.args, &program, *method, None, None, None,
+                    spec, detected, turn, &extras, &program, *method, None, None, None,
                 );
                 let servers = match mcp.protocol_fields.get("mcpServers") {
                     Some(serde_json::Value::Array(list)) => list.clone(),
@@ -433,7 +603,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
-                    &mcp.args,
+                    &extras,
                     &program,
                     *method,
                     None,
@@ -449,7 +619,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
-                    &mcp.args,
+                    &extras,
                     &program,
                     *method,
                     Some(&turn.prompt),
@@ -474,7 +644,7 @@ pub fn plan(
                     spec,
                     detected,
                     turn,
-                    &mcp.args,
+                    &extras,
                     &program,
                     *method,
                     None,
@@ -486,12 +656,87 @@ pub fn plan(
         let mut inv = inv;
         inv.steering = steering;
         apply_mcp(&mut inv, &mcp);
+        for (key, value) in &policy.env_json {
+            crate::policy::merge_env_json(&mut inv.env, key, value);
+        }
+        inv.scratch_files.extend(policy.files.iter().cloned());
+        inv.policy = policy_digest;
+        inv.temp_cwd = temp_cwd;
         return Ok(inv);
     }
     Err(LaunchError::PromptTooLarge {
         id: spec.id.clone(),
         bytes: turn.prompt.len(),
     })
+}
+
+/// The policy a turn runs under, lowered, and its digest.
+///
+/// An explicit [`Turn::tool_policy`] must lower exactly and, unless
+/// [`PlanOptions::allow_unverified_policy`], have passed a canary. A
+/// supervised turn without tools and without a policy gets an empty one
+/// when the spec can express it, so "no tools" removes the CLI's
+/// built-in tools rather than only refusing the turn's approvals; a spec
+/// that cannot express it runs the turn as before.
+fn lower_policy(
+    spec: &BackendSpec,
+    detected: &Detected,
+    turn: &Turn,
+    options: &PlanOptions,
+) -> Result<(PolicyLowered, Option<String>), LaunchError> {
+    let Some(policy_spec) = &spec.tool_policy else {
+        return Ok((PolicyLowered::default(), None));
+    };
+    let scratch = scratch_path(options.prompt_dir.as_deref(), &spec.id, "policy", ".toml");
+    match &turn.tool_policy {
+        Some(policy) => {
+            let lowered = crate::policy::lower(policy, policy_spec, &turn.tools, &scratch)
+                .map_err(|error| LaunchError::Policy {
+                    id: spec.id.clone(),
+                    error,
+                })?;
+            let digest = policy.digest();
+            if !options.allow_unverified_policy && !detected.policy_verified(&digest) {
+                return Err(LaunchError::PolicyUnverified {
+                    id: spec.id.clone(),
+                    digest,
+                });
+            }
+            Ok((lowered, Some(digest)))
+        }
+        None if !turn.uses_tools && turn.posture == Posture::Supervised => {
+            let none = ToolPolicy::new();
+            match crate::policy::lower(&none, policy_spec, &turn.tools, &scratch) {
+                Ok(lowered) => Ok((lowered, Some(none.digest()))),
+                Err(_) => Ok((PolicyLowered::default(), None)),
+            }
+        }
+        None => Ok((PolicyLowered::default(), None)),
+    }
+}
+
+/// A path for a file or directory made for one run: under `dir`, or the
+/// system temp directory.
+fn scratch_path(dir: Option<&Path>, id: &str, what: &str, ext: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let name = format!(
+        "cosmos-{what}-{id}-{}-{}-{nanos:x}{ext}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    );
+    dir.map_or_else(std::env::temp_dir, Path::to_path_buf)
+        .join(name)
+}
+
+/// What [`build`] substitutes besides the turn's own fields.
+struct Extras<'a> {
+    mcp_args: &'a [String],
+    policy_args: &'a [String],
+    system_prompt: Option<&'a str>,
 }
 
 /// Folds the lowering's environment and files into `inv`. Its arguments
@@ -508,7 +753,7 @@ fn build(
     spec: &BackendSpec,
     detected: &Detected,
     turn: &Turn,
-    mcp_args: &[String],
+    extras: &Extras<'_>,
     program: &Path,
     method: PromptMethod,
     prompt_arg: Option<&str>,
@@ -541,6 +786,8 @@ fn build(
             "resume_id" => turn.resume_session_id.as_deref(),
             "session_id" => turn.new_session_id.as_deref(),
             "cwd" => Some(cwd.as_str()),
+            "system_prompt" => extras.system_prompt,
+            "effort" => turn.effort.as_deref(),
             _ => None,
         }
     };
@@ -555,6 +802,8 @@ fn build(
             Condition::Resuming => resuming,
             Condition::Fresh => !resuming,
             Condition::Steering => steering,
+            Condition::Isolated => turn.isolated,
+            Condition::NoToolBundle => turn.tools.is_empty(),
         });
         if !holds {
             continue;
@@ -565,7 +814,9 @@ fn build(
         } else if names.iter().any(|n| n == "image") {
             Some(&images)
         } else if names.iter().any(|n| n == "mcp_arg") {
-            Some(mcp_args)
+            Some(extras.mcp_args)
+        } else if names.iter().any(|n| n == "policy_arg") {
+            Some(extras.policy_args)
         } else {
             None
         };
@@ -607,6 +858,9 @@ fn build(
         resuming,
         steering: Steering::None,
         files: Vec::new(),
+        scratch_files: Vec::new(),
+        temp_cwd: false,
+        policy: None,
     }
 }
 
@@ -1026,6 +1280,295 @@ mod tests {
         let mut bad = reg.get("codex").unwrap().clone();
         bad.args.retain(|r| !uses(r, "mcp_arg"));
         assert!(bad.validate().is_err());
+    }
+
+    fn research() -> ToolPolicy {
+        use crate::policy::ToolGrant;
+        ToolPolicy::new()
+            .grant(ToolGrant::WebSearch)
+            .grant(ToolGrant::WebFetch)
+            .grant(ToolGrant::shell("djb-exa *"))
+    }
+
+    fn trusting() -> PlanOptions {
+        PlanOptions::default().allow_unverified_policy(true)
+    }
+
+    #[test]
+    fn a_policy_lets_a_supervised_tool_turn_through() {
+        let reg = Registry::builtin();
+        let claude = reg.get("claude").unwrap();
+        let turn = Turn::new("research", "/w").tool_policy(research());
+        let inv = plan(claude, &detected("claude"), &turn, &trusting()).unwrap();
+        let n = inv.args.len();
+        assert_eq!(
+            inv.args[n - 6..],
+            [
+                "--tools",
+                "WebSearch,WebFetch,Bash",
+                "--allowedTools",
+                "WebSearch,WebFetch,Bash(djb-exa *)",
+                "--permission-mode",
+                "dontAsk"
+            ]
+        );
+        assert!(!inv.args.contains(&"bypassPermissions".to_owned()));
+        assert_eq!(inv.policy.as_deref(), Some(research().digest().as_str()));
+        // Without a policy the same turn is still refused.
+        let err = plan(
+            claude,
+            &detected("claude"),
+            &Turn::new("x", "/w"),
+            &trusting(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Refused { .. }), "{err}");
+        // A policy never rides along with the don't-ask flags.
+        let err = plan(
+            claude,
+            &detected("claude"),
+            &turn.clone().posture(Posture::Unattended),
+            &trusting(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Policy { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_policy_needs_a_passed_canary() {
+        let reg = Registry::builtin();
+        let claude = reg.get("claude").unwrap();
+        let turn = Turn::new("research", "/w").tool_policy(research());
+        let err = plan(claude, &detected("claude"), &turn, &PlanOptions::default()).unwrap_err();
+        assert_eq!(
+            err,
+            LaunchError::PolicyUnverified {
+                id: "claude".into(),
+                digest: research().digest()
+            }
+        );
+        let verified = detected("claude").with_verified_policy(&research());
+        plan(claude, &verified, &turn, &PlanOptions::default()).unwrap();
+        // An inexpressible grant is reported first, verified or not.
+        let err = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &Turn::new("x", "/w").tool_policy(research()),
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Policy { .. }), "{err}");
+    }
+
+    #[test]
+    fn codex_refuses_a_shell_pattern_naming_it() {
+        use crate::policy::ToolGrant;
+        let reg = Registry::builtin();
+        let p = ToolPolicy::new()
+            .grant(ToolGrant::Read)
+            .grant(ToolGrant::shell("djb-exa *"));
+        let err = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &Turn::new("x", "/w").tool_policy(p),
+            &trusting(),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("djb-exa *"), "{err}");
+    }
+
+    #[test]
+    fn opencode_takes_a_policy_in_its_config_env() {
+        use crate::mcp::{McpServerSpec, ToolBundle};
+        use crate::policy::ToolGrant;
+        let reg = Registry::builtin();
+        let opencode = reg.get("opencode").unwrap();
+        let p = ToolPolicy::new().grant(ToolGrant::WebFetch);
+        let bundle = ToolBundle::new().server(McpServerSpec::stdio("crm", "/bin/crm"));
+        let turn = Turn::new("x", "/w").tool_policy(p).tools(bundle);
+        let inv = plan(opencode, &detected("opencode"), &turn, &trusting()).unwrap();
+        let cfg: serde_json::Value =
+            serde_json::from_str(&inv.env[crate::mcp::OPENCODE_CONFIG_ENV]).unwrap();
+        // The MCP lowering and the policy share the one variable.
+        assert_eq!(cfg["mcp"]["crm"]["type"], "local");
+        assert_eq!(cfg["permission"]["webfetch"], "allow");
+        assert_eq!(cfg["permission"]["bash"], "deny");
+        assert_eq!(cfg["tools"]["read"], false);
+        // Without a policy a tool turn is refused, as for any `denies` CLI.
+        let err = plan(
+            opencode,
+            &detected("opencode"),
+            &Turn::new("x", "/w"),
+            &trusting(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Refused { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_turn_without_tools_loses_the_builtins_where_the_cli_can_say_so() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("x", "/w").uses_tools(false);
+        let inv = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(inv.args.windows(2).any(|w| w == ["--tools", ""]));
+        let inv = plan(
+            reg.get("opencode").unwrap(),
+            &detected("opencode"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(inv.env[crate::mcp::OPENCODE_CONFIG_ENV].contains("\"bash\":false"));
+        // Codex cannot drop its read-only shell: the turn runs as before.
+        let inv = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(inv.policy.is_none());
+        assert!(!inv.args.contains(&"--sandbox".to_owned()));
+    }
+
+    #[test]
+    fn gemini_writes_its_policy_beside_the_prompt_files() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("x", "/w").tool_policy(research());
+        let inv = plan(
+            reg.get("gemini").unwrap(),
+            &detected("gemini"),
+            &turn,
+            &trusting().prompt_dir("/prompts"),
+        )
+        .unwrap();
+        assert_eq!(inv.scratch_files.len(), 1);
+        let path = &inv.scratch_files[0].path;
+        assert!(path.starts_with("/prompts"), "{path:?}");
+        let i = inv.args.iter().position(|a| a == "--policy").unwrap();
+        assert_eq!(inv.args[i + 1], path.to_string_lossy());
+    }
+
+    #[test]
+    fn isolated_turns_drop_the_users_setup() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("x", "").isolated(true).uses_tools(false);
+        let claude = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        for flag in [
+            "--setting-sources",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+        ] {
+            assert!(
+                claude.args.contains(&flag.to_owned()),
+                "{flag}: {:?}",
+                claude.args
+            );
+        }
+        assert!(claude.temp_cwd);
+        assert!(claude.cwd.starts_with(std::env::temp_dir()));
+        let codex = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(codex.args.contains(&"--ignore-user-config".to_owned()));
+        assert!(codex.args.contains(&"--ephemeral".to_owned()));
+        // A caller's own directory is kept.
+        let kept = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &Turn::new("x", "/w").isolated(true).uses_tools(false),
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(!kept.temp_cwd);
+        assert_eq!(kept.cwd, PathBuf::from("/w"));
+        // A bundle keeps its servers reachable.
+        let with_bundle = turn.clone().tools(
+            crate::mcp::ToolBundle::new()
+                .server(crate::mcp::McpServerSpec::stdio("crm", "/bin/crm")),
+        );
+        let inv = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &with_bundle,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(!inv.args.contains(&"--strict-mcp-config".to_owned()));
+        // Isolated and resuming contradict each other.
+        let err = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude"),
+            &turn.clone().resume("s"),
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Invalid { .. }));
+    }
+
+    #[test]
+    fn system_prompt_and_effort() {
+        let reg = Registry::builtin();
+        let turn = Turn::new("task", "/w")
+            .uses_tools(false)
+            .system_prompt("be brief")
+            .effort("high");
+        let claude = plan(
+            reg.get("claude").unwrap(),
+            &detected("claude").with_capability("effort", true),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(claude
+            .args
+            .windows(2)
+            .any(|w| w == ["--system-prompt", "be brief"]));
+        assert!(claude.args.windows(2).any(|w| w == ["--effort", "high"]));
+        assert_eq!(claude.stdin.as_deref(), Some("task"));
+        // Gemini has no system-prompt flag: it goes at the top.
+        let gemini = plan(
+            reg.get("gemini").unwrap(),
+            &detected("gemini"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(gemini.stdin.as_deref(), Some("be brief\n\ntask"));
+        let codex = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn,
+            &PlanOptions::default(),
+        )
+        .unwrap();
+        assert!(codex
+            .args
+            .contains(&"model_reasoning_effort=\"high\"".to_owned()));
+        let err = plan(
+            reg.get("codex").unwrap(),
+            &detected("codex"),
+            &turn.clone().effort("high\" x=\"1"),
+            &PlanOptions::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, LaunchError::Invalid { .. }));
     }
 
     #[test]

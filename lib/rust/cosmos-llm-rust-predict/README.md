@@ -51,6 +51,13 @@ A `Prediction` keeps the coerced `values` apart from the bookkeeping:
 outputs to labels never trips over it. `prediction.deserialize::<T>()` gives
 you your own struct.
 
+When a call fails, `error.is_retryable()` says whether running it again could
+help, and `error.retry_after()` whether the provider asked for a delay. A model
+error keeps the client's classification: an exhausted quota, bad credentials or
+an unknown model are not retryable, a rate limit or a timeout is. A
+`LanguageModel` of your own wraps its errors in `ClassifiedError` to say the
+same. `PredictError` implements `retry_policy::Retryable`.
+
 `usage` sums only the attempts that reached the model. A cache hit cost nothing,
 so a fully cached prediction reports `None`, which means "nothing spent", not
 "unknown".

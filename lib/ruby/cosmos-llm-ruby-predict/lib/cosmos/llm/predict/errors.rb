@@ -2,9 +2,79 @@
 
 module Cosmos
   module Llm
+    # The errors a prediction raises, and whether a retry could help
+    # ({Predict.retryable?}).
     module Predict
       # Base error class for all prediction errors.
-      class Error < StandardError; end
+      #
+      # Every one answers {#retryable?} and {#retry_after}, as
+      # {Cosmos::Llm::Predict.retryable?} decides them.
+      class Error < StandardError
+        # Whether running the same call again could succeed.
+        #
+        # @return [Boolean]
+        def retryable?
+          Cosmos::Llm::Predict.retryable?(self)
+        end
+
+        # Seconds the failing party asked to wait before a retry, if any.
+        #
+        # @return [Numeric, nil]
+        def retry_after
+          Cosmos::Llm::Predict.retry_after(self)
+        end
+      end
+
+      # A model error that says whether it is worth retrying. Mirrors the
+      # Rust +ClassifiedError+.
+      #
+      # A model that is not a +Cosmos::Llm::Client+ (an installed agent CLI,
+      # a local model) raises this, or raises it with the original error as
+      # its +cause+, to keep its classification readable through
+      # {Predict.retryable?}. Any error that answers +retryable?+ (and
+      # optionally +retry_after+) is read the same way, so a model's own
+      # error class can carry the answer instead.
+      #
+      # @example
+      #   raise Cosmos::Llm::Predict::ClassifiedError.permanent('usage limit reached')
+      #   Cosmos::Llm::Predict::ClassifiedError.transient('crashed', retry_after: 3)
+      class ClassifiedError < Error
+        # @return [Exception, nil] the error classified, when one was given
+        attr_reader :error
+
+        # @param error [Exception, String] the error, or a message
+        # @param retryable [Boolean] whether running the same call again
+        #   could succeed
+        # @param retry_after [Numeric, nil] seconds to wait before retrying
+        def initialize(error, retryable:, retry_after: nil)
+          @error = error.is_a?(Exception) ? error : nil
+          @retryable = retryable ? true : false
+          @retry_after = retry_after
+          super(error.is_a?(Exception) ? error.message : error.to_s)
+        end
+
+        # An error that retrying will not fix.
+        #
+        # @return [ClassifiedError]
+        def self.permanent(error, retry_after: nil)
+          new(error, retryable: false, retry_after: retry_after)
+        end
+
+        # An error that retrying may fix.
+        #
+        # @return [ClassifiedError]
+        def self.transient(error, retry_after: nil)
+          new(error, retryable: true, retry_after: retry_after)
+        end
+
+        # @return [Boolean]
+        def retryable?
+          @retryable
+        end
+
+        # @return [Numeric, nil]
+        attr_reader :retry_after
+      end
 
       # Raised when an adapter cannot extract the signature's output fields from
       # a model response.
@@ -82,6 +152,72 @@ module Cosmos
           @usage = usage
           super("the model refused to answer (finish_reason '#{@reason}')")
         end
+      end
+
+      # Errors no retry can fix: the same request gets the same answer, or
+      # the setup is wrong.
+      NOT_RETRYABLE = [TruncatedError, RefusedError, ConfigurationError, UnknownFieldError].freeze
+
+      # Whether running the same call again could succeed, for any error a
+      # prediction raised. Mirrors the Rust +PredictError::is_retryable+:
+      #
+      # - a model error (anything the client raised, or a {Predict::Error}
+      #   with a cause) defers to the first {ClassifiedError}, or other error
+      #   that answers +retryable?+ (every +Cosmos::Llm::AnyError+), in its
+      #   cause chain, so an exhausted quota, bad credentials or an unknown
+      #   model are not retried. A model error with neither is assumed
+      #   transient;
+      # - {ParseError} is retryable: the reply was malformed, and another
+      #   sample may not be;
+      # - {TruncatedError} and {RefusedError} are not: the same request gets
+      #   the same answer. Neither are {ConfigurationError},
+      #   {UnknownFieldError} or a signature error.
+      #
+      # @param error [Exception]
+      # @return [Boolean]
+      # @example
+      #   Cosmos::Llm::Predict.retryable?(RuntimeError.new('connection reset')) # => true
+      #   Cosmos::Llm::Predict.retryable?(Cosmos::Llm::Predict::ConfigurationError.new('no model')) # => false
+      def self.retryable?(error)
+        return true if error.is_a?(ParseError)
+        return false if NOT_RETRYABLE.any? { |k| error.is_a?(k) } || signature_error?(error)
+
+        found = classified(error)
+        found ? found.first : true
+      end
+
+      # Seconds the failing party asked to wait before a retry (an HTTP
+      # +Retry-After+), found the same way as {.retryable?}.
+      #
+      # @param error [Exception]
+      # @return [Numeric, nil]
+      def self.retry_after(error)
+        return nil if error.is_a?(ParseError) || NOT_RETRYABLE.any? { |k| error.is_a?(k) }
+
+        classified(error)&.last
+      end
+
+      # What the first classified error in +error+'s cause chain says.
+      #
+      # @return [Array(Boolean, Numeric), nil] retryable and retry_after
+      # @api private
+      def self.classified(error)
+        seen = {}.compare_by_identity
+        while error && !seen.key?(error)
+          seen[error] = true
+          return [error.retryable?, error.retry_after] if error.is_a?(ClassifiedError)
+          if !error.is_a?(Error) && error.respond_to?(:retryable?)
+            return [error.retryable? == true, error.respond_to?(:retry_after) ? error.retry_after : nil]
+          end
+
+          error = error.cause
+        end
+        nil
+      end
+
+      # @api private
+      def self.signature_error?(error)
+        defined?(Cosmos::Llm::Signature::Error) && error.is_a?(Cosmos::Llm::Signature::Error)
       end
     end
   end

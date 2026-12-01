@@ -77,7 +77,7 @@ pub mod cli;
 
 pub use best_of_n::{BestOfN, Reward, DEFAULT_TEMPERATURE};
 pub use critique::{Critique, CritiqueResult};
-pub use error::{BoxError, PredictError};
+pub use error::{BoxError, ClassifiedError, PredictError};
 pub use model::{
     backend, BackendOptions, BackendPlugin, CallOptions, Completion, LanguageModel, Usage,
 };

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'fileutils'
+
 module Cosmos
   module Llm
     module Backend
@@ -39,13 +41,56 @@ module Cosmos
         # +stdin_jsonl+ steering it stays open after the payload for
         # {#write_line}, until {#close_stdin}.
         #
+        # First of all the run's own directory ({Invocation#temp_cwd}) is
+        # made and its scratch files ({Invocation#scratch_files}) written.
+        # Neither may exist already, so a planted file or link is never
+        # followed. Both are removed with the prompt file.
+        #
         # @param inv [Invocation]
         # @return [BackendProcess]
         # @raise [SpawnError]
         def self.spawn(inv)
-          write_prompt_file(inv.prompt_file)
-          written = write_mcp(inv)
-          new(inv, written)
+          scratch = make_scratch(inv)
+          begin
+            write_prompt_file(inv.prompt_file)
+            written = write_mcp(inv)
+          rescue SpawnError
+            remove_scratch(scratch)
+            raise
+          end
+          new(inv, written, scratch)
+        end
+
+        # Makes the run's directory and writes its scratch files.
+        #
+        # @return [Array<String>] what to remove afterwards: files, then the
+        #   directory
+        # @api private
+        def self.make_scratch(inv)
+          made = []
+          path = inv.cwd
+          if inv.temp_cwd
+            Dir.mkdir(path, 0o700)
+            made << path
+          end
+          inv.scratch_files.each do |f|
+            path = f.path
+            File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |io| io.write(f.contents) }
+            made.unshift(path)
+          end
+          made
+        rescue SystemCallError => e
+          remove_scratch(made)
+          raise SpawnError, "could not create #{path}: #{e.message}"
+        end
+
+        # @api private
+        def self.remove_scratch(paths)
+          paths.each do |p|
+            File.directory?(p) && !File.symlink?(p) ? FileUtils.rm_rf(p) : File.delete(p)
+          rescue SystemCallError
+            nil
+          end
         end
 
         # @api private
@@ -69,10 +114,11 @@ module Cosmos
         # @return [Integer] the process id
         attr_reader :pid
 
-        def initialize(inv, written = nil)
+        def initialize(inv, written = nil, scratch = [])
           @prompt_file = inv.prompt_file&.path
           @mcp_config = inv.mcp_config&.path
           @written = written
+          @scratch = scratch
           start(inv)
         rescue SystemCallError => e
           remove_files
@@ -261,6 +307,8 @@ module Cosmos
           rescue SystemCallError
             nil
           end
+          BackendProcess.remove_scratch(@scratch) if @scratch
+          @scratch = nil
         end
       end
     end

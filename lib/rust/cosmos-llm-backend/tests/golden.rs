@@ -133,6 +133,57 @@ fn tool_bundle_and_its_lowering() {
 }
 
 #[test]
+fn tool_policy_and_its_lowerings() {
+    use cosmos_llm_backend::mcp::ToolBundle;
+    use cosmos_llm_backend::policy::{lower, PolicyError, PolicyLowered, ToolGrant, ToolPolicy};
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    let research: ToolPolicy = check("tests/golden/tool_policy");
+    assert_eq!(
+        research.shell_patterns(),
+        Some(vec!["djb-exa *", "djb-outscraper *"])
+    );
+
+    // One policy, rendered for every backend that can take it. Codex needs
+    // `read` granted and cannot limit shell, and OpenCode has no web
+    // search, so each gets the nearest policy it can express exactly.
+    let reg = Registry::builtin();
+    let lowerings = |id: &str, p: &ToolPolicy| -> Result<PolicyLowered, PolicyError> {
+        let spec = reg.get(id).unwrap().tool_policy.as_ref().unwrap();
+        lower(
+            p,
+            spec,
+            &ToolBundle::default(),
+            Path::new("/scratch/policy.toml"),
+        )
+    };
+    let mut computed = BTreeMap::new();
+    computed.insert("claude".to_owned(), lowerings("claude", &research).unwrap());
+    computed.insert("gemini".to_owned(), lowerings("gemini", &research).unwrap());
+    let mut no_search = research.clone();
+    no_search.allow.retain(|g| *g != ToolGrant::WebSearch);
+    computed.insert(
+        "opencode".to_owned(),
+        lowerings("opencode", &no_search).unwrap(),
+    );
+    let codex = ToolPolicy::new()
+        .grant(ToolGrant::Read)
+        .grant(ToolGrant::WebSearch);
+    computed.insert("codex".to_owned(), lowerings("codex", &codex).unwrap());
+    assert!(lowerings("codex", &research).is_err());
+    assert!(lowerings("opencode", &research).is_err());
+
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        let mut text = serde_json::to_string_pretty(&computed).unwrap();
+        text.push('\n');
+        fs::write(path("tests/golden/policy_lowerings", "json"), text).unwrap();
+    }
+    let golden: BTreeMap<String, PolicyLowered> = check("tests/golden/policy_lowerings");
+    assert_eq!(golden, computed);
+}
+
+#[test]
 fn builtin_tool_names() {
     let map: ToolNameMap = check("data/tool_names");
     assert_eq!(map, ToolNameMap::builtin());

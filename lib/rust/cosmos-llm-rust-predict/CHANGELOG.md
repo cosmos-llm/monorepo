@@ -13,6 +13,14 @@
 
 ### Added
 
+- `PredictError::is_retryable()` and `retry_after()`: a model error defers to
+  a `cosmos_llm::CosmosError` or a `ClassifiedError` in its source chain, so
+  an exhausted quota or bad credentials are no longer retried; other model
+  errors and parse failures stay retryable. `PredictError` implements
+  `retry_policy::Retryable`.
+- `ClassifiedError`, for `LanguageModel`s that are not the HTTP client to
+  keep their classification readable.
+
 - `conformance` module: `Protocol` (a tagged grammar, a render function,
   and a result reader; `Protocol::critique` for the one-call critique
   format, which requires every panel role in the shipped round and counts

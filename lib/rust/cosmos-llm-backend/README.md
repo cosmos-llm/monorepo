@@ -62,9 +62,12 @@ hold and every placeholder it names has a value:
 | `{resume_id}`, `{session_id}` | the session to continue; a new session id |
 | `{cwd}` | the working directory |
 | `{dir}`, `{image}` | each extra directory or image; the rule repeats |
+| `{mcp_arg}`, `{policy_arg}` | each argument of the MCP or tool-policy lowering; the rule repeats |
+| `{system_prompt}` | the turn's system prompt, when it fits on the command line |
+| `{effort}` | the turn's reasoning effort |
 
 Conditions are `capability`, `not_capability`, `unattended`, `supervised`,
-`resuming` and `fresh`. Substitution is a single pass, so a prompt containing
+`resuming`, `fresh`, `steering`, `isolated` and `no_tool_bundle`. Substitution is a single pass, so a prompt containing
 `{model}` is passed through as is.
 
 ## Detection
@@ -93,13 +96,77 @@ each CLI's "don't ask" flags with the `unattended` condition, and they are
 | `approvals` | Supervised, tools | Supervised, no tools | Unattended |
 |---|---|---|---|
 | `routed` (ACP, Codex app-server) | allowed | allowed | allowed |
-| `denies` (Claude Code, Codex, Gemini CLI) | refused | allowed | allowed |
-| `none` (OpenCode, pi) | refused | refused | allowed |
+| `denies` (Claude Code, Codex, Gemini CLI, OpenCode) | refused, unless the turn has a tool policy | allowed | allowed |
+| `none` (pi) | refused | refused | allowed |
 
 `denies` means the CLI's non-interactive mode refuses calls that need
 approval on its own; `none` means it may act without asking, or wait on a
 prompt. `routed` is for ACP agents (the `acp` feature): their permission
 requests come back to our approver.
+
+## Tool policies
+
+Between "no tools" and "every tool" is an allowlist: `Turn::tool_policy`
+with a `ToolPolicy` of portable grants (`web_search`, `web_fetch`, `read`,
+`edit`, `shell` with an optional glob such as `djb-exa *`), everything else
+denied. Each spec's `tool_policy` block says how its CLI expresses one:
+
+| Backend | Lowering |
+|---|---|
+| Claude Code | `--tools` (built-ins offered), `--allowedTools` with `Bash(pattern)`, `--permission-mode dontAsk` |
+| Codex | `--search`, `--sandbox read-only`, `approval_policy="never"`; it always reads (read-only shell), so `read` must be granted, and it cannot limit shell to patterns |
+| OpenCode | `tools` and `permission` in `OPENCODE_CONFIG_CONTENT`, every built-in tool named, never `ask`; 1.2 has no web search |
+| Gemini CLI | a policy-engine TOML file (`deny *`, then allows, `commandPrefix` for shell) passed with `--policy` |
+
+A grant a CLI cannot express exactly is refused at plan time
+(`LaunchError::Policy`); nothing is rounded up. A supervised turn with a
+policy is accepted by a `denies` backend, and an unattended one is refused,
+since the don't-ask flags would override the policy. A supervised turn
+without tools gets an empty policy where the CLI can express it, so its
+built-in tools are switched off.
+
+These are flags and config keys the CLI is trusted to honor, and a renamed
+key fails open. So `plan` refuses a policy (`LaunchError::PolicyUnverified`)
+until a canary has passed for it on the installed executable:
+`Detector::verify_policy` runs one live, isolated turn that asks the agent
+to do what the policy forbids and to use what it grants, then checks the
+files left behind and the event stream. Passed checks are cached by spec,
+executable path, size and mtime and show up in `Detected::verified_policies`;
+a `PolicyCheck` carries the executable's fingerprint, so it can be kept and
+applied later with `Detected::with_check`. The canary spends tokens and runs
+on demand: `cosmos-llm-backend verify claude --web-search --shell-pattern
+'djb-exa *'`, or `scripts/verify-policies.sh` for every installed CLI.
+`PlanOptions::allow_unverified_policy` skips the check.
+
+## Isolated turns
+
+`Turn::isolated(true)` runs a turn as a model call rather than in the
+user's agent setup:
+
+| Backend | Flags |
+|---|---|
+| Claude Code | `--setting-sources project`, `--no-session-persistence`, and `--strict-mcp-config` unless the turn hands over MCP servers |
+| Codex | `--ignore-user-config` (auth still comes from `CODEX_HOME`), `--ephemeral` |
+| Gemini CLI | none: no flag drops user settings or `GEMINI.md`, and sessions are saved |
+| OpenCode | none: no flag skips the user's config, which `OPENCODE_CONFIG_CONTENT` is merged over |
+
+With an empty `cwd`, an isolated turn runs in a fresh empty directory that
+is removed afterwards. An isolated turn cannot resume a session.
+`Turn::system_prompt` goes through `--system-prompt` where the spec has a
+rule for it, and at the top of the prompt otherwise; `Turn::effort` goes
+through `--effort` (Claude Code) or `model_reasoning_effort` (Codex).
+
+## A backend as a predict model
+
+With the `predict` feature, `harness::HarnessModel` implements
+`cosmos_llm_predict::LanguageModel`, so predict signatures run on the CLI
+the user already has. Calls are isolated and have no tools unless a policy
+is given (checked by its canary on first use); a CLI that cannot switch off
+its tools is refused. Errors are wrapped in `ClassifiedError`, so
+`PredictError::is_retryable` is false for a missing install, a missing
+login, a usage limit or a refused launch, and true for a crash, a timeout
+or a missing result. Request settings a CLI cannot take are dropped and
+reported through `on_debug`. `identity()` is `backend:<id>`.
 
 ## Running a turn and normalizing events
 
@@ -343,6 +410,7 @@ config, so register it with the redactor before exporting anything.
 | `trongo` | yes | `trongo::from_trongo` / `to_trongo`, `Registry::load_trongo` |
 | `acp` | no | the ACP client (`acp` module), `RunOptions::acp`, `RunOutcome::approvals` |
 | `mcp` | no | `mcp::ToolServer`, the relay (`mcp::relay_stdio`, `relay_from_env`) and the `cosmos-llm-mcp-relay` binary |
+| `predict` | no | `harness::HarnessModel`, a backend as a `cosmos_llm_predict::LanguageModel` |
 
 ## License
 
