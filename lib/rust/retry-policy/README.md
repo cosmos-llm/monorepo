@@ -1,4 +1,4 @@
-# retry-policy
+# cosmos-llm-retry-policy
 
 Retry schedules for Rust: exponential backoff, jitter, attempt limits, and a
 record of what actually happened.

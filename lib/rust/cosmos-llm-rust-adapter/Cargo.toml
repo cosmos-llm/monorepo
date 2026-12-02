@@ -22,8 +22,8 @@ trongo = ["dep:trongoscript"]
 cli = ["dep:clap"]
 
 [dependencies]
-cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
-cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", default-features = false }
+cosmos-llm-registry = { path = "../cosmos-llm-rust-registry", version = "0.1" }
+cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", version = "0.1", default-features = false }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
