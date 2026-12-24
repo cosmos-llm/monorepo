@@ -5,10 +5,16 @@
 //! extraction from a plausible-sounding invention. A model that cannot find
 //! support tends to write something that reads like support.
 //!
-//! This is deliberately not a similarity score. A quote either appears in
-//! the source or it does not; a claim assembled from words scattered through
-//! the document is exactly the failure this catches, so the check stays a
-//! contiguous substring match.
+//! The check is deliberately not a similarity score. A quote either appears
+//! in the source or it does not; a claim assembled from words scattered
+//! through the document is exactly the failure this catches, so
+//! [`is_present`] and everything built on it stay a contiguous substring
+//! match.
+//!
+//! [`find`] grades a miss. Real quotes pass through ellipses, a changed word,
+//! and markup that split a sentence, and a person reviewing a miss wants to
+//! know whether it was close. It never calls a scored match exact, and the
+//! caller picks the share that is close enough.
 //!
 //! ## What normalization forgives, and what it does not
 //!
@@ -39,6 +45,8 @@
 //!     ["claims[0].evidence: quote not found in source: \"revenue tripled\""]
 //! );
 //! ```
+
+use std::collections::HashMap;
 
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
@@ -98,6 +106,123 @@ pub fn is_present(quote: &str, text: &str) -> bool {
     normalize(text)
         .to_lowercase()
         .contains(&needle.to_lowercase())
+}
+
+/// The words of `text`: lowercase, every character that is not alphanumeric
+/// a separator. The form [`coverage`] compares.
+fn words(text: &str) -> Vec<String> {
+    normalize(text)
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// How much of `quote` appears together in `text`, from 0 to 1.
+///
+/// 1.0 when the quote's words appear in order with nothing between them but
+/// punctuation. Otherwise the best share of the quote's words found, in any
+/// order, in a stretch of the text as long as the quote. An empty quote
+/// scores 0.
+///
+/// This is a score, not a verification; see [`is_present`] for that.
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_evaluate::evidence::coverage;
+///
+/// let text = "The creation of dynamic properties is deprecated, unless the class opts in.";
+/// assert_eq!(coverage("properties is deprecated unless the class", text), 1.0);
+/// assert_eq!(coverage("dynamic properties is now deprecated", text), 0.8);
+/// ```
+pub fn coverage(quote: &str, text: &str) -> f64 {
+    let (quote, text) = (words(quote), words(text));
+    if quote.is_empty() || text.is_empty() {
+        return 0.0;
+    }
+    if text.windows(quote.len()).any(|w| w == quote) {
+        return 1.0;
+    }
+    // Each distinct quote word, with how often the quote uses it and how
+    // often the current window holds it.
+    let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
+    for word in &quote {
+        counts.entry(word).or_default().0 += 1;
+    }
+    let window = quote.len().min(text.len());
+    let (mut hits, mut best) = (0, 0);
+    for (end, word) in text.iter().enumerate() {
+        if let Some((uses, held)) = counts.get_mut(word.as_str()) {
+            if *held == 0 {
+                hits += *uses;
+            }
+            *held += 1;
+        }
+        if end >= window {
+            if let Some((uses, held)) = counts.get_mut(text[end - window].as_str()) {
+                *held -= 1;
+                if *held == 0 {
+                    hits -= *uses;
+                }
+            }
+        }
+        best = best.max(hits);
+    }
+    best as f64 / quote.len() as f64
+}
+
+/// How well a quote was found.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QuoteMatch {
+    /// [`is_present`]: contiguous, up to what [`normalize`] and case forgive.
+    Exact,
+    /// Not present, but [`coverage`] reached the threshold. The score, which
+    /// is 1.0 when only punctuation differs.
+    Fuzzy(f64),
+    /// Below the threshold. The score, to say how close it came.
+    Missing(f64),
+}
+
+impl QuoteMatch {
+    /// Whether the quote was found, exactly or closely enough.
+    pub fn is_found(&self) -> bool {
+        !matches!(self, Self::Missing(_))
+    }
+
+    /// The coverage score: 1.0 for an exact match.
+    pub fn score(&self) -> f64 {
+        match self {
+            Self::Exact => 1.0,
+            Self::Fuzzy(score) | Self::Missing(score) => *score,
+        }
+    }
+}
+
+/// Looks for `quote` in `text`: exactly first, then by [`coverage`] against
+/// `threshold`.
+///
+/// # Examples
+///
+/// ```
+/// use cosmos_llm_evaluate::evidence::{find, QuoteMatch};
+///
+/// let text = "Dynamic properties are deprecated in 8.2.";
+/// assert_eq!(find("dynamic properties are deprecated", text, 0.8), QuoteMatch::Exact);
+/// assert_eq!(find("properties are now deprecated in 8.2", text, 0.8), QuoteMatch::Fuzzy(6.0 / 7.0));
+/// assert_eq!(find("arrays are removed", text, 0.8), QuoteMatch::Missing(1.0 / 3.0));
+/// ```
+pub fn find(quote: &str, text: &str, threshold: f64) -> QuoteMatch {
+    if is_present(quote, text) {
+        return QuoteMatch::Exact;
+    }
+    let score = coverage(quote, text);
+    if score > 0.0 && score >= threshold {
+        QuoteMatch::Fuzzy(score)
+    } else {
+        QuoteMatch::Missing(score)
+    }
 }
 
 /// Every quote in a nested structure, paired with its path.
@@ -215,6 +340,37 @@ mod tests {
     fn empty_quotes_are_never_present() {
         assert!(!is_present("", SOURCE));
         assert!(!is_present("   \n", SOURCE));
+    }
+
+    #[test]
+    fn a_close_quote_is_graded_and_never_exact() {
+        // Punctuation differs, so it is not verbatim, but no word does.
+        let quote = "conversion rate increase, by 7-12%";
+        assert!(!is_present(quote, SOURCE));
+        assert_eq!(find(quote, SOURCE, 0.8), QuoteMatch::Fuzzy(1.0));
+
+        let miss = find("conversion rate fell after the merger", SOURCE, 0.8);
+        assert!(!miss.is_found());
+        assert!(miss.score() > 0.0 && miss.score() < 0.8, "{miss:?}");
+    }
+
+    #[test]
+    fn coverage_scores_the_best_window() {
+        // Two of three, however far apart the rest of the text puts them.
+        assert_eq!(coverage("a b z", "a x x x b a x"), 2.0 / 3.0);
+        // A word the quote repeats counts each time once the window has it.
+        assert_eq!(coverage("a a z", "x a x"), 2.0 / 3.0);
+        // A quote longer than the text scores its share.
+        assert_eq!(coverage("one two three four", "one two"), 0.5);
+        // Whole words only.
+        assert_eq!(coverage("one", "phone"), 0.0);
+    }
+
+    #[test]
+    fn nothing_is_found_for_an_empty_quote_or_text() {
+        assert_eq!(find("", SOURCE, 0.0), QuoteMatch::Missing(0.0));
+        assert_eq!(find("...", "abc", 0.0), QuoteMatch::Missing(0.0));
+        assert_eq!(find("anything", "", 0.0), QuoteMatch::Missing(0.0));
     }
 
     #[test]

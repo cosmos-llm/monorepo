@@ -4,6 +4,11 @@
 
 ### Added
 
+- `evidence::find` and `evidence::coverage`: grade a quote that is not
+  verbatim as `QuoteMatch::{Exact, Fuzzy(score), Missing(score)}`.
+  `is_present`, `unverified` and the `grounded` metric are unchanged and
+  still accept only contiguous matches.
+
 - `proposal` module: `Proposal` (target, patch, rationale, provenance,
   confidence, state, latest review) with content-derived ids,
   `ReviewPolicy` (`manual`, `auto_if_eval_delta`, `auto_if_trusted`),

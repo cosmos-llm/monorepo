@@ -95,6 +95,11 @@ rewrites: Unicode compatibility forms (NFKC), curly quotes, long dashes, line
 wrapping, and case. A prediction with no quotes scores `empty_score`, so you
 decide whether "found nothing" is a pass.
 
+To tell a near miss from an invention, `evidence::find(quote, text, threshold)`
+returns `Exact`, `Fuzzy(score)` or `Missing(score)`. The score is the best share
+of the quote's words found in a stretch of text as long as the quote. It is for
+triage and review; no metric here accepts a fuzzy match.
+
 ## Lint and repair
 
 `lint` runs cheap regex rules over output text. Rules are data, so a pack
