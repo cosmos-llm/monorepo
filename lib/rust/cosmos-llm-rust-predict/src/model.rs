@@ -147,6 +147,16 @@ pub trait LanguageModel: Send + Sync {
     /// other. The model name is already part of the key via
     /// [`CallOptions::model`]; this distinguishes backends.
     fn identity(&self) -> String;
+
+    /// The identity to cache a call with these options under.
+    ///
+    /// Defaults to [`identity`](Self::identity). A model that hands calls to
+    /// others, as [`Router`](crate::Router) does, returns the identity of
+    /// the one these options reach.
+    fn identity_for(&self, options: &CallOptions) -> String {
+        let _ = options;
+        self.identity()
+    }
 }
 
 /// Settings for building a backend by name.

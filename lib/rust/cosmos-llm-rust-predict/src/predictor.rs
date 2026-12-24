@@ -344,7 +344,7 @@ impl Predict {
     fn key(&self, messages: &[Message], options: &CallOptions) -> String {
         cosmos_llm_cache::key_for(&json!({
             "signature": self.signature.cache_key(),
-            "model": self.model.identity(),
+            "model": self.model.identity_for(options),
             "messages": messages,
             "options": options,
         }))

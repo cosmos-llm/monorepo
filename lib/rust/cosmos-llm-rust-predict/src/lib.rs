@@ -70,6 +70,7 @@ mod module;
 mod prediction;
 mod predictor;
 mod refine;
+mod router;
 pub mod strategy;
 
 #[cfg(feature = "cli")]
@@ -87,6 +88,7 @@ pub use predictor::{
     Predict, Prepared, DEFAULT_ADAPTER, DEFAULT_MAX_PARSE_RETRIES, REASONING_DESC, REASONING_FIELD,
 };
 pub use refine::{repair_inputs, Refine, DEFAULT_REFINE_ROUNDS, DRAFT_FIELD, FEEDBACK_FIELD};
+pub use router::Router;
 pub use strategy::{strategy, Parts, StrategyPlugin};
 
 /// The registry crate, re-exported so plugins can register through it.

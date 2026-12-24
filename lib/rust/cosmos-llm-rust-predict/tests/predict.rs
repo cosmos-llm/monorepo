@@ -9,7 +9,7 @@ use cosmos_llm_cache::{CacheStore, MemoryStore};
 use cosmos_llm_example::Example;
 use cosmos_llm_predict::{
     strategy, BestOfN, CallOptions, Completion, LanguageModel, Module, Parts, Predict,
-    PredictError, Usage,
+    PredictError, Router, Usage,
 };
 use cosmos_llm_signature::Signature;
 use futures_util::future::BoxFuture;
@@ -627,4 +627,74 @@ fn an_outside_answer_is_held_to_the_signature() {
         Err(PredictError::Parse { attempts: 1, .. })
     ));
     assert_eq!(model.calls(), 0);
+}
+
+fn asking(id: &str) -> CallOptions {
+    CallOptions {
+        model: Some(id.to_owned()),
+        extra: inputs(json!({ "provider": {}, "reasoning": {} })),
+        ..CallOptions::default()
+    }
+}
+
+#[tokio::test]
+async fn a_router_strips_the_prefix_and_the_unwanted_keys() {
+    let (hosted, local) = (Scripted::new(["h"]), Scripted::new(["l"]));
+    let router =
+        Router::new()
+            .fallback(hosted.clone())
+            .route_without("local", local.clone(), ["provider"]);
+
+    router
+        .complete(&[], &asking("local:llama:8b"))
+        .await
+        .unwrap();
+    let (_, sent) = local.request(0);
+    assert_eq!(sent.model.as_deref(), Some("llama:8b"));
+    assert_eq!(sent.extra, inputs(json!({ "reasoning": {} })));
+
+    // Not a routed prefix: untouched.
+    router
+        .complete(&[], &asking("openai/x:free"))
+        .await
+        .unwrap();
+    assert_eq!(hosted.request(0).1, asking("openai/x:free"));
+}
+
+#[tokio::test]
+async fn a_router_says_why_a_backend_is_missing() {
+    let router = Router::new().unavailable("openai", "set OPENAI_API_KEY");
+    for (id, expected) in [("openai:x", "set OPENAI_API_KEY"), ("x", "no backend")] {
+        let error = router.complete(&[], &asking(id)).await.unwrap_err();
+        assert!(matches!(&error, PredictError::Config(m) if m.contains(expected)));
+        assert!(!error.is_retryable());
+    }
+}
+
+#[tokio::test]
+async fn cached_replies_belong_to_the_routed_backend() {
+    let model = Scripted::new([leak(answer("4"))]);
+    let cache = Arc::new(MemoryStore::new(8));
+    let ask = |model: Arc<dyn LanguageModel>, id: &str| {
+        Predict::new(qa(), model)
+            .options(CallOptions {
+                model: Some(id.to_owned()),
+                ..CallOptions::default()
+            })
+            .cache(cache.clone())
+    };
+    let question = json!({ "question": "2+2?" });
+    ask(model.clone(), "a/b").call(&question).await.unwrap();
+
+    // The same model behind a router: its cached reply still answers.
+    let router = Arc::new(
+        Router::new()
+            .fallback(model.clone())
+            .unavailable("local", "not here"),
+    );
+    let hit = ask(router.clone(), "a/b").call(&question).await.unwrap();
+    assert!(hit.cached);
+    assert_eq!(model.calls(), 1);
+    assert_eq!(router.identity_for(&asking("a/b")), "scripted");
+    assert_eq!(router.identity_for(&asking("local:x")), "router");
 }
