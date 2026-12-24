@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `harness::classify_message` reads "Failed to authenticate", which Claude
+  Code reports for an expired login, as `NotLoggedIn` instead of a crash, so
+  it is no longer retried.
+
 ### Tool policies, isolation and predict models
 
 - `policy`: `ToolPolicy` (portable grants, the rest denied) and a spec
