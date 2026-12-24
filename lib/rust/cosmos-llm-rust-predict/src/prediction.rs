@@ -27,7 +27,8 @@ pub struct Prediction {
     /// Whether the final reply was served from the cache.
     #[serde(default)]
     pub cached: bool,
-    /// How many replies were requested, including correction turns.
+    /// How many replies were requested, including correction turns. 0 for an
+    /// answer the model did not give ([`Predict::accept`](crate::Predict::accept)).
     #[serde(default)]
     pub attempts: usize,
     /// Why the model stopped on the final reply, as the provider reported it

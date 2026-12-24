@@ -84,7 +84,7 @@ pub use model::{
 pub use module::Module;
 pub use prediction::Prediction;
 pub use predictor::{
-    Predict, DEFAULT_ADAPTER, DEFAULT_MAX_PARSE_RETRIES, REASONING_DESC, REASONING_FIELD,
+    Predict, Prepared, DEFAULT_ADAPTER, DEFAULT_MAX_PARSE_RETRIES, REASONING_DESC, REASONING_FIELD,
 };
 pub use refine::{repair_inputs, Refine, DEFAULT_REFINE_ROUNDS, DRAFT_FIELD, FEEDBACK_FIELD};
 pub use strategy::{strategy, Parts, StrategyPlugin};

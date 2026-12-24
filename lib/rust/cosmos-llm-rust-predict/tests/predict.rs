@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use cosmos_llm_adapter::Message;
-use cosmos_llm_cache::MemoryStore;
+use cosmos_llm_cache::{CacheStore, MemoryStore};
 use cosmos_llm_example::Example;
 use cosmos_llm_predict::{
     strategy, BestOfN, CallOptions, Completion, LanguageModel, Module, Parts, Predict,
@@ -558,4 +558,73 @@ mod finish_reasons {
             .unwrap_err();
         assert!(matches!(err, PredictError::Truncated { .. }), "{err:?}");
     }
+}
+
+#[tokio::test]
+async fn prepare_describes_the_request_that_call_sends() {
+    let model = Scripted::new([leak(answer("4"))]);
+    let cache = Arc::new(MemoryStore::new(8));
+    let predict = Predict::new(qa(), model.clone())
+        .options(CallOptions {
+            model: Some("m".into()),
+            ..CallOptions::default()
+        })
+        .cache(cache.clone());
+    let question = json!({ "question": "2+2?" });
+
+    let prepared = predict.prepare(&question).unwrap();
+    assert_eq!(model.calls(), 0);
+    assert!(cache.get(&prepared.request_key).unwrap().is_none());
+
+    predict.call(&question).await.unwrap();
+    let (messages, options) = model.request(0);
+    assert_eq!((messages, options), (prepared.messages, prepared.options));
+    assert!(cache.get(&prepared.request_key).unwrap().is_some());
+}
+
+#[test]
+fn the_inputs_key_follows_the_inputs_alone() {
+    let predict = Predict::new(qa(), Scripted::new([]));
+    let key = |p: &Predict, q: &str| p.prepare(&json!({ "question": q })).unwrap().inputs_key;
+    let base = key(&predict, "2+2?");
+
+    let other_model = predict.clone().options(CallOptions {
+        model: Some("other".into()),
+        temperature: Some(1.0),
+        ..CallOptions::default()
+    });
+    assert_eq!(base, key(&other_model, "2+2?"));
+    assert_eq!(base, key(&predict.with_instructions("Think."), "2+2?"));
+    assert_ne!(base, key(&predict, "2+3?"));
+}
+
+#[test]
+fn an_outside_answer_is_held_to_the_signature() {
+    let model = Scripted::new([]);
+    let predict = Predict::new(qa(), model.clone());
+
+    let given = predict
+        .accept(&json!({ "answer": "4", "aside": "easy" }))
+        .unwrap();
+    assert_eq!(given.values, inputs(json!({ "answer": 4 })));
+    assert_eq!((given.attempts, given.cached), (0, false));
+    assert!(given.usage.is_none());
+    assert!(matches!(
+        predict.accept(&json!({})),
+        Err(PredictError::Signature(_))
+    ));
+    assert!(matches!(
+        predict.accept(&json!([4])),
+        Err(PredictError::Config(_))
+    ));
+
+    assert_eq!(
+        predict.accept_reply(&answer("4")).unwrap().values,
+        given.values
+    );
+    assert!(matches!(
+        predict.accept_reply("four"),
+        Err(PredictError::Parse { attempts: 1, .. })
+    ));
+    assert_eq!(model.calls(), 0);
 }
