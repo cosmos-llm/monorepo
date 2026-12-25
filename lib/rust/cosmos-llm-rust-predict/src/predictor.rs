@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use cosmos_llm_adapter::{Adapter, AdapterError, ChatAdapter, Message};
@@ -26,6 +27,29 @@ pub const REASONING_DESC: &str =
 
 /// How many times a reply that fails to parse is retried by default.
 pub const DEFAULT_MAX_PARSE_RETRIES: usize = 1;
+
+/// A call as [`Predict`] would make it, without making it.
+///
+/// Enough to show the request, to look a reply up, or to have something
+/// other than the model answer it: a person, or an agent working on its own
+/// time. Hand their answer to [`Predict::accept`] or
+/// [`Predict::accept_reply`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Prepared {
+    /// The conversation the model would be sent first.
+    pub messages: Vec<Message>,
+    /// The options it would be sent with, adapter parameters included.
+    pub options: CallOptions,
+    /// The key the first reply is cached under. It covers everything that
+    /// shapes the request: signature, backend, model, messages, options.
+    pub request_key: String,
+    /// A digest of the coerced input values and nothing else.
+    ///
+    /// Unchanged by the model, the options, the adapter or the instructions.
+    /// Store it beside an answer to tell later whether the answer was given
+    /// to the inputs as they are now.
+    pub inputs_key: String,
+}
 
 /// One LLM call, described by a signature.
 ///
@@ -172,12 +196,95 @@ impl Predict {
     ///
     /// As for [`Module::forward`].
     pub async fn call(&self, inputs: &Value) -> Result<Prediction, PredictError> {
-        let Value::Object(inputs) = inputs else {
-            return Err(PredictError::Config(format!(
-                "inputs must be a JSON object, got {inputs}"
-            )));
-        };
-        self.forward(inputs, &CallOptions::default()).await
+        self.forward(object(inputs)?, &CallOptions::default()).await
+    }
+
+    /// The request [`call`](Self::call) would send first, without sending it.
+    ///
+    /// # Errors
+    ///
+    /// [`PredictError::Config`] when `inputs` is not a JSON object,
+    /// [`PredictError::Signature`] when it does not fit the signature, and
+    /// [`PredictError::Adapter`] when the prompt cannot be rendered.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "client")] {
+    /// # use std::sync::Arc;
+    /// # use cosmos_llm::{providers::mock::MockProvider, Client};
+    /// use cosmos_llm_predict::Predict;
+    /// use cosmos_llm_signature::Signature;
+    /// use serde_json::json;
+    ///
+    /// # let model = Client::from_provider(Box::new(MockProvider::new()));
+    /// let predict = Predict::new(Signature::parse("question -> answer: int").unwrap(), Arc::new(model));
+    /// let prepared = predict.prepare(&json!({ "question": "What is 2+2?" })).unwrap();
+    /// assert!(prepared.messages.last().unwrap().content.contains("2+2"));
+    ///
+    /// // Someone reads that and answers; the signature still has the last word.
+    /// assert_eq!(predict.accept(&json!({ "answer": "4" })).unwrap().values["answer"], 4);
+    /// assert!(predict.accept(&json!({ "answer": "four" })).is_err());
+    /// # }
+    /// ```
+    pub fn prepare(&self, inputs: &Value) -> Result<Prepared, PredictError> {
+        self.prepare_with(object(inputs)?, &CallOptions::default())
+    }
+
+    /// As [`prepare`](Self::prepare), for [`Module::forward`]'s arguments.
+    ///
+    /// # Errors
+    ///
+    /// As for [`prepare`](Self::prepare).
+    pub fn prepare_with(
+        &self,
+        inputs: &Map<String, Value>,
+        options: &CallOptions,
+    ) -> Result<Prepared, PredictError> {
+        let (inputs, messages, options) = self.request(inputs, options)?;
+        Ok(Prepared {
+            request_key: self.key(&messages, &options),
+            inputs_key: cosmos_llm_cache::key_for(&Value::Object(inputs)),
+            messages,
+            options,
+        })
+    }
+
+    /// A prediction from output values the model did not produce.
+    ///
+    /// The values are coerced as a parsed reply's are: undeclared keys are
+    /// dropped, defaults filled in, and a missing or ill-typed field is an
+    /// error. Nothing is asked and nothing is cached, so `usage` is `None`
+    /// and `attempts` is 0. `completion` is the coerced values as JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`PredictError::Config`] when `values` is not a JSON object, and
+    /// [`PredictError::Signature`] when it does not fit the signature.
+    pub fn accept(&self, values: &Value) -> Result<Prediction, PredictError> {
+        object(values)?;
+        let values = self.signature.coerce_outputs(values)?;
+        let completion = Value::Object(values.clone()).to_string();
+        Ok(accepted(values, completion))
+    }
+
+    /// As [`accept`](Self::accept), from text in the format the prompt asks
+    /// for, read by this predictor's adapter.
+    ///
+    /// # Errors
+    ///
+    /// [`PredictError::Parse`] when the text does not parse. There is no
+    /// correction turn; the message says what to fix.
+    pub fn accept_reply(&self, text: &str) -> Result<Prediction, PredictError> {
+        match self.adapter.parse(&self.signature, text) {
+            Ok(values) => Ok(accepted(values, text.to_owned())),
+            Err(AdapterError::Parse { message, .. }) => Err(PredictError::Parse {
+                message,
+                completion: text.to_owned(),
+                attempts: 1,
+            }),
+            Err(other) => Err(other.into()),
+        }
     }
 
     /// The tunable state — instructions and demonstrations — as JSON, for
@@ -208,11 +315,13 @@ impl Predict {
         Ok(())
     }
 
-    async fn run(
+    /// The coerced inputs, and the messages and options of the first attempt.
+    #[allow(clippy::type_complexity)]
+    fn request(
         &self,
         inputs: &Map<String, Value>,
         options: &CallOptions,
-    ) -> Result<Prediction, PredictError> {
+    ) -> Result<(Map<String, Value>, Vec<Message>, CallOptions), PredictError> {
         let sig = &self.signature;
         let inputs = sig.coerce_inputs(&Value::Object(inputs.clone()))?;
         let demos: Vec<Map<String, Value>> = self
@@ -220,7 +329,7 @@ impl Predict {
             .iter()
             .map(|demo| demo.values().clone())
             .collect();
-        let mut messages = self.adapter.format(sig, &inputs, &demos)?;
+        let messages = self.adapter.format(sig, &inputs, &demos)?;
 
         let mut options = options.over(&self.options);
         // Adapter parameters fill gaps; an explicit option for the same key
@@ -228,6 +337,26 @@ impl Predict {
         for (key, value) in self.adapter.request_params(sig)? {
             options.extra.entry(key).or_insert(value);
         }
+        Ok((inputs, messages, options))
+    }
+
+    /// The cache key of one attempt.
+    fn key(&self, messages: &[Message], options: &CallOptions) -> String {
+        cosmos_llm_cache::key_for(&json!({
+            "signature": self.signature.cache_key(),
+            "model": self.model.identity(),
+            "messages": messages,
+            "options": options,
+        }))
+    }
+
+    async fn run(
+        &self,
+        inputs: &Map<String, Value>,
+        options: &CallOptions,
+    ) -> Result<Prediction, PredictError> {
+        let sig = &self.signature;
+        let (_, mut messages, options) = self.request(inputs, options)?;
 
         let allowed = self.max_parse_retries + 1;
         let mut usage: Option<Usage> = None;
@@ -286,12 +415,7 @@ impl Predict {
         let Some(cache) = &self.cache else {
             return Ok((self.model.complete(messages, options).await?, false));
         };
-        let key = cosmos_llm_cache::key_for(&json!({
-            "signature": self.signature.cache_key(),
-            "model": self.model.identity(),
-            "messages": messages,
-            "options": options,
-        }));
+        let key = self.key(messages, options);
         if let Some(hit) = cache.get(&key)? {
             if let Ok(completion) = serde_json::from_value::<Completion>(hit) {
                 return Ok((completion, true));
@@ -302,6 +426,24 @@ impl Predict {
             let _ = cache.put(&key, &value);
         }
         Ok((completion, false))
+    }
+}
+
+fn object(value: &Value) -> Result<&Map<String, Value>, PredictError> {
+    value.as_object().ok_or_else(|| {
+        PredictError::Config(format!("expected a JSON object of values, got {value}"))
+    })
+}
+
+fn accepted(values: Map<String, Value>, completion: String) -> Prediction {
+    Prediction {
+        values,
+        completion,
+        usage: None,
+        cached: false,
+        attempts: 0,
+        finish_reason: None,
+        meta: Map::new(),
     }
 }
 

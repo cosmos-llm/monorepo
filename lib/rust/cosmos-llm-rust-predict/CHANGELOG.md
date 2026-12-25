@@ -13,6 +13,11 @@
 
 ### Added
 
+- `Predict::prepare` / `prepare_with`: the first request as a `Prepared`
+  (messages, options, its cache key, and a key over the inputs alone)
+  without sending it. `Predict::accept` and `accept_reply` turn an answer
+  from outside the model, as values or as text, into a `Prediction` checked
+  against the signature.
 - `PredictError::is_retryable()` and `retry_after()`: a model error defers to
   a `cosmos_llm::CosmosError` or a `ClassifiedError` in its source chain, so
   an exhausted quota or bad credentials are no longer retried; other model

@@ -62,6 +62,28 @@ same. `PredictError` implements `retry_policy::Retryable`.
 so a fully cached prediction reports `None`, which means "nothing spent", not
 "unknown".
 
+## Answers from outside the model
+
+`predict.prepare(&inputs)` returns the first request without sending it: the
+messages, the options, `request_key` (its cache key) and `inputs_key`. A person
+or an agent can answer it in the model's place:
+
+```rust
+let task = predict.prepare(&inputs)?;            // show task.messages
+let prediction = predict.accept(&json!({ "answer": 4 }))?;   // or accept_reply(text)
+```
+
+The answer goes through the same coercion as a parsed reply, so whatever reads
+the `Prediction` need not care who wrote it. It has `attempts: 0` and no usage,
+and it is not cached: the cache records what the model said.
+
+`inputs_key` covers the input values and nothing else. Store it with an answer
+that takes days to arrive, and compare it on arrival: a different key means the
+inputs moved on, while switching models or rewording the prompt leaves it alone.
+
+This is why a person is not a `LanguageModel`. `complete` would have to hold its
+future open until they reply, and a restart would lose the question.
+
 ## Strategies
 
 - **`Predict::new`:** one call.
