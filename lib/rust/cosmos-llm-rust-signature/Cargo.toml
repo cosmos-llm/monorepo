@@ -19,7 +19,7 @@ default = []
 cli = ["dep:clap"]
 
 [dependencies]
-cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
+cosmos-llm-registry = { path = "../cosmos-llm-rust-registry", version = "0.1" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

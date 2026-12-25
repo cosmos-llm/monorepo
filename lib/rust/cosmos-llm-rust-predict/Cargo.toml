@@ -24,16 +24,16 @@ client = ["dep:cosmos-llm"]
 cli = ["client", "dep:clap", "dep:tokio"]
 
 [dependencies]
-cosmos-llm-registry = { path = "../cosmos-llm-rust-registry" }
-cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", default-features = false }
-cosmos-llm-example = { path = "../cosmos-llm-rust-example", default-features = false }
-cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false }
-cosmos-llm-cache = { path = "../cosmos-llm-rust-cache", default-features = false }
-cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", default-features = false }
-cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }
+cosmos-llm-registry = { path = "../cosmos-llm-rust-registry", version = "0.1" }
+cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", version = "0.1", default-features = false }
+cosmos-llm-example = { path = "../cosmos-llm-rust-example", version = "0.1", default-features = false }
+cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", version = "0.1", default-features = false }
+cosmos-llm-cache = { path = "../cosmos-llm-rust-cache", version = "0.1", default-features = false }
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", version = "0.1", default-features = false }
+cosmos-llm = { path = "../cosmos-llm-rust", version = "0.1", default-features = false, optional = true }
 # `Retryable` for `PredictError`, so a retry schedule can read the
 # classification the client made.
-retry-policy = { path = "../retry-policy" }
+retry-policy = { package = "cosmos-llm-retry-policy", path = "../retry-policy", version = "0.1" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

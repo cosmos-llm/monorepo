@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# Publish the Rust crates under lib/rust to crates.io in dependency order.
+#
+# Usage: ci/publish-crates [--dry-run] [cargo publish args...]
+#
+# Crates whose current version is already on crates.io are skipped, so the
+# script can be rerun after a failure. crates.io rate-limits new crate names;
+# when it answers 429 the script waits RETRY_WAIT seconds and tries again, up to
+# RETRY_MAX times per crate.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUST="$ROOT/lib/rust"
+
+DRY_RUN=0
+if [[ "${1:-}" == "--dry-run" ]]; then
+  DRY_RUN=1
+  shift
+fi
+
+# Each crate appears after everything it depends on.
+CRATES=(
+  retry-policy
+  cosmos-llm-rust-registry
+  cosmos-llm-rust-virtual-filesystem
+  cosmos-llm-rust
+  cosmos-llm-rust-signature
+  cosmos-llm-rust-example
+  cosmos-llm-rust-cache
+  cosmos-llm-rust-context
+  cosmos-llm-rust-adapter
+  cosmos-llm-rust-tool
+  cosmos-llm-observe
+  cosmos-llm-rust-evaluate
+  cosmos-llm-rust-predict
+  cosmos-llm-coding-tools
+  cosmos-llm-backend
+  cosmos-llm-memory
+  cosmos-llm-agent-core
+)
+
+RETRY_WAIT="${RETRY_WAIT:-120}"
+RETRY_MAX="${RETRY_MAX:-30}"
+
+manifest_field() {
+  # First `name`/`version` in [package].
+  awk -v key="$2" '
+    /^\[package\]/ { p = 1; next }
+    /^\[/ { p = 0 }
+    p && $1 == key { gsub(/"/, "", $3); print $3; exit }
+  ' "$1/Cargo.toml"
+}
+
+published() {
+  local name="$1" version="$2"
+  curl -sf -A "cosmos-llm-publish-crates" \
+    "https://crates.io/api/v1/crates/$name/$version" > /dev/null
+}
+
+for dir in "${CRATES[@]}"; do
+  path="$RUST/$dir"
+  name="$(manifest_field "$path" name)"
+  version="$(manifest_field "$path" version)"
+
+  if published "$name" "$version"; then
+    echo "── $name $version already on crates.io, skipping"
+    continue
+  fi
+
+  echo ""
+  echo "── $name $version ──────────────────────────────"
+  if [[ $DRY_RUN == 1 ]]; then
+    (cd "$path" && cargo publish --dry-run "$@")
+    continue
+  fi
+
+  retries=0
+  while true; do
+    log="$(mktemp)"
+    if (cd "$path" && cargo publish "$@" 2>&1 | tee "$log"); then
+      rm -f "$log"
+      break
+    fi
+    # Only cargo's report of an HTTP 429: a bare "429" also matches compiler
+    # output such as src/lib.rs:429:5.
+    if grep -qE '(status|got) 429' "$log" && (( retries < RETRY_MAX )); then
+      rm -f "$log"
+      retries=$((retries + 1))
+      echo "rate limited; retrying $name in ${RETRY_WAIT}s ($retries/$RETRY_MAX)"
+      sleep "$RETRY_WAIT"
+      continue
+    fi
+    rm -f "$log"
+    echo "failed to publish $name" >&2
+    exit 1
+  done
+done
+
+echo ""
+echo "done"

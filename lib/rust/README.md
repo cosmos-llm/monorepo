@@ -49,7 +49,7 @@ Drives the coding-agent CLI a user already has (Claude Code, Codex, OpenCode, Ge
 
 Facts that persist across conversations, as markdown files a user can edit. A `MemoryEntry` is one typed fact (`profile`, `user`, `feedback`, `project`, `reference`, `rule`) in `<id>.md`, and `MEMORY.md` is the index: only linked entries are used, so deleting a line turns a fact off and keeps its file. `MemoryStore` has a directory backend and a VFS backend in the same layout Claude Code memory folders use, and `render` gives a `memory` `PromptSection` (profile first, rules last). `MemoryConfig` reads by default and keeps extractors from writing unless `write` is on; `merge_profile` updates profile fields by label. The `extract` feature adds `Extractor`, a `cosmos-llm-predict` signature that proposes or writes entries from a chat turn, with a cap, de-duplication, and a turn key recorded only after success, so a truncated, refused or failed call can be retried.
 
-### `retry-policy` — [retry-policy](retry-policy/)
+### `cosmos-llm-retry-policy` — [retry-policy](retry-policy/)
 
 Retry schedules with exponential backoff, jitter, and attempt records. Used by the client's opt-in `Client::with_retry`.
 

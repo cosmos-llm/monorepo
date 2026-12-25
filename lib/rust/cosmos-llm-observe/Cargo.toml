@@ -10,7 +10,7 @@ documentation = "https://docs.rs/cosmos-llm-observe"
 readme = "README.md"
 keywords = ["llm", "redaction", "observability", "secrets", "pii"]
 categories = ["text-processing"]
-include = ["src/**", "data/**", "tests/**", "README.md", "CHANGELOG.md", "Cargo.toml"]
+include = ["src/**", "data/**", "tests/**", "README.md", "LICENSE", "CHANGELOG.md", "Cargo.toml"]
 
 [features]
 default = ["trongo"]
@@ -29,7 +29,7 @@ serde_json = "1"
 thiserror = "2"
 sha2 = "0.10"
 # The content-addressed store behind `objects::ObjectStore`.
-cosmos-llm-cache = { path = "../cosmos-llm-rust-cache" }
+cosmos-llm-cache = { path = "../cosmos-llm-rust-cache", version = "0.1" }
 trongoscript = { version = "0.1", optional = true }
-cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"], optional = true }
-cosmos-llm = { path = "../cosmos-llm-rust", default-features = false, optional = true }
+cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", version = "0.1", default-features = false, features = ["agent"], optional = true }
+cosmos-llm = { path = "../cosmos-llm-rust", version = "0.1", default-features = false, optional = true }

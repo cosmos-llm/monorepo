@@ -47,10 +47,10 @@ regex = "1"
 sha2 = "0.10"
 # Draft ids and nonces for `human_input::Questionnaire`.
 getrandom = "0.2"
-cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
-cosmos-llm-context = { path = "../cosmos-llm-rust-context", default-features = false, optional = true }
-cosmos-llm = { path = "../cosmos-llm-rust", optional = true }
-retry-policy = { path = "../retry-policy", default-features = false, optional = true }
+cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem", version = "0.1" }
+cosmos-llm-context = { path = "../cosmos-llm-rust-context", version = "0.1", default-features = false, optional = true }
+cosmos-llm = { path = "../cosmos-llm-rust", version = "0.1", optional = true }
+retry-policy = { package = "cosmos-llm-retry-policy", path = "../retry-policy", version = "0.1", default-features = false, optional = true }
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false, optional = true }
 futures-util = { version = "0.3", optional = true }
 tokio = { version = "1", features = ["rt", "time", "sync", "macros"], optional = true }

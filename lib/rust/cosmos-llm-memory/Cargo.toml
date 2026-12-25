@@ -10,7 +10,7 @@ documentation = "https://docs.rs/cosmos-llm-memory"
 readme = "README.md"
 keywords = ["llm", "agent", "memory", "prompt", "markdown"]
 categories = ["text-processing"]
-include = ["src/**", "data/**", "tests/**", "README.md", "CHANGELOG.md", "Cargo.toml"]
+include = ["src/**", "data/**", "tests/**", "README.md", "LICENSE", "CHANGELOG.md", "Cargo.toml"]
 
 [features]
 default = ["trongo", "extract"]
@@ -31,19 +31,19 @@ extract = [
 
 [dependencies]
 # `PromptSection`, which `render` produces.
-cosmos-llm-context = { path = "../cosmos-llm-rust-context", default-features = false }
+cosmos-llm-context = { path = "../cosmos-llm-rust-context", version = "0.1", default-features = false }
 # `Rubric`, which `rubric_from_snapshot` produces. Pure: no client or predictor.
-cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", default-features = false }
+cosmos-llm-evaluate = { path = "../cosmos-llm-rust-evaluate", version = "0.1", default-features = false }
 # The VFS backend.
-cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem" }
+cosmos-llm-virtual-filesystem = { path = "../cosmos-llm-rust-virtual-filesystem", version = "0.1" }
 humantime = "2"
-cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", default-features = false, optional = true }
-cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", default-features = false, optional = true }
-cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false, optional = true }
+cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", version = "0.1", default-features = false, optional = true }
+cosmos-llm-signature = { path = "../cosmos-llm-rust-signature", version = "0.1", default-features = false, optional = true }
+cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", version = "0.1", default-features = false, optional = true }
 # `IdempotencyKeys`, without the tool crate's async runtime or agent loop.
-cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, optional = true }
+cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", version = "0.1", default-features = false, optional = true }
 # `Feedback` and `Verdict`, which `distill::FeedbackNote` reads. No client.
-cosmos-llm-observe = { path = "../cosmos-llm-observe", default-features = false, optional = true }
+cosmos-llm-observe = { path = "../cosmos-llm-observe", version = "0.1", default-features = false, optional = true }
 sha2 = { version = "0.10", optional = true }
 regex = "1.9"
 serde = { version = "1", features = ["derive"] }

@@ -117,10 +117,10 @@ version = "0.1.0"
 dependencies = [
  "async-stream",
  "base64 0.22.1",
+ "cosmos-llm-retry-policy",
  "futures-util",
  "regex",
  "reqwest",
- "retry-policy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -220,9 +220,9 @@ dependencies = [
  "cosmos-llm-evaluate",
  "cosmos-llm-example",
  "cosmos-llm-registry",
+ "cosmos-llm-retry-policy",
  "cosmos-llm-signature",
  "futures-util",
- "retry-policy",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -234,6 +234,13 @@ version = "0.1.0"
 dependencies = [
  "inventory",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "cosmos-llm-retry-policy"
+version = "0.1.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]
@@ -251,11 +258,11 @@ name = "cosmos-llm-tool"
 version = "0.1.0"
 dependencies = [
  "cosmos-llm",
+ "cosmos-llm-retry-policy",
  "cosmos-llm-virtual-filesystem",
  "futures-util",
  "getrandom 0.2.17",
  "regex",
- "retry-policy",
  "serde",
  "serde_json",
  "sha2",
@@ -976,13 +983,6 @@ dependencies = [
  "wasm-streams",
  "web-sys",
  "webpki-roots",
-]
-
-[[package]]
-name = "retry-policy"
-version = "0.1.0"
-dependencies = [
- "tokio",
 ]
 
 [[package]]

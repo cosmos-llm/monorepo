@@ -110,11 +110,11 @@ version = "0.1.0"
 dependencies = [
  "async-stream",
  "base64",
+ "cosmos-llm-retry-policy",
  "futures-util",
  "mockito",
  "regex",
  "reqwest",
- "retry-policy",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -122,6 +122,13 @@ dependencies = [
  "tokio-test",
  "tokio-util",
  "trongoscript",
+]
+
+[[package]]
+name = "cosmos-llm-retry-policy"
+version = "0.1.0"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]
@@ -861,13 +868,6 @@ dependencies = [
  "wasm-streams",
  "web-sys",
  "webpki-roots",
-]
-
-[[package]]
-name = "retry-policy"
-version = "0.1.0"
-dependencies = [
- "tokio",
 ]
 
 [[package]]

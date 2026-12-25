@@ -10,7 +10,7 @@ documentation = "https://docs.rs/cosmos-llm-backend"
 readme = "README.md"
 keywords = ["llm", "agent", "claude", "codex", "cli"]
 categories = ["development-tools"]
-include = ["src/**", "data/**", "tests/**", "scripts/**", "README.md", "CHANGELOG.md", "Cargo.toml"]
+include = ["src/**", "data/**", "tests/**", "scripts/**", "README.md", "LICENSE", "CHANGELOG.md", "Cargo.toml"]
 
 [features]
 default = ["trongo"]
@@ -31,10 +31,10 @@ predict = ["dep:cosmos-llm-predict", "dep:cosmos-llm-adapter"]
 [dependencies]
 # `AgentEvent`, the stream every normalizer produces, and the client crate's
 # `CancellationToken`.
-cosmos-llm = { path = "../cosmos-llm-rust", default-features = false }
-cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", default-features = false, features = ["agent"] }
-cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", default-features = false, optional = true }
-cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", default-features = false, optional = true }
+cosmos-llm = { path = "../cosmos-llm-rust", version = "0.1", default-features = false }
+cosmos-llm-tool = { path = "../cosmos-llm-rust-tool", version = "0.1", default-features = false, features = ["agent"] }
+cosmos-llm-predict = { path = "../cosmos-llm-rust-predict", version = "0.1", default-features = false, optional = true }
+cosmos-llm-adapter = { path = "../cosmos-llm-rust-adapter", version = "0.1", default-features = false, optional = true }
 futures-util = "0.3"
 # The tool server's per-run bearer token.
 getrandom = { version = "0.2", optional = true }

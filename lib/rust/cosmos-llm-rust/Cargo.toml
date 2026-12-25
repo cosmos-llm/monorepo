@@ -37,7 +37,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 futures-util = "0.3"
 async-stream = "0.3"
-retry-policy = { path = "../retry-policy" }
+retry-policy = { package = "cosmos-llm-retry-policy", path = "../retry-policy", version = "0.1" }
 tokio-util = { version = "0.7", default-features = false }
 base64 = "0.22"
 # Compiles the provider error pattern table (`data/provider_error_patterns.json`).
