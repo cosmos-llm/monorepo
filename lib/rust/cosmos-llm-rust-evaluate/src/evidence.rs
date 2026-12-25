@@ -155,16 +155,17 @@ pub fn coverage(quote: &str, text: &str) -> f64 {
     let (mut hits, mut best) = (0, 0);
     for (end, word) in text.iter().enumerate() {
         if let Some((uses, held)) = counts.get_mut(word.as_str()) {
-            if *held == 0 {
-                hits += *uses;
+            // Held words beyond the quote's own uses match nothing.
+            if *held < *uses {
+                hits += 1;
             }
             *held += 1;
         }
         if end >= window {
             if let Some((uses, held)) = counts.get_mut(text[end - window].as_str()) {
                 *held -= 1;
-                if *held == 0 {
-                    hits -= *uses;
+                if *held < *uses {
+                    hits -= 1;
                 }
             }
         }
@@ -179,7 +180,7 @@ pub enum QuoteMatch {
     /// [`is_present`]: contiguous, up to what [`normalize`] and case forgive.
     Exact,
     /// Not present, but [`coverage`] reached the threshold. The score, which
-    /// is 1.0 when only punctuation differs.
+    /// is 1.0 when only punctuation or word order differs.
     Fuzzy(f64),
     /// Below the threshold. The score, to say how close it came.
     Missing(f64),
@@ -358,8 +359,14 @@ mod tests {
     fn coverage_scores_the_best_window() {
         // Two of three, however far apart the rest of the text puts them.
         assert_eq!(coverage("a b z", "a x x x b a x"), 2.0 / 3.0);
-        // A word the quote repeats counts each time once the window has it.
-        assert_eq!(coverage("a a z", "x a x"), 2.0 / 3.0);
+        // A word the quote repeats counts as often as the window has it.
+        assert_eq!(coverage("a a z", "x a x"), 1.0 / 3.0);
+        assert_eq!(coverage("a a z", "x a a"), 2.0 / 3.0);
+        assert_eq!(coverage("no no no no refund", "no returns"), 0.2);
+        // And no more often than the quote does.
+        assert_eq!(coverage("a b z", "a a a"), 1.0 / 3.0);
+        // Words that leave the window stop counting.
+        assert_eq!(coverage("a a z", "a x x a x"), 1.0 / 3.0);
         // A quote longer than the text scores its share.
         assert_eq!(coverage("one two three four", "one two"), 0.5);
         // Whole words only.
