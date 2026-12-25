@@ -129,6 +129,7 @@ pub fn classify_message(message: &str) -> HarnessErrorKind {
         "please run /login",
         "invalid api key",
         "authentication failed",
+        "failed to authenticate",
         "unauthorized",
         "login required",
     ];
@@ -577,6 +578,12 @@ mod tests {
         );
         assert_eq!(
             classify_message("Not logged in · Please run /login"),
+            HarnessErrorKind::NotLoggedIn
+        );
+        assert_eq!(
+            classify_message(
+                "Failed to authenticate: this login reached its time limit and cannot be renewed."
+            ),
             HarnessErrorKind::NotLoggedIn
         );
         assert_eq!(
