@@ -18,6 +18,11 @@
   without sending it. `Predict::accept` and `accept_reply` turn an answer
   from outside the model, as values or as text, into a `Prediction` checked
   against the signature.
+- `Router`: a `LanguageModel` that picks a backend by a prefix on the model
+  id (`claude:opus`), with a fallback and reasons for backends that are not
+  set up.
+- `LanguageModel::identity_for(options)`, defaulting to `identity()`. Cache
+  keys use it, so a routed reply is cached under the backend that gave it.
 - `PredictError::is_retryable()` and `retry_after()`: a model error defers to
   a `cosmos_llm::CosmosError` or a `ClassifiedError` in its source chain, so
   an exhausted quota or bad credentials are no longer retried; other model

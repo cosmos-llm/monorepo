@@ -161,7 +161,7 @@ the built-in.
 | Reply cache | `CacheStore` | `CachePlugin` | `memory`, `disk`, `tiered` |
 | Strategy | `Module` | `StrategyPlugin` | `predict`, `chain_of_thought` (`cot`) |
 
-`LanguageModel` is two methods, `complete(messages, options)` and `identity()`.
+`LanguageModel` needs two methods, `complete(messages, options)` and `identity()`.
 That is enough to put a local model, a recorded fixture, or another process
 behind a predictor. With `default-features = false` this crate does not depend
 on `cosmos-llm` at all.
@@ -177,6 +177,19 @@ cosmos_llm_predict::registry::inventory::submit! {
 Then `cosmos-llm-predict run ... --backend llama_cpp` works in any binary that
 links your crate. See "Linking a plugin crate" in the
 [registry README](../cosmos-llm-rust-registry/README.md).
+
+`Router` puts several models behind one, picked by a prefix on the model id, so
+a config file can name `claude:opus` for one step and `openai/gpt-5` for another:
+
+```rust
+let model = Router::new()
+    .fallback(Arc::new(openrouter))
+    .route("claude", Arc::new(HarnessModel::builtin("claude")?)) // cosmos-llm-backend
+    .unavailable("openai", "set OPENAI_API_KEY");
+```
+
+Replies are cached under the backend that gave them, so adding a router keeps
+the replies already cached.
 
 ## Command line
 
