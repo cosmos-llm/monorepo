@@ -5,7 +5,8 @@
 #
 # Crates whose current version is already on crates.io are skipped, so the
 # script can be rerun after a failure. crates.io rate-limits new crate names;
-# when it answers 429 the script waits and tries again.
+# when it answers 429 the script waits RETRY_WAIT seconds and tries again, up to
+# RETRY_MAX times per crate.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,6 +40,7 @@ CRATES=(
 )
 
 RETRY_WAIT="${RETRY_WAIT:-120}"
+RETRY_MAX="${RETRY_MAX:-30}"
 
 manifest_field() {
   # First `name`/`version` in [package].
@@ -72,15 +74,19 @@ for dir in "${CRATES[@]}"; do
     continue
   fi
 
+  retries=0
   while true; do
     log="$(mktemp)"
     if (cd "$path" && cargo publish "$@" 2>&1 | tee "$log"); then
       rm -f "$log"
       break
     fi
-    if grep -qiE '429|too many|rate limit' "$log"; then
+    # Only cargo's report of an HTTP 429: a bare "429" also matches compiler
+    # output such as src/lib.rs:429:5.
+    if grep -qE '(status|got) 429' "$log" && (( retries < RETRY_MAX )); then
       rm -f "$log"
-      echo "rate limited; retrying $name in ${RETRY_WAIT}s"
+      retries=$((retries + 1))
+      echo "rate limited; retrying $name in ${RETRY_WAIT}s ($retries/$RETRY_MAX)"
       sleep "$RETRY_WAIT"
       continue
     fi
